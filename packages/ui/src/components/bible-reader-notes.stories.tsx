@@ -255,9 +255,11 @@ export const EditAndRetry: Story = {
     const editor = composer.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add Note…' });
     await waitFor(() => expect(root.activeElement).toBe(editor));
     const colors = within(composer.getByRole('group', { name: 'Highlight colors' }));
-    const palette = ['ffec5b', 'b4ffc1', 'bbf4ff', 'ffdca7', 'ffcff8', 'dfdcff'];
-    const colorName = (color: string) => `Apply highlight #${color}`;
-    const selected = colors.getByRole('button', { name: colorName('ffdca7') });
+    const palette = ['yellow', 'green', 'blue', 'orange', 'pink', 'purple'];
+    await expect(
+      colors.getAllByRole('button').map((button) => button.getAttribute('aria-label')),
+    ).toEqual(palette.map((color) => `Add ${color} highlight`));
+    const selected = colors.getByRole('button', { name: 'Add orange highlight' });
     await expect(getBackgroundColorChannels(selected)).toEqual([79, 70, 60, 255]);
 
     async function confirmDirty() {
@@ -307,7 +309,9 @@ export const EditAndRetry: Story = {
     await expect(selected).toHaveAttribute('aria-pressed', 'true');
     await expect(
       colors.getAllByRole('button').map((button) => button.getAttribute('aria-label')),
-    ).toEqual(palette.map(colorName));
+    ).toEqual(
+      palette.map((color) => `${color === 'orange' ? 'Remove' : 'Add'} ${color} highlight`),
+    );
 
     await fillEditor(editor, 'Rejected thought');
     await userEvent.click(composer.getByRole('radio', { name: 'Public' }));

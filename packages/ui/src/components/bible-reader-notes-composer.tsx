@@ -40,6 +40,14 @@ export function BibleReaderNotesComposer({
   const stayButtonRef = useRef<HTMLButtonElement>(null);
   const focusBeforeDiscard = useRef<HTMLElement | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const colorNames = {
+    ffec5b: t('highlightYellow'),
+    b4ffc1: t('highlightGreen'),
+    bbf4ff: t('highlightBlue'),
+    ffdca7: t('highlightOrange'),
+    ffcff8: t('highlightPink'),
+    dfdcff: t('highlightPurple'),
+  };
 
   useLayoutEffect(() => {
     if (confirmDiscard) {
@@ -145,7 +153,11 @@ export function BibleReaderNotesComposer({
                   color={color}
                   selected={selected}
                   toggle
-                  label={`${t('applyHighlightAriaLabel')} #${color}`}
+                  label={
+                    selected
+                      ? t('removeHighlightAriaLabel', { color: colorNames[color] })
+                      : t('addHighlightAriaLabel', { color: colorNames[color] })
+                  }
                   onClick={() => onChange({ color: selected ? null : color })}
                   theme={theme}
                 />
