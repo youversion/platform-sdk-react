@@ -111,6 +111,52 @@ run_case "packages/ui/src/components/verse.tsx" PR_AUTHOR="cameronapak" HEAD_REF
 assert_code "human touching non-locale files passes" 0
 assert_contains "passing message is explicit" "no locale file changes"
 
+# --- exact imports from bot-owned sync PRs ----------------------------------
+run_import_case() {
+  local scenario="$1" repo base source head
+  read -r repo base source <<<"$(make_repo "$LOCALE_DIR/en.json")"
+  mkdir -p "$repo/.github" "$repo/bin"
+  printf '507 %s\n' "$source" >"$repo/.github/localization-imports"
+  cat >"$repo/bin/gh" <<'SH'
+#!/usr/bin/env bash
+[[ "$*" == *"repos/youversion/platform-sdk-react/commits/$SOURCE_SHA/pulls"* ]] || exit 1
+[[ "$SCENARIO" != unverified ]] || exit 1
+[[ "$SCENARIO" != human-source ]] || exit 0
+echo 507
+SH
+  chmod +x "$repo/bin/gh"
+  case "$scenario" in
+    edited) echo 'manual edit' >"$repo/$LOCALE_DIR/en.json" ;;
+    unrelated) echo 'new locale' >"$repo/$LOCALE_DIR/fr.json" ;;
+  esac
+  git -C "$repo" add -A
+  git -C "$repo" commit -qm import
+  head="$(git -C "$repo" rev-parse HEAD)"
+  LAST_OUT="$(cd "$repo" && env -u PR_AUTHOR -u HEAD_REF -u ACTOR \
+    BASE_SHA="$base" HEAD_SHA="$head" PR_AUTHOR=human \
+    GITHUB_REPOSITORY=youversion/platform-sdk-react SOURCE_SHA="$source" \
+    SCENARIO="$scenario" PATH="$repo/bin:$PATH" bash "$GATE" 2>&1)"
+  LAST_CODE=$?
+  rm -rf "$repo"
+}
+
+run_import_case exact
+assert_code "unchanged locale import from a verified sync PR passes" 0
+assert_contains "import approval names its source" "#507"
+
+run_import_case edited
+assert_code "manual edit after importing a verified locale is blocked" 1
+
+run_import_case unrelated
+assert_code "verified import cannot authorize another changed locale" 1
+assert_contains "unmatched locale is named" "$LOCALE_DIR/fr.json"
+
+run_import_case human-source
+assert_code "source from a non-bot PR is blocked" 1
+
+run_import_case unverified
+assert_code "unavailable provenance fails closed" 1
+
 # --- required inputs --------------------------------------------------------
 out="$(env -u BASE_SHA HEAD_SHA=deadbeef bash "$GATE" 2>&1)"
 if [[ $? -ne 0 ]]; then
