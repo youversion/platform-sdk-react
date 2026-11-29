@@ -82,7 +82,6 @@ export type UseBibleReaderHighlightsReturn = {
    */
   highlightsInteractive: boolean;
   /** Revalidates the currently displayed chapter while keeping its cached colors. */
-  refresh: () => void;
   /** Whether the just-in-time permission confirm dialog is open. */
   permissionDialogOpen: boolean;
   /** Controlled open-change for the permission confirm dialog. */
@@ -432,9 +431,6 @@ export function useBibleReaderHighlights({
     // we intentionally exclude here — a signed-out tap still enters the sign-in
     // flow, so the row stays interactive.)
     highlightsInteractive: hasAuthProvider,
-    refresh: () => {
-      if (live) refetch();
-    },
     permissionDialogOpen,
     signInDialogOpen,
     ...api,

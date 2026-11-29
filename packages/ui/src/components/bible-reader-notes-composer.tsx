@@ -6,10 +6,12 @@ import i18n from '@/i18n';
 import { HIGHLIGHT_COLORS } from '@/lib/highlight-colors';
 import { getOwnShadowRoot, isElementFromOwnerDocument } from '@/lib/shadow-root-host';
 import { HighlightColorCircle } from './highlight-color-circle';
+import { BibleReaderSavedNotes } from './bible-reader-saved-notes';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 import { Textarea } from './ui/textarea';
 import type { NoteDraft, NoteDraftFields } from './use-bible-reader-note';
+import type { AttachedNote } from './use-bible-note-indicators';
 
 type NotesComposerProps = {
   draft: NoteDraft;
@@ -20,6 +22,8 @@ type NotesComposerProps = {
   onDismiss: (intent: 'cancel' | 'discard') => void;
   theme: 'light' | 'dark';
   restoreFocusTarget: HTMLElement | null;
+  savedNotes: AttachedNote[];
+  bookName: string;
 };
 
 export function BibleReaderNotesComposer({
@@ -31,6 +35,8 @@ export function BibleReaderNotesComposer({
   onDismiss,
   theme,
   restoreFocusTarget,
+  savedNotes,
+  bookName,
 }: NotesComposerProps): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
   const visibilityName = useId();
@@ -40,6 +46,7 @@ export function BibleReaderNotesComposer({
   const stayButtonRef = useRef<HTMLButtonElement>(null);
   const focusBeforeDiscard = useRef<HTMLElement | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const hasChanges = !!draft.text || draft.visibility !== 'private' || !!draft.color;
   const colorNames = {
     ffec5b: t('highlightYellow'),
     b4ffc1: t('highlightGreen'),
@@ -64,7 +71,7 @@ export function BibleReaderNotesComposer({
       setConfirmDiscard(false);
       return;
     }
-    if (draft.text || draft.visibility !== 'private' || draft.color) {
+    if (hasChanges) {
       const form = formRef.current;
       if (form) {
         const active = getOwnShadowRoot(form)?.activeElement ?? form.ownerDocument.activeElement;
@@ -182,6 +189,16 @@ export function BibleReaderNotesComposer({
             </Button>
           </div>
         </form>
+
+        {!confirmDiscard && !hasChanges && savedNotes.length > 0 && (
+          <div className="yv:[margin-block-start:1rem] yv:border-t yv:border-border yv:[padding-block-start:1rem]">
+            <BibleReaderSavedNotes
+              notes={savedNotes}
+              bookName={bookName}
+              chapter={draft.selection.chapter}
+            />
+          </div>
+        )}
 
         {confirmDiscard && (
           <div className="yv:flex yv:flex-col yv:gap-4">

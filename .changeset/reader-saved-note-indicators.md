@@ -1,0 +1,13 @@
+---
+'@youversion/platform-react-hooks': minor
+'@youversion/platform-react-ui': minor
+---
+
+Show saved Notes on their attached verses in BibleReader. The Notes drawer
+shows matching passages, text, visibility, relative ages, and note colors.
+Standalone BibleTextView supports Notes indicators through
+`onNoteIndicatorPress`, which receives the verse and its matching notes.
+
+The hooks package adds `useChapterNotes` and `useDeleteNote`. Successful Notes
+writes with the signed-in account's captured token refresh active Notes and
+highlights in the same provider, preserving settled data during refresh.

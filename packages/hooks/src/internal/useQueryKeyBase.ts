@@ -41,11 +41,12 @@ export function useQueryKeyBase(): readonly unknown[] {
     [additionalHeaders],
   );
 
-  return [
-    context?.appKey,
-    context?.apiHost,
-    context?.installationId,
-    additionalHeadersKey,
-    serializeVersionFilters(),
-  ];
+  const appKey = context?.appKey;
+  const apiHost = context?.apiHost;
+  const installationId = context?.installationId;
+  const versionFilters = serializeVersionFilters();
+  return useMemo(
+    () => [appKey, apiHost, installationId, additionalHeadersKey, versionFilters],
+    [appKey, apiHost, installationId, additionalHeadersKey, versionFilters],
+  );
 }

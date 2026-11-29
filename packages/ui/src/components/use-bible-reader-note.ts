@@ -85,6 +85,7 @@ type Flow = {
 type UseBibleReaderNoteResult = {
   flow: Flow | null;
   available: boolean;
+  canCompose: boolean;
   authorizationFailed: boolean;
   restoredSelection: NoteSelection | null;
   clearRestoredSelection: () => void;
@@ -581,6 +582,7 @@ export function useBibleReaderNote({
   return {
     flow: visibleFlow,
     available: enabled && !authLoading && (canAuthorize || !!writerToken(account)),
+    canCompose: enabled && !authLoading && !!writerToken(account),
     authorizationFailed,
     restoredSelection,
     clearRestoredSelection,

@@ -46,7 +46,7 @@ type UseApiDataResult<TData> = {
  */
 export function useApiData<TData>(
   queryKey: readonly unknown[],
-  fetchFn: () => Promise<TData>,
+  fetchFn: (context: { signal: AbortSignal }) => Promise<TData>,
   options: UseApiDataOptions & { restartInitialFetchOnRefetch?: boolean } = {},
 ): UseApiDataResult<TData> {
   const { enabled = true, keepPreviousData = true, restartInitialFetchOnRefetch } = options;
@@ -57,9 +57,9 @@ export function useApiData<TData>(
   const query = useQuery(
     {
       queryKey,
-      queryFn: async () => {
+      queryFn: async (context) => {
         try {
-          return await fetchFn();
+          return await fetchFn(context);
         } catch (err) {
           // Consumers are promised `Error | null`; normalize non-Error throws.
           throw err instanceof Error ? err : new Error('Request failed');

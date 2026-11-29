@@ -17,9 +17,16 @@ import {
   type Highlight,
   type TextDirection,
 } from '@youversion/platform-core';
-import { useBooks, usePassage, useTheme, useVersion } from '@youversion/platform-react-hooks';
+import {
+  useBooks,
+  usePassage,
+  useTheme,
+  useVersion,
+  YouVersionAuthContext,
+} from '@youversion/platform-react-hooks';
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -38,6 +45,8 @@ import { useBibleReaderHighlights } from './use-bible-reader-highlights';
 import { scopesEqual } from './bible-reader-highlights-machine';
 import { useBibleReaderNote, type NoteDraft } from './use-bible-reader-note';
 import { BibleReaderNotesComposer } from './bible-reader-notes-composer';
+import { BibleReaderSavedNotesDrawer } from './bible-reader-saved-notes';
+import { getIndicatorVerse, useBibleNoteIndicators } from './use-bible-note-indicators';
 import { HighlightPermissionDialog } from './highlight-permission-dialog';
 import { SignInDialog } from './sign-in-dialog';
 import {
@@ -54,6 +63,7 @@ import { useTransientVerseFocus, type VerseFocusRequest } from '@/lib/use-transi
 import {
   BibleReaderNavigation,
   type BibleReaderNavigationRequest,
+  type BibleReaderReference,
 } from './bible-reader-navigation';
 import { VerseActionPopoverFocusRestoreProvider } from '@/lib/verse-action-popover-focus';
 import { isElementFromOwnerDocument } from '@/lib/shadow-root-host';
@@ -483,6 +493,7 @@ function Root({
 
 function Content() {
   const { t } = useTranslation(undefined, { i18n });
+  const auth = useContext(YouVersionAuthContext);
   const {
     background,
     book,
@@ -625,7 +636,6 @@ function Content() {
   const {
     highlightedVerses,
     highlightsInteractive,
-    refresh: refreshHighlights,
     apply: applyHighlight,
     remove: removeHighlight,
     permissionDialogOpen,
@@ -667,13 +677,34 @@ function Content() {
     reader: scrollContainerRef,
     enabled: verseActions !== 'none' && (!verseActionItems || verseActionItems.includes('save')),
     hostOwnsSignIn: !!onSignInPress,
-    onSaved: (selection) => {
-      clearNoteSelection(selection);
-      refreshHighlights();
-    },
+    onSaved: clearNoteSelection,
     onInvalidated: clearNoteSelection,
     onAuthorizationCommitted: discardHighlightAuthorization,
   });
+  const noteIndicators = useBibleNoteIndicators({
+    versionId,
+    chapterPassageId: chapterReference,
+    highlightedVerses,
+    enabled: verseActions !== 'none' && !chapterUnavailable,
+  });
+  const noteScope = JSON.stringify([
+    auth?.userInfo?.userId,
+    auth?.accountRevision,
+    versionId,
+    chapterReference,
+  ]);
+  const [viewedNoteVerse, setViewedNoteVerse] = useState<{
+    scope: string;
+    verse: number;
+    focusTarget: HTMLElement | null;
+  } | null>(null);
+  const viewedNotes =
+    viewedNoteVerse?.scope === noteScope && renderedReference
+      ? noteIndicators.getSavedNotes([viewedNoteVerse.verse])
+      : [];
+  useLayoutEffect(() => {
+    if (viewedNoteVerse && viewedNotes.length === 0) setViewedNoteVerse(null);
+  }, [viewedNoteVerse, viewedNotes.length]);
 
   // Color row: controlled mode always shows it (YPE-3705 bypasses HIGHLIGHTS_LIVE).
   // Self-contained needs the live flag AND an auth provider — without a provider
@@ -879,6 +910,23 @@ function Content() {
     if (renderedVerseScope && selectionScopeRef.current === renderedVerseScope) {
       noteRestoreFocusTargetRef.current = restoreFocusTarget;
       notes.open(buildVerseSelection(lastSelectionRef.current));
+    }
+  }
+
+  function handleNoteIndicatorPress(reference: BibleReaderReference) {
+    if (!renderedReference || notes.flow) return;
+    const verse = getIndicatorVerse(reference);
+    if (noteIndicators.getSavedNotes([verse]).length === 0) return;
+    const focusTarget =
+      readerRef.current?.querySelector<HTMLElement>(
+        `.yv-v[v="${verse}"] [data-slot="verse-indicator"]`,
+      ) ?? null;
+    closeAndClearSelection();
+    if (notes.canCompose) {
+      noteRestoreFocusTargetRef.current = focusTarget;
+      notes.open(buildVerseSelection([verse]));
+    } else {
+      setViewedNoteVerse({ scope: noteScope, verse, focusTarget });
     }
   }
 
@@ -1132,8 +1180,12 @@ function Content() {
                 scriptureDirection={scriptureDirection}
                 selectedVerses={canShowSelection ? selectedVerses : undefined}
                 onVerseSelect={handleVerseSelect}
-                getVerseIndicator={isRefetching ? undefined : getVerseIndicator}
-                onVerseIndicatorPress={onVerseIndicatorPress}
+                getVerseIndicator={
+                  isRefetching ? undefined : (getVerseIndicator ?? noteIndicators.getVerseIndicator)
+                }
+                onVerseIndicatorPress={
+                  getVerseIndicator ? onVerseIndicatorPress : handleNoteIndicatorPress
+                }
                 highlightedVerses={highlightedVerses}
                 passageState={{
                   passage,
@@ -1237,6 +1289,26 @@ function Content() {
               onDismiss={notes.dismiss}
               theme={background}
               restoreFocusTarget={noteRestoreFocusTargetRef.current}
+              savedNotes={
+                notes.flow.draft.selection.versionId === versionId &&
+                notes.flow.draft.selection.book === book &&
+                notes.flow.draft.selection.chapter === chapter
+                  ? noteIndicators.getSavedNotes(notes.flow.draft.selection.verses)
+                  : []
+              }
+              bookName={bookData?.title ?? book}
+            />
+          )}
+
+          {viewedNoteVerse && viewedNotes.length > 0 && (
+            <BibleReaderSavedNotesDrawer
+              reference={buildVerseSelection([viewedNoteVerse.verse]).reference}
+              notes={viewedNotes}
+              bookName={bookData?.title ?? book}
+              chapter={chapter}
+              theme={background}
+              restoreFocusTarget={viewedNoteVerse.focusTarget}
+              onDismiss={() => setViewedNoteVerse(null)}
             />
           )}
 

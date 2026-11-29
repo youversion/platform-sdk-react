@@ -25,7 +25,7 @@ import { YvReaderStyles } from '@/lib/yv-styles-reader';
 import { cn } from '@/lib/utils';
 import { type FontFamily } from '@/lib/verse-html-utils';
 
-import type { Highlight, TextDirection } from '@youversion/platform-core';
+import type { Highlight, Note, TextDirection } from '@youversion/platform-core';
 import { transformBibleHtml } from '@youversion/platform-core/browser';
 import {
   chapterScopeForHighlightPaint,
@@ -39,6 +39,7 @@ import { useInterfaceDirection } from '@/lib/direction';
 import { useHydrationSafeScriptureDirection } from '@/lib/scripture-direction';
 import { ReuseShadowBoundary, ShadowIsolationBoundary } from '@/lib/shadow-isolation';
 import { isElementFromOwnerDocument } from '@/lib/shadow-root-host';
+import { getIndicatorVerse, useBibleNoteIndicators } from './use-bible-note-indicators';
 
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 type ResolvedScriptureDirection = TextDirection | 'auto';
@@ -369,6 +370,7 @@ function VerseNumberIndicator({
   return (
     <button
       type="button"
+      data-slot="verse-indicator"
       aria-label={indicator.label}
       className={cn(
         targetClassName,
@@ -783,6 +785,12 @@ export type BibleTextViewProps = VerseIndicatorProps & {
   highlights?: Highlight[];
   passageState?: Partial<BibleTextViewPassageState>;
   onFootnotePress?: (data: FootnoteData) => void;
+  /**
+   * Opts in to Notes indicators for an account with `read_notes`. Receives the
+   * tapped verse and all overlapping notes. A supplied `getVerseIndicator`
+   * takes precedence.
+   */
+  onNoteIndicatorPress?: (reference: BibleReaderReference, notes: readonly Note[]) => void;
   scriptureDirection?: TextDirection;
 };
 
@@ -809,6 +817,7 @@ const BibleTextViewImplementation = forwardRef<HTMLDivElement, BibleTextViewImpl
       onFootnotePress,
       getVerseIndicator,
       onVerseIndicatorPress,
+      onNoteIndicatorPress,
       scriptureDirection,
       isHighlightsControlled,
     },
@@ -880,6 +889,21 @@ const BibleTextViewImplementation = forwardRef<HTMLDivElement, BibleTextViewImpl
       !currentLoading && currentPassage && chapterScope
         ? { versionId, passageId: `${chapterScope.book}.${chapterScope.chapter}` }
         : undefined;
+    const noteIndicators = useBibleNoteIndicators({
+      versionId,
+      chapterPassageId: indicatorChapter?.passageId ?? '',
+      highlightedVerses: paintedVerses,
+      enabled: !!onNoteIndicatorPress && !getVerseIndicator && !!indicatorChapter,
+    });
+    function handleNoteIndicatorPress(reference: BibleReaderReference) {
+      const matching = noteIndicators.getSavedNotes([getIndicatorVerse(reference)]);
+      if (matching.length > 0) {
+        onNoteIndicatorPress?.(
+          reference,
+          matching.map(({ note }) => note),
+        );
+      }
+    }
 
     if (currentLoading && !currentPassage) {
       return (
@@ -943,8 +967,10 @@ const BibleTextViewImplementation = forwardRef<HTMLDivElement, BibleTextViewImpl
             highlightedVerses={paintedVerses}
             onFootnotePress={onFootnotePress}
             indicatorChapter={indicatorChapter}
-            getVerseIndicator={getVerseIndicator}
-            onVerseIndicatorPress={onVerseIndicatorPress}
+            getVerseIndicator={getVerseIndicator ?? noteIndicators.getVerseIndicator}
+            onVerseIndicatorPress={
+              getVerseIndicator ? onVerseIndicatorPress : handleNoteIndicatorPress
+            }
             scriptureDirection={scriptureDirection}
           />
         </div>

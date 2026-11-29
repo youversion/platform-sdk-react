@@ -77,12 +77,18 @@ When upgrading from 3.1.0, include `'save'` in exhaustive `BuiltInVerseAction`
 maps and string-action guards. The Save action is available by default; hosts
 can omit it through `verseActionItems`.
 
+For a signed-in account with `read_notes`, BibleReader marks verses with saved
+notes. Activate a marker to open the matching saved notes in the Notes drawer.
+`BibleTextView` can opt into the same markers with `onNoteIndicatorPress`. The
+callback receives the tapped verse reference and all notes attached to it.
+
 Both `BibleReader.Root` and `BibleTextView` accept `getVerseIndicator`. Return a
 `VerseIndicator` with a localized `label` and optional `style` to mark a verse
 number, or return `undefined` to leave it unchanged. Use
 `onVerseIndicatorPress` to handle activation by pointer or keyboard. Both hooks
 receive a `BibleReaderReference` with the Bible version ID and verse passage ID.
 Without the press callback, the indicator is decorative.
+Supplying `getVerseIndicator` takes precedence over the built-in Notes marks.
 
 ### Limit which Bible versions the SDK uses
 
