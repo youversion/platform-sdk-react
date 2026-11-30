@@ -20,9 +20,6 @@ jobs:
   locale-ownership:
     name: Locale Ownership
     if: github.event_name == 'pull_request'
-    permissions:
-      contents: read
-      pull-requests: read
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -35,7 +32,6 @@ jobs:
 
       - name: Block manual locale edits
         env:
-          GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}

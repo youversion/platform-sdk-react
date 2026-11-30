@@ -18,7 +18,7 @@ See [platform-localization README](https://github.com/youversion/platform-locali
 1. **Search `sources/common/en.json` in [platform-localization](https://github.com/youversion/platform-localization) for an existing shared key** outside the `react.*` prefix with the same meaning. If one exists, call it from the component and go to step 4. Otherwise **open a pull request on platform-localization** that adds the string under the `react.*` prefix.
 2. Run `npm run generate && npm run validate` in platform-localization before that pull request merges. CI validates the same commands.
 3. After that pull request merges, Crowdin upload runs automatically. **Distribute React Localization** (`distribute-react.yml`) then opens the sync pull request in this repo.
-4. **Do not hand-edit any file under `packages/ui/src/i18n/locales/`**, including `en.json`. Direct sync PRs are recognized by the `platform-localization-pr-bot[bot]` author. To import an existing sync before it merges, cherry-pick its commit and record `<PR number> <full source commit SHA>` in `.github/localization-imports`. CI verifies the commit's association with a bot-authored PR on this repository through GitHub and requires each changed locale file to match a file changed by that source commit exactly. Subsequent manual edits and unverifiable sources still fail. Remove obsolete import entries after the sync reaches your base branch.
+4. **Do not hand-edit any file under `packages/ui/src/i18n/locales/`**, including `en.json`. The locale-ownership gate rejects those edits unless the pull request author is `platform-localization-pr-bot[bot]`.
 5. After translations are approved in Crowdin and the sync pull request merges here, keys appear in the translated bundles.
 
 To import existing React keys into platform-localization for the first time:
@@ -92,7 +92,7 @@ pnpm test:ci-scripts
 
 ## CI
 
-- **locale-ownership** allows direct localization-bot PRs and exact imports verified through `.github/localization-imports`; other locale changes fail. Branch names and commit-author strings do not establish provenance ([ADR 0003](./adr/0003-locale-ownership-gate-keys-on-pr-author.md)). GitHub lookup failures fail closed for imports. Follow [Adding or changing strings](#adding-or-changing-strings).
+- **locale-ownership** job fails PRs that touch `packages/ui/src/i18n/locales/**` unless the PR author is `platform-localization-pr-bot[bot]`, the localization sync App. The branch name is deliberately not part of the check — upstream owns it and has changed it before ([ADR 0003](./adr/0003-locale-ownership-gate-keys-on-pr-author.md)). Follow [Adding or changing strings](#adding-or-changing-strings) instead.
 - **i18n-check** job runs `pnpm check:i18n` on every PR.
 - **Lint** job runs oxlint with `eslint-plugin-i18next` as a JS plugin, scoped to `packages/ui/src/components/**` (excluding `*.test.*` and `*.stories.*`).
 

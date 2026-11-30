@@ -6,9 +6,6 @@ Date: 2026-07-29
 
 Accepted
 
-Amended 2026-11-28 for verified imports; see the amendment below. The original
-author-only rule continues to apply to direct sync PRs.
-
 ## Context
 
 Locale JSON under `packages/ui/src/i18n/locales/` is owned upstream in
@@ -137,30 +134,3 @@ fix.
 - No monitoring is added for a silent recurrence. Accepted gap — with the branch
   coupling gone the surface is one string, and the suite covers a regression in
   the predicate.
-
-## Amendment: exact imports from localization sync PRs
-
-Date: 2026-11-28
-
-A feature branch can need shared labels from an unmerged sync PR. Cherry-picking
-that sync preserves its content but does not change the feature PR's author,
-so the original gate rejects an otherwise legitimate import.
-
-Allow an explicit `.github/localization-imports` entry containing a PR number
-and full source commit SHA. For each entry, verify through GitHub's commit/PR
-association API that the commit belongs to a PR authored by the existing sync
-bot on this repository. Then allow only locale files changed by that source
-commit whose final Git trees match the reviewed feature head exactly. Every
-changed locale file must be covered; a valid import cannot authorize unrelated
-edits. Missing GitHub access or unverifiable provenance fails closed.
-
-This retains upstream ownership without requiring the sync PR to merge first.
-The manifest alone, commit-message trailers, branch names, and local commit
-authors do not grant an exception. The job receives only read access to contents
-and pull requests. Existing bot-author behavior is unchanged, and this remains
-an accident guardrail rather than a security boundary. Import declarations can
-be removed once their changes reach the feature's base branch.
-
-The existing real-Git fixture suite covers exact imports, post-import edits,
-unrelated changed locales, non-bot sources, and unavailable verification, in
-addition to the original author/branch regression cases.
