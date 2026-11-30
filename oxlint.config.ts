@@ -76,6 +76,7 @@ export default defineConfig({
     {
       files: ['packages/*/src/**'],
       rules: {
+        'anti-slop/no-relative-reverse-imports': 'error',
         'typescript/no-explicit-any': 'error',
         'typescript/no-require-imports': 'error',
       },

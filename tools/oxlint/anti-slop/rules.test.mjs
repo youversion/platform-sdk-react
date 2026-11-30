@@ -34,10 +34,24 @@ it('enforces SDK source restrictions without applying them to host examples', (t
       "import 'react/jsx-runtime';",
       "export type { ReactNode } from 'react';",
       "import 'zod/mini';",
+      "import '../../hooks/src/index';",
+      "export * from '../../ui/src/index';",
+      "import type { ReactElement } from 'react';",
+      'export type { ReactElement };',
+      "export type { Hook } from '../../hooks/src/index';",
+    ],
+    'packages/core/src/nested/check.ts': [
+      "import '../hooks/local';",
+      "import '../../../hooks/src/index';",
     ],
     'packages/hooks/src/check.ts': [
       "import '@youversion/platform-react-ui';",
       "import '@youversion/platform-core';",
+      "import '../../core/src/index';",
+      "import type { View } from '../../ui/src/index';",
+      "import { type ViewProps, render } from '../../ui/src/index';",
+      'export type { View, ViewProps };',
+      'export { render };',
     ],
     'packages/ui/src/check.ts': [
       'export type Input = any;',
@@ -56,7 +70,7 @@ it('enforces SDK source restrictions without applying them to host examples', (t
   );
   assert.equal(run.status, 1, run.stderr || run.stdout);
   const result = JSON.parse(run.stdout);
-  assert.equal(result.number_of_files, 4);
+  assert.equal(result.number_of_files, Object.keys(fixtures).length);
   assert.deepEqual(
     result.diagnostics
       .map(
@@ -67,7 +81,11 @@ it('enforces SDK source restrictions without applying them to host examples', (t
     [
       'packages/core/src/check.ts:1 typescript(no-require-imports)',
       'packages/core/src/check.ts:2 eslint(no-restricted-imports)',
+      'packages/core/src/check.ts:5 anti-slop(no-relative-reverse-imports)',
+      'packages/core/src/check.ts:6 anti-slop(no-relative-reverse-imports)',
+      'packages/core/src/nested/check.ts:2 anti-slop(no-relative-reverse-imports)',
       'packages/hooks/src/check.ts:1 eslint(no-restricted-imports)',
+      'packages/hooks/src/check.ts:5 anti-slop(no-relative-reverse-imports)',
       'packages/ui/src/check.ts:1 typescript(no-explicit-any)',
     ],
   );
