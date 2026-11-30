@@ -889,9 +889,12 @@ function Content() {
   }
 
   async function copySelectionText(text: string, attempt: number) {
+    const copiedSelection = lastSelectionRef.current;
     const copied = await copyTextToClipboard(text);
-    if (actionAttemptRef.current !== attempt) return;
+    if (actionAttemptRef.current !== attempt || lastSelectionRef.current !== copiedSelection)
+      return;
     setClipboardFailed(!copied);
+    if (copied) closeAndClearSelectionRef.current();
   }
 
   function handleCopy() {
@@ -904,7 +907,7 @@ function Content() {
       return;
     }
     if (data?.text) void copySelectionText(data.text, attempt);
-    closeAndClearSelection();
+    else closeAndClearSelection();
   }
 
   function handleShare() {
@@ -942,7 +945,7 @@ function Content() {
     }
     // Unsupported or failed Web Share falls back to clipboard.
     if (text) void copySelectionText(text, attempt);
-    closeAndClearSelection();
+    else closeAndClearSelection();
   }
 
   highlightRedirectRef.current = {
