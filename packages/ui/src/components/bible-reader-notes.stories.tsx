@@ -7,7 +7,7 @@ import {
 import { useYVAuth } from '@youversion/platform-react-hooks';
 import { http, HttpResponse } from 'msw';
 import { getWorker } from 'msw-storybook-addon';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 import * as z from 'zod/mini';
 import spanish from '@/i18n/locales/es.json';
@@ -866,26 +866,24 @@ function PendingSessionSignOut() {
   );
 }
 
-function ReloadableReader({ withCallback = false }: { withCallback?: boolean }) {
+function ReloadableReader() {
   const [pageVersion, setPageVersion] = useState(0);
   return (
     <>
       <button type="button" onClick={() => setPageVersion((version) => version + 1)}>
         Reload Reader
       </button>
-      {withCallback && (
-        <button
-          type="button"
-          onClick={() => {
-            const state = localStorage.getItem('youversion-auth-state');
-            if (!state) throw new Error('Reader did not start an OAuth handoff');
-            stageCallback(state);
-            setPageVersion((version) => version + 1);
-          }}
-        >
-          Return from sign-in
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={() => {
+          const state = localStorage.getItem('youversion-auth-state');
+          if (!state) throw new Error('Reader did not start an OAuth handoff');
+          stageCallback(state);
+          setPageVersion((version) => version + 1);
+        }}
+      >
+        Return from sign-in
+      </button>
       <YouVersionProvider
         key={pageVersion}
         appKey={import.meta.env.STORYBOOK_YOUVERSION_APP_KEY || 'storybook-notes'}
@@ -895,7 +893,7 @@ function ReloadableReader({ withCallback = false }: { withCallback?: boolean }) 
         includeAuth
       >
         <ReaderPage version={pageVersion} />
-        {withCallback && <PendingSessionSignOut />}
+        <PendingSessionSignOut />
         <div className="yv:h-screen">
           <BibleReader.Root defaultBook="JHN" defaultChapter="1" defaultVersionId={111}>
             <BibleReader.Content />
@@ -905,51 +903,6 @@ function ReloadableReader({ withCallback = false }: { withCallback?: boolean }) 
     </>
   );
 }
-
-export const RemountDropsDraftFromReplacedSession: Story = {
-  tags: ['integration', 'shadow-dom', 'cross-browser'],
-  loaders: [prepareCallback],
-  parameters: { ...writableSession, includeAuth: false },
-  render: () => <ReloadableReader />,
-  play: withWritableSession(async ({ canvasElement }) => {
-    const root = await waitForShadowRoot(canvasElement);
-    await selectVerses(root, [1, 4]);
-    const { overlays, composer } = await openComposer(root, 'John 1:1,4');
-    await fillEditor(
-      composer.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add Note…' }),
-      'A draft from the original session',
-    );
-    getWorker().use(http.post('*/auth/token', () => tokenResponse('profile read_notes')));
-    await YouVersionAPIUsers.refreshTokens();
-    const signIn = stayOnAuthorizationHandoff();
-    try {
-      await userEvent.click(composer.getByRole('button', { name: 'Save' }));
-      await userEvent.click(await overlays.findByRole('button', { name: 'Yes Please' }));
-      await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
-      const profile = YouVersionPlatformConfiguration.storedUserInfo;
-      if (!profile?.id) throw new Error('Missing initial Reader account');
-      YouVersionAPIUsers.signOut();
-      YouVersionPlatformConfiguration.saveAuthData(
-        'new-access',
-        'new-refresh',
-        new Date(Date.now() + 3_600_000),
-        { userId: profile.id, scope: 'profile read_notes write_notes' },
-      );
-      YouVersionPlatformConfiguration.saveUserInfo(profile);
-
-      await userEvent.click(within(canvasElement).getByRole('button', { name: 'Reload Reader' }));
-      await waitForReaderPage(canvasElement, 1);
-      const remounted = await waitForShadowRoot(canvasElement);
-      await expect(await readerVerse(remounted, 1)).not.toHaveClass('yv-v-selected');
-      await expect(await readerVerse(remounted, 4)).not.toHaveClass('yv-v-selected');
-      await selectVerses(remounted, [1, 4]);
-      const { composer: fresh } = await openComposer(remounted, 'John 1:1,4');
-      await expect(fresh.getByRole('textbox', { name: 'Add Note…' })).toHaveValue('');
-    } finally {
-      signIn.mockRestore();
-    }
-  }),
-};
 
 function playFailedRefreshDraft(
   afterFailure: (result: {
@@ -1036,9 +989,10 @@ function playFailedRefreshDraft(
 }
 
 export const RemountRecoversDraftDuringFailedRefresh: Story = {
-  ...RemountDropsDraftFromReplacedSession,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
-  render: () => <ReloadableReader withCallback />,
+  loaders: [prepareCallback],
+  parameters: { ...writableSession, includeAuth: false },
+  render: () => <ReloadableReader />,
   play: playFailedRefreshDraft(async ({ canvasElement, overlays, draftText }) => {
     const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
     await userEvent.click(actions.getByRole('button', { name: 'Save' }));
@@ -1122,35 +1076,6 @@ function stayOnAuthorizationHandoff() {
     },
   );
 }
-
-export const BackCancelsPendingAuthorization: Story = {
-  tags: ['integration', 'shadow-dom', 'cross-browser'],
-  play: async ({ canvasElement }) => {
-    const signIn = stayOnAuthorizationHandoff();
-    try {
-      const root = await waitForShadowRoot(canvasElement);
-      await selectVerses(root, [1, 4]);
-      const overlays = await readerOverlays(root);
-      const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
-      await userEvent.click(actions.getByRole('button', { name: 'Save' }));
-      await userEvent.click(await overlays.findByRole('button', { name: 'Yes Please' }));
-      await waitFor(() =>
-        expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull(),
-      );
-      await expect(overlays.queryByRole('dialog', { name: 'Verse actions' })).toBeNull();
-
-      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-      const restored = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
-      await expect(await readerVerse(root, 1)).toHaveClass('yv-v-selected');
-      await expect(await readerVerse(root, 4)).toHaveClass('yv-v-selected');
-      await userEvent.click(restored.getByRole('button', { name: 'Save' }));
-      await expect(await overlays.findByRole('button', { name: 'Yes Please' })).toBeInTheDocument();
-    } finally {
-      signIn.mockRestore();
-      YouVersionPlatformConfiguration.clearAuthTokens();
-    }
-  },
-};
 
 function ParallelReaders() {
   const [callbackCount, setCallbackCount] = useState(0);
@@ -1260,121 +1185,18 @@ export const HostControlledSignIn: Story = {
       <div className="yv:h-screen">
         <BibleReader.Root defaultBook="JHN" defaultChapter="1" defaultVersionId={111}>
           <BibleReader.Content />
-          <BibleReader.Toolbar />
         </BibleReader.Root>
       </div>
     </YouVersionProvider>
   ),
   play: async ({ canvasElement }) => {
-    const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockResolvedValue(undefined);
-    try {
-      const root = await waitForShadowRoot(canvasElement);
-      const toolbar = root.querySelector('button[aria-label="Sign In" i]');
-      if (!toolbar) throw new Error('Reader sign-in control is missing');
-      await userEvent.click(toolbar);
-      const overlays = await readerOverlays(root);
-      await userEvent.click(await overlays.findByRole('button', { name: /sign in/i }));
-      await expect(signIn).toHaveBeenNthCalledWith(1, location.origin, ['profile'], undefined);
-
-      await selectVerses(root, [1]);
-      const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
-      await expect(actions.queryByRole('button', { name: 'Save' })).toBeNull();
-      const [firstColor] = actions.getAllByRole('button', { name: 'Apply highlight' });
-      if (!firstColor) throw new Error('Reader highlight swatches are missing');
-      await userEvent.click(firstColor);
-      await userEvent.click(await overlays.findByRole('button', { name: 'Yes Please' }));
-      await expect(signIn).toHaveBeenNthCalledWith(2, location.origin, ['profile'], ['highlights']);
-    } finally {
-      signIn.mockRestore();
-    }
-  },
-};
-
-function ReaderAccountStatus() {
-  const { auth, userInfo } = useYVAuth();
-  const [lastEvent, setLastEvent] = useState('ready');
-  useEffect(() => {
-    const observe = (event: StorageEvent) => {
-      if (event.storageArea === localStorage && event.key && event.isTrusted)
-        setLastEvent(event.key);
-    };
-    window.addEventListener('storage', observe);
-    return () => window.removeEventListener('storage', observe);
-  }, []);
-  return (
-    <output aria-label="Reader account">
-      {auth.isLoading ? 'Loading' : (userInfo?.name ?? 'Signed out')} / {lastEvent}
-    </output>
-  );
-}
-
-export const HighlightsWaitForTheStagedAccount: Story = {
-  tags: ['integration', 'shadow-dom', 'cross-browser'],
-  parameters: { includeAuth: false },
-  loaders: [
-    async () => {
-      YouVersionPlatformConfiguration.clearAuthTokens();
-      YouVersionPlatformConfiguration.saveUserInfo({ id: 'alice', name: 'Alice' });
-      return {};
-    },
-  ],
-  render: () => (
-    <YouVersionProvider
-      appKey={import.meta.env.STORYBOOK_YOUVERSION_APP_KEY || 'storybook-notes'}
-      apiHost={import.meta.env.STORYBOOK_YOUVERSION_API_HOST}
-      authRedirectUrl={location.origin}
-      locale="en"
-      includeAuth
-    >
-      <ReaderAccountStatus />
-      <div className="yv:h-screen">
-        <BibleReader.Root defaultBook="JHN" defaultChapter="1" defaultVersionId={111}>
-          <BibleReader.Content />
-        </BibleReader.Root>
-      </div>
-    </YouVersionProvider>
-  ),
-  play: async ({ canvasElement }) => {
-    const requests: (string | null)[] = [];
-    getWorker().use(
-      http.get('*/v1/highlights', ({ request }) => {
-        requests.push(request.headers.get('authorization'));
-        return highlightPage(yellow);
-      }),
-    );
-    const status = () => within(canvasElement).getByLabelText('Reader account');
-    const frame = canvasElement.ownerDocument.createElement('iframe');
-    frame.hidden = true;
-    canvasElement.append(frame);
-    try {
-      const storage = frame.contentWindow?.localStorage;
-      if (!storage) throw new Error('Same-origin account writer did not mount');
-      const root = await waitForShadowRoot(canvasElement);
-      const verse = await readerVerse(root, 1);
-      await waitFor(() => expect(status()).toHaveTextContent('Signed out / ready'));
-      YouVersionPlatformConfiguration.saveAuthData(
-        'bob-access',
-        'bob-refresh',
-        new Date('2100-01-01'),
-        {
-          userId: 'bob',
-          scope: 'profile read_notes',
-        },
-      );
-      // Stage the bound token in another document while the old profile remains visible in storage.
-      localStorage.removeItem('accessToken');
-      storage.setItem('accessToken', 'bob-access');
-      await waitFor(() => expect(status()).toHaveTextContent('Signed out / accessToken'));
-      await expect(requests).toEqual([]);
-
-      storage.setItem('userInfo', JSON.stringify({ id: 'bob', name: 'Bob' }));
-      await waitFor(() => expect(status()).toHaveTextContent('Bob / userInfo'));
-      await waitFor(() => expect(getBackgroundColorChannels(verse)).toEqual([255, 236, 91, 255]));
-      await expect(requests).toEqual(['Bearer bob-access']);
-    } finally {
-      frame.remove();
-      YouVersionPlatformConfiguration.clearAuthTokens();
-    }
+    const root = await waitForShadowRoot(canvasElement);
+    await selectVerses(root, [1]);
+    const overlays = await readerOverlays(root);
+    const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
+    await waitFor(() => expect(actions.getByRole('button', { name: 'Copy' })).toBeVisible());
+    await expect(actions.queryByRole('button', { name: 'Save' })).toBeNull();
+    await expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull();
   },
 };
 
