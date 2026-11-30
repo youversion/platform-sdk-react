@@ -15,6 +15,7 @@ import {
 } from './schemas/auth';
 import { getLocalStorage, removeStorageItem, setStorageItem } from './web-storage';
 import {
+  clearOAuthHandoff,
   AUTH_CODE_VERIFIER_KEY,
   AUTH_STATE_KEY,
   AUTH_REDIRECT_URI_KEY,
@@ -117,19 +118,6 @@ let inFlightRefresh: Promise<SignInWithYouVersionResult | null> | null = null;
 export function __resetTokenRefreshDedupeForTests(): void {
   inFlightRefresh = null;
 }
-
-/**
- * Discards everything the OAuth handoff stashed for the redirect round-trip.
- * Cleanup only — it never throws, so it is safe on both the success and the
- * failure path of the code exchange.
- */
-const clearOAuthHandoff = (storage: Storage | null): void => {
-  removeStorageItem(storage, AUTH_CODE_VERIFIER_KEY);
-  removeStorageItem(storage, AUTH_REDIRECT_URI_KEY);
-  removeStorageItem(storage, AUTH_STATE_KEY);
-  removeStorageItem(storage, PENDING_GRANTED_PERMISSIONS_KEY);
-  removeStorageItem(storage, REQUESTED_PERMISSIONS_KEY);
-};
 
 function pendingAuthorizationState(): string | null {
   const storage = getLocalStorage();

@@ -35,6 +35,7 @@ import { LoaderIcon } from './icons/loader';
 import { ReuseShadowBoundary, ShadowIsolationBoundary } from '@/lib/shadow-isolation';
 import { VerseActionPopover } from './verse-action-popover';
 import { useBibleReaderHighlights } from './use-bible-reader-highlights';
+import { scopesEqual } from './bible-reader-highlights-machine';
 import { useBibleReaderNote, type NoteDraft } from './use-bible-reader-note';
 import { BibleReaderNotesComposer } from './bible-reader-notes-composer';
 import { HighlightPermissionDialog } from './highlight-permission-dialog';
@@ -619,9 +620,7 @@ function Content() {
   const retainedChapter = isRefetching ? displayedHighlightScope.current : null;
   const highlightSelectionMatchesChapter =
     selectionMatchesScope ||
-    (retainedChapter?.versionId === versionId &&
-      retainedChapter.book === book &&
-      retainedChapter.chapter === chapter);
+    (retainedChapter !== null && scopesEqual(retainedChapter, { versionId, book, chapter }));
 
   const {
     highlightedVerses,
@@ -656,9 +655,7 @@ function Content() {
 
   function clearNoteSelection(selection: NoteDraft['selection']) {
     if (
-      selection.versionId === versionId &&
-      selection.book === book &&
-      selection.chapter === chapter &&
+      scopesEqual(selection, { versionId, book, chapter }) &&
       lastSelectionRef.current.length === selection.verses.length &&
       selection.verses.every((verse) => lastSelectionRef.current.includes(verse))
     ) {
@@ -869,9 +866,7 @@ function Content() {
   useEffect(() => {
     if (!restoredNoteSelection || !renderedReference) return;
     if (
-      restoredNoteSelection.versionId === versionId &&
-      restoredNoteSelection.book === book &&
-      restoredNoteSelection.chapter === chapter &&
+      scopesEqual(restoredNoteSelection, { versionId, book, chapter }) &&
       lastSelectionRef.current.length === 0
     ) {
       restoreNoteSelectionRef.current(restoredNoteSelection.verses);

@@ -9,16 +9,13 @@ import type { AuthenticationScopes } from './types';
 import { versionFilterState } from './version-filter-state';
 import { getLocalStorage, removeStorageItem, setStorageItem } from './web-storage';
 import {
+  clearOAuthHandoff,
   AUTH_STATE_KEY,
-  AUTH_CODE_VERIFIER_KEY,
   AUTH_ACCESS_TOKEN_KEY,
   AUTH_REFRESH_TOKEN_KEY,
   AUTH_EXPIRY_KEY,
   AUTH_USER_INFO_KEY,
   AUTH_SCOPE_KEY,
-  AUTH_REDIRECT_URI_KEY,
-  AUTH_PENDING_PERMISSIONS_KEY,
-  AUTH_REQUESTED_PERMISSIONS_KEY,
 } from './auth-storage-keys';
 
 function parseStoredUserInfo(raw: string | null | undefined): YouVersionUserInfoJSON | null {
@@ -164,15 +161,7 @@ export class YouVersionPlatformConfiguration {
     this.saveUserInfo(null);
     this.clearGrantedPermissions();
     this.clearDataExchangeInitiator();
-    const storage = getLocalStorage();
-    for (const key of [
-      AUTH_STATE_KEY,
-      AUTH_CODE_VERIFIER_KEY,
-      AUTH_REDIRECT_URI_KEY,
-      AUTH_PENDING_PERMISSIONS_KEY,
-      AUTH_REQUESTED_PERMISSIONS_KEY,
-    ])
-      removeStorageItem(storage, key);
+    clearOAuthHandoff(getLocalStorage());
   }
 
   /** Returns an account's token; scoped requests require a verified OAuth grant. */
