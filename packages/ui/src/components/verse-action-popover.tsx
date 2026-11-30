@@ -179,6 +179,7 @@ function ActionButton({ icon, label, onClick, onClickCapture }: ActionButtonProp
   return (
     <button
       type="button"
+      aria-label={label}
       onClick={onClick}
       onClickCapture={onClickCapture}
       className={cn(
