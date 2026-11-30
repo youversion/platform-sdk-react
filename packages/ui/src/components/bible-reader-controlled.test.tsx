@@ -1781,3 +1781,98 @@ it.each([
     expect.soft(screen.queryByRole('button', { name: /^share$/i })).not.toBeNull();
   }
 });
+
+// Existing prompt journeys complete actions immediately, so they miss results
+// arriving after the prompt takes ownership of the same verse selection.
+it.each([
+  ['sign-in', 'Copy'],
+  ['permission', 'Copy'],
+  ['sign-in', 'Share'],
+])(
+  'keeps selection when pending %s / %s completes during a highlight prompt',
+  async (flow, action) => {
+    let finishAction = () => {};
+    const pendingAction = new Promise<void>((resolve) => {
+      finishAction = resolve;
+    });
+    vi.stubGlobal('navigator', {
+      userAgent: navigator.userAgent,
+      platform: navigator.platform,
+      clipboard: { writeText: () => pendingAction },
+      share: () => pendingAction,
+    });
+    setHighlightsLive(true);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      setHighlightsLive(HIGHLIGHTS_LIVE);
+      sessionStorage.clear();
+      localStorage.clear();
+    });
+    if (flow === 'permission') {
+      YouVersionPlatformConfiguration.saveUserInfo({ id: 'user-1', name: 'Test User' });
+      YouVersionPlatformConfiguration.saveGrantedPermissions([]);
+    }
+    const onVerseSelect = verseSelectSpy();
+    const view = renderReaderWithHighlightAuth(flow === 'permission' ? mockUserInfo : null, {
+      onVerseSelect,
+    });
+    selectVerse(view.container, 1);
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${action}$`, 'i') }));
+    await waitFor(() => expect(getApplyButtons().length).toBeGreaterThan(0));
+    fireEvent.click(getApplyButtons()[0]!);
+    const cancel = await screen.findByRole('button', {
+      name: flow === 'permission' ? /^cancel$/i : /no thanks/i,
+    });
+    expectVerseMenuAbsent();
+    expect(getVerseEl(view.container, 1)).toHaveClass('yv-v-selected');
+    onVerseSelect.mockClear();
+
+    await act(async () => {
+      finishAction();
+      await pendingAction;
+    });
+    fireEvent.click(cancel);
+    expect(getVerseEl(view.container, 1)).toHaveClass('yv-v-selected');
+    expect(onVerseSelect).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: /^copy$/i }));
+    await waitFor(() => expectVerseMenuAbsent());
+    expect(lastSelection(onVerseSelect)).toEqual(selection([]));
+  },
+);
+
+it.each(['Copy', 'Share'])(
+  'ignores pending %s after reader removal in Strict Mode',
+  async (action) => {
+    let finishAction = () => {};
+    const pendingAction = new Promise<void>((resolve) => {
+      finishAction = resolve;
+    });
+    const performAction = vi.fn().mockResolvedValueOnce(undefined).mockReturnValue(pendingAction);
+    vi.stubGlobal('navigator', {
+      userAgent: navigator.userAgent,
+      platform: navigator.platform,
+      clipboard: { writeText: performAction },
+      share: performAction,
+    });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const onVerseSelect = verseSelectSpy();
+    const view = render(wrapReader({ highlights: [], onVerseSelect }), { reactStrictMode: true });
+    selectVerse(view.container, 1);
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${action}$`, 'i') }));
+    await waitFor(() => expectVerseMenuAbsent());
+    expect(lastSelection(onVerseSelect)).toEqual(selection([]));
+
+    selectVerse(view.container, 1);
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${action}$`, 'i') }));
+    expect(getVerseEl(view.container, 1)).toHaveClass('yv-v-selected');
+    view.unmount();
+    onVerseSelect.mockClear();
+    await act(async () => {
+      finishAction();
+      await pendingAction;
+    });
+    expect(onVerseSelect).not.toHaveBeenCalled();
+  },
+);

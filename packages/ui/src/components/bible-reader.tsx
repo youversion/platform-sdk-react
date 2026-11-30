@@ -668,6 +668,10 @@ function Content() {
         shareData: null,
       });
     }
+    return () => {
+      // Results from a removed reader must not emit selection callbacks.
+      actionAttemptRef.current += 1;
+    };
   }, [book, chapter, versionId, activeNavigation?.seq]);
 
   // Distinct colors present in the current selection → drives the X (remove) circles.
@@ -821,7 +825,11 @@ function Content() {
     // selection. If the redirect fails to start, the menu comes back. This is
     // the YPE-5943 exception to YPE-642 Resolved (round 2). An immediate apply
     // — or an inert no-op — clears as before.
-    if (outcome === 'flow') return;
+    if (outcome === 'flow') {
+      // The prompt now owns the selection, not an earlier Copy or Share.
+      actionAttemptRef.current += 1;
+      return;
+    }
     closeAndClearSelection();
   }
 
