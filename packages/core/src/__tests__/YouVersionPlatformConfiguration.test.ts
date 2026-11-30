@@ -119,22 +119,19 @@ describe('YouVersionPlatformConfiguration storage contracts', () => {
     expect(YouVersionPlatformConfiguration.storedUserInfo).toBeNull();
   });
 
-  it('accepts an unchanged legacy session only without a scope or OAuth record', () => {
+  it('keeps legacy account reads without granting Notes scopes', () => {
     const storage = getLocalStorage();
     clearStorage(storage);
     const config = YouVersionPlatformConfiguration;
-    const legacySession = { userId: 'legacy-user', accessToken: 'access', refreshToken: 'refresh' };
-    config.saveAuthData(legacySession.accessToken, legacySession.refreshToken, null);
-    config.saveUserInfo({ id: legacySession.userId });
-    expect(config.getOAuthAccessToken(legacySession.userId, undefined, legacySession)).toBe(
-      'access',
-    );
-    expect(
-      config.getOAuthAccessToken(legacySession.userId, 'write_notes', legacySession),
-    ).toBeNull();
+    config.saveAuthData('access', 'refresh', null);
+    config.saveUserInfo({ id: 'legacy-user' });
+    expect(config.getOAuthAccessToken('legacy-user')).toBe('access');
+    expect(config.getOAuthAccessToken('another-user')).toBeNull();
+    expect(config.getOAuthAccessToken(null)).toBeNull();
+    expect(config.getOAuthAccessToken('legacy-user', 'write_notes')).toBeNull();
 
     expect(setStorageItem(storage, 'youversion-auth-scope', '')).toBe(true);
-    expect(config.getOAuthAccessToken(legacySession.userId, undefined, legacySession)).toBeNull();
+    expect(config.getOAuthAccessToken('legacy-user')).toBeNull();
   });
 
   it('reports rejected storage writes and degrades safely when storage is unavailable', () => {

@@ -1,7 +1,10 @@
 'use client';
 
 import { useMemo, useCallback, useContext } from 'react';
-import { HighlightsClient } from '@youversion/platform-core';
+import {
+  HighlightsClient,
+  YouVersionPlatformConfiguration as config,
+} from '@youversion/platform-core';
 import { YouVersionAuthContext } from './context/YouVersionAuthContext';
 import { useApiClient } from './internal/useApiClient';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
@@ -63,7 +66,8 @@ export function useHighlights(
     [...keyBase, 'highlights', userScope, options.version_id, options.passage_id],
     () => {
       if (!isManaged) return highlightsClient.getHighlights(options);
-      const token = auth.userInfo?.userId === userScope ? auth.accessToken : null;
+      const token =
+        auth.userInfo?.userId === userScope ? config.getOAuthAccessToken(userScope) : null;
       if (!token) return Promise.reject(new Error('Authentication required'));
       // The version check can await HTTP before the client sends the request.
       // Keep using the credential verified for this query's account.
@@ -72,7 +76,7 @@ export function useHighlights(
     {
       enabled:
         userScope !== null &&
-        (!isManaged || Boolean(auth.accessToken)) &&
+        (!isManaged || Boolean(config.getOAuthAccessToken(userScope))) &&
         !override &&
         apiOptions?.enabled !== false,
       // The `queryKey` carries the user scope. Holding previous data across a

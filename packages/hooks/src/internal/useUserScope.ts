@@ -28,8 +28,8 @@ import { YouVersionAuthContext } from '../context/YouVersionAuthContext';
  * The third state guards the `'anon'` scope. When auth is unmanaged, the
  * client can fall back to `YouVersionPlatformConfiguration.accessToken`.
  * Without an identified user, that could cache private account data under
- * the shared `'anon'` key. Managed requests also verify the credential for
- * the identified user before fetching.
+ * the shared `'anon'` key. Managed requests also check the stored account
+ * before fetching.
  *
  * This hook reads `YouVersionAuthContext` directly. It does not call
  * `useYouVersionAuthContext()`, because that call throws when auth is off,

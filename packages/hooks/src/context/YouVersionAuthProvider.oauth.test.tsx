@@ -108,14 +108,7 @@ it('ignores a successful callback after another account has already replaced its
 
 it.each([
   {
-    scenario: 'a matched exchange fails',
-    name: 'TypeError',
-    pendingAtStart: true,
-    superseded: false,
-    recover: true,
-  },
-  {
-    scenario: 'a matched hosted denial returns',
+    scenario: 'a matched callback fails',
     name: 'Error',
     pendingAtStart: true,
     superseded: false,
@@ -324,7 +317,6 @@ it.each([
       );
     });
     expect(result.current.userInfo?.userId).toBe('alice');
-    expect(result.current.accessToken).toBe('next-access');
     expect(result.current.accountRevision).toBe(revision);
   },
 );

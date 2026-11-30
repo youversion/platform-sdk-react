@@ -476,53 +476,6 @@ export const RefreshHighlights: Story = {
 
 const storyNavigation = z.instanceof(BibleReaderNavigation);
 
-export const BuiltInActionsDuringNavigation: Story = {
-  tags: ['integration', 'shadow-dom', 'cross-browser'],
-  loaders: [prepareCallback, async () => ({ hostNavigation: new BibleReaderNavigation() })],
-  parameters: writableSession,
-  render: (_args, { loaded }) => (
-    <div className="yv:h-screen">
-      <BibleReader.Root
-        defaultBook="JHN"
-        defaultChapter="1"
-        defaultVersionId={111}
-        navigation={storyNavigation.parse(loaded.hostNavigation)}
-        verseActionItems={['copy', 'save', 'share']}
-      >
-        <BibleReader.Content />
-      </BibleReader.Root>
-    </div>
-  ),
-  play: withWritableSession(async ({ canvasElement, loaded }) => {
-    const chapterRequested = deferred<void>();
-    const returnChapter = deferred<void>();
-    getWorker().use(
-      http.get('*/v1/bibles/111/passages/JHN.3', async () => {
-        chapterRequested.resolve();
-        await returnChapter.promise;
-        return new HttpResponse(null, { status: 503 });
-      }),
-    );
-    const root = await waitForShadowRoot(canvasElement);
-    const retainedVerse = await readerVerse(root, 1);
-    await userEvent.click(retainedVerse);
-    const overlays = await readerOverlays(root);
-    const activeActions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
-    await waitFor(() => expect(activeActions.getByRole('button', { name: 'Save' })).toBeVisible());
-    storyNavigation.parse(loaded.hostNavigation).request({ versionId: 111, passageId: 'JHN.3' });
-    await chapterRequested.promise;
-    try {
-      await userEvent.click(retainedVerse);
-      const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
-      await waitFor(() => expect(actions.getByRole('button', { name: 'Copy' })).toBeVisible());
-      await expect(actions.getByRole('button', { name: 'Share' })).toBeVisible();
-      await expect(actions.queryByRole('button', { name: 'Save' })).toBeNull();
-    } finally {
-      returnChapter.resolve();
-    }
-  }),
-};
-
 export const ControlledHighlightsDuringSameChapterNavigation: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [async () => ({ hostNavigation: new BibleReaderNavigation() })],
@@ -593,6 +546,7 @@ export const RefreshDisplayedChapterAfterNavigation: Story = {
         defaultChapter="1"
         defaultVersionId={111}
         navigation={storyNavigation.parse(loaded.hostNavigation)}
+        verseActionItems={['copy', 'save', 'share', 'highlights']}
       >
         <BibleReader.Content />
       </BibleReader.Root>
@@ -790,6 +744,7 @@ export const RefreshRetainedChapterWhileNavigationLoads: Story = {
       const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
       await waitFor(() => expect(actions.getByRole('button', { name: 'Copy' })).toBeVisible());
       await expect(actions.getByRole('button', { name: 'Share' })).toBeVisible();
+      await expect(actions.queryByRole('button', { name: 'Save' })).toBeNull();
       await expect(actions.queryByRole('button', { name: 'Clear highlight' })).toBeNull();
       await expect(actions.queryAllByRole('button', { name: 'Apply highlight' })).toHaveLength(0);
       await expect(getBackgroundColorChannels(retained)).toEqual([180, 255, 193, 255]);
@@ -1423,7 +1378,7 @@ export const HighlightsWaitForTheStagedAccount: Story = {
   },
 };
 
-export const SignInFlow: Story = {
+export const HostTakesOverSignIn: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [
     async () => {
@@ -1431,32 +1386,6 @@ export const SignInFlow: Story = {
       return {};
     },
   ],
-  play: async ({ canvasElement }) => {
-    const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockResolvedValue(undefined);
-    try {
-      const root = await waitForShadowRoot(canvasElement);
-      const trigger = await waitFor(() => {
-        const button = root.querySelector('[data-testid="user-menu-trigger"]');
-        if (!button) throw new Error('Reader sign-in trigger is missing');
-        return button;
-      });
-      await expect(trigger.querySelector('img')).not.toBeInTheDocument();
-      await userEvent.click(trigger);
-      const overlays = await readerOverlays(root);
-      await userEvent.click(await overlays.findByRole('button', { name: /sign in/i }));
-      await expect(signIn).toHaveBeenCalledWith(
-        expect.any(String),
-        ['profile', 'read_notes', 'write_notes'],
-        undefined,
-      );
-    } finally {
-      signIn.mockRestore();
-    }
-  },
-};
-
-export const HostTakesOverSignIn: Story = {
-  tags: ['integration', 'shadow-dom', 'cross-browser'],
   render: function HostSignInReader() {
     const [hostOwnsSignIn, setHostOwnsSignIn] = useState(false);
     const [hostSignInRequested, setHostSignInRequested] = useState(false);
@@ -1485,9 +1414,25 @@ export const HostTakesOverSignIn: Story = {
     const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockResolvedValue(undefined);
     try {
       const root = await waitForShadowRoot(canvasElement);
+      const toolbar = await waitFor(() => {
+        const button = root.querySelector('button[aria-label="Sign In" i]');
+        if (!button) throw new Error('Reader sign-in control is missing');
+        return button;
+      });
+      await expect(toolbar.querySelector('img')).not.toBeInTheDocument();
+      await userEvent.click(toolbar);
+      const overlays = await readerOverlays(root);
+      await userEvent.click(await overlays.findByRole('button', { name: /sign in/i }));
+      await expect(signIn).toHaveBeenCalledTimes(1);
+      await expect(signIn).toHaveBeenNthCalledWith(
+        1,
+        expect.any(String),
+        ['profile', 'read_notes', 'write_notes'],
+        undefined,
+      );
+
       const takeOver = await page.findByRole('button', { name: 'Use host sign-in' });
       await selectVerses(root, [1, 4]);
-      const overlays = await readerOverlays(root);
       const initialActions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
       await userEvent.click(initialActions.getByRole('button', { name: 'Save' }));
       await waitFor(() =>
@@ -1508,12 +1453,10 @@ export const HostTakesOverSignIn: Story = {
       await expect(restoredActions.queryByRole('button', { name: 'Save' })).toBeNull();
       await expect(await readerVerse(root, 1)).toHaveClass('yv-v-selected');
       await expect(await readerVerse(root, 4)).toHaveClass('yv-v-selected');
-      const toolbar = root.querySelector('button[aria-label="Sign In" i]');
-      if (!toolbar) throw new Error('Reader sign-in control is missing');
       await userEvent.click(toolbar);
       await userEvent.click(await overlays.findByRole('button', { name: /sign in/i }));
       await expect(page.getByRole('status')).toHaveTextContent('Host sign-in requested');
-      await expect(signIn).not.toHaveBeenCalled();
+      await expect(signIn).toHaveBeenCalledTimes(1);
     } finally {
       signIn.mockRestore();
     }

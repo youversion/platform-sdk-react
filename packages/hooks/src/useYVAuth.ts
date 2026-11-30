@@ -119,24 +119,18 @@ export interface UseYVAuthReturn {
  */
 export function useYVAuth(): UseYVAuthReturn {
   // Get auth state from provider context
-  const {
-    userInfo,
-    setUserInfo,
-    isLoading,
-    error,
-    redirectUri,
-    isHostControlled,
-    accessToken: managedAccessToken,
-  } = useYouVersionAuthContext();
+  const { userInfo, setUserInfo, isLoading, error, redirectUri } = useYouVersionAuthContext();
 
   // Derive authentication state
   const isAuthenticated = !!userInfo;
 
-  const rawAccessToken = useMemo(
-    () => (isHostControlled === false ? null : YouVersionPlatformConfiguration.accessToken),
-    [isHostControlled],
+  // Get current tokens for actions
+  const authTokens = useMemo(
+    () => ({
+      accessToken: YouVersionPlatformConfiguration.accessToken,
+    }),
+    [],
   );
-  const accessToken = isHostControlled === false ? (managedAccessToken ?? null) : rawAccessToken;
 
   // Sign in function
   const signIn = useCallback(
@@ -164,11 +158,11 @@ export function useYVAuth(): UseYVAuthReturn {
     () => ({
       isAuthenticated,
       isLoading,
-      accessToken,
+      accessToken: authTokens.accessToken,
       result: null,
       error,
     }),
-    [isAuthenticated, isLoading, accessToken, error],
+    [isAuthenticated, isLoading, authTokens.accessToken, error],
   );
 
   // Sign out function

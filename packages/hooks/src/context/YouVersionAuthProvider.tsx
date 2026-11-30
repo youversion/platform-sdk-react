@@ -4,12 +4,11 @@ import {
   YouVersionAPIUsers,
   OAuthCallbackSupersededError,
   VerifiedOAuthCallbackError,
-  type LegacyAuthSession,
   YouVersionPlatformConfiguration,
   YouVersionUserInfo,
   type YouVersionUserInfoJSON,
 } from '@youversion/platform-core';
-import React, { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import React, { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { AuthConfig, AuthContextValue } from '../types/auth';
 import { YouVersionAuthContext } from './YouVersionAuthContext';
 
@@ -54,7 +53,6 @@ export default function YouVersionAuthProvider({
   const [oauthFailedCallbackState, setOAuthFailedCallbackState] = useState<string | null>(null);
   const [oauthCallbackSuperseded, setOAuthCallbackSuperseded] = useState(false);
   const [accountRevision, setAccountRevision] = useState(0);
-  const legacySession = useRef<LegacyAuthSession | null>(null);
 
   const publishUserInfo = useCallback<AuthContextValue['setUserInfo']>((nextUser) => {
     if (nextUser === null) setAccountRevision((revision) => revision + 1);
@@ -70,7 +68,6 @@ export default function YouVersionAuthProvider({
   useEffect(() => {
     if (isHostControlled) return;
     setIsLoading(true);
-    legacySession.current = null;
     let mounted = true;
     let sessionChanged = false;
     const initAuth = async () => {
@@ -79,10 +76,7 @@ export default function YouVersionAuthProvider({
       YouVersionPlatformConfiguration.apiHost = config.apiHost ?? 'api.youversion.com';
 
       if (globalThis.window) {
-        const accessToken = YouVersionPlatformConfiguration.accessToken;
         const refreshToken = YouVersionPlatformConfiguration.refreshToken;
-        const userId = YouVersionPlatformConfiguration.storedUserInfo?.id ?? null;
-        let legacyFallback = accessToken ? { userId, accessToken, refreshToken } : null;
         // Check for OAuth callback
         const urlParams = new URLSearchParams(globalThis.window.location.search);
         const state = urlParams.get('state');
@@ -98,7 +92,6 @@ export default function YouVersionAuthProvider({
             }
             if (result) {
               if (!mounted) return;
-              legacyFallback = null;
               const storedUser = YouVersionAPIUsers.getStoredUserInfo();
               const refreshToken = result.refreshToken || null;
               const callbackMatchesSession =
@@ -107,11 +100,6 @@ export default function YouVersionAuthProvider({
                 refreshToken === YouVersionPlatformConfiguration.refreshToken;
               if (!sessionChanged || callbackMatchesSession) setUserInfo(storedUser);
               if (callbackMatchesSession && result.accessToken) {
-                legacySession.current = {
-                  userId: result.yvpUserId ?? null,
-                  accessToken: result.accessToken,
-                  refreshToken,
-                };
                 setOAuthCallbackState(state);
               } else if (sessionChanged) setOAuthCallbackSuperseded(true);
             }
@@ -122,12 +110,10 @@ export default function YouVersionAuthProvider({
               console.error('Auth callback failed:', error);
             }
             if (error instanceof OAuthCallbackSupersededError) {
-              legacyFallback = null;
               setOAuthCallbackSuperseded(true);
             } else {
               const failedState =
                 error instanceof VerifiedOAuthCallbackError ? state : pendingState;
-              if (!failedState) legacyFallback = null;
               setOAuthFailedCallbackState(failedState);
             }
             if (!sessionChanged) {
@@ -137,41 +123,14 @@ export default function YouVersionAuthProvider({
           }
         } else {
           if (refreshToken) {
-            legacyFallback = null;
-            let initializedAccessToken = accessToken;
-            let initializedRefreshToken = refreshToken;
             try {
               // refreshTokenIfNeeded clears tokens (and the stored profile)
               // when the session has expired and cannot be refreshed.
-              const refreshed = await YouVersionAPIUsers.refreshTokenIfNeeded(
-                ({ result, previousSession }) => {
-                  if (
-                    previousSession.accessToken === accessToken &&
-                    previousSession.refreshToken === refreshToken &&
-                    (previousSession.userId ?? null) === userId &&
-                    result.accessToken &&
-                    result.refreshToken
-                  ) {
-                    initializedAccessToken = result.accessToken;
-                    initializedRefreshToken = result.refreshToken;
-                  }
-                },
-              );
+              const refreshed = await YouVersionAPIUsers.refreshTokenIfNeeded();
               if (!mounted) return;
               if (!sessionChanged) {
                 const storedUser = refreshed ? YouVersionAPIUsers.getStoredUserInfo() : null;
                 setUserInfo(storedUser);
-                if (
-                  refreshed &&
-                  initializedAccessToken &&
-                  (storedUser?.userId ?? null) === userId
-                ) {
-                  legacySession.current = {
-                    userId,
-                    accessToken: initializedAccessToken,
-                    refreshToken: initializedRefreshToken,
-                  };
-                }
               }
             } catch {
               if (!mounted) return;
@@ -181,7 +140,6 @@ export default function YouVersionAuthProvider({
             setUserInfo(null);
           }
         }
-        if (mounted && !sessionChanged && legacyFallback) legacySession.current = legacyFallback;
       }
 
       if (!mounted) return;
@@ -194,19 +152,6 @@ export default function YouVersionAuthProvider({
       }
       sessionChanged = true;
       const accountChanged = YouVersionPlatformConfiguration.didStoredAccountChange(event);
-      const snapshot = legacySession.current;
-      if (
-        accountChanged ||
-        (snapshot &&
-          (YouVersionPlatformConfiguration.refreshToken !== snapshot.refreshToken ||
-            YouVersionPlatformConfiguration.getOAuthAccessToken(
-              snapshot.userId,
-              undefined,
-              snapshot,
-            ) !== snapshot.accessToken))
-      ) {
-        legacySession.current = null;
-      }
       if (accountChanged) {
         setAccountRevision((revision) => revision + 1);
       }
@@ -215,29 +160,10 @@ export default function YouVersionAuthProvider({
       setUserInfo(getCredentialedUserInfo);
     }
 
-    const unsubscribeRotation = YouVersionAPIUsers.onTokenRotation(
-      ({ result, previousSession }) => {
-        const current = legacySession.current;
-        if (
-          current &&
-          current.userId === (previousSession.userId ?? null) &&
-          current.accessToken === previousSession.accessToken &&
-          current.refreshToken === previousSession.refreshToken &&
-          result.accessToken
-        ) {
-          legacySession.current = {
-            userId: current.userId,
-            accessToken: result.accessToken,
-            refreshToken: result.refreshToken || null,
-          };
-        }
-      },
-    );
     globalThis.window?.addEventListener?.('storage', syncSession);
     void initAuth();
     return () => {
       mounted = false;
-      unsubscribeRotation();
       globalThis.window?.removeEventListener?.('storage', syncSession);
     };
   }, [isHostControlled]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -248,15 +174,6 @@ export default function YouVersionAuthProvider({
     isLoading,
     error,
     redirectUri: config.redirectUri,
-    get accessToken() {
-      if (isHostControlled) return null;
-      const snapshot = legacySession.current;
-      return YouVersionPlatformConfiguration.getOAuthAccessToken(
-        userInfo?.userId ?? snapshot?.userId ?? null,
-        undefined,
-        snapshot ?? undefined,
-      );
-    },
     accountRevision,
     oauthCallbackState,
     oauthFailedCallbackState,

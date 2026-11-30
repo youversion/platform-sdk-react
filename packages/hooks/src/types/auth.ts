@@ -13,8 +13,6 @@ export interface AuthContextValue {
   isLoading: boolean;
   error: Error | null;
   redirectUri?: string;
-  /** Access token checked against the current account in the SDK-managed provider. */
-  accessToken?: string | null;
   /** Increments on explicit sign-out or when browser storage records an account removal or replacement. */
   accountRevision?: number;
   /** State of the verified OAuth callback handled by this provider. */

@@ -630,28 +630,12 @@ it('shares one refresh request and keeps the rotated session for simultaneous ca
   const finishRefresh = holdTokenResponse();
   fetch.mockResolvedValue(new Response(null, { status: 400 }));
 
-  const firstRotation = vi.fn();
-  const secondRotation = vi.fn();
-  const failingObserver = vi.fn(() => {
-    throw new Error('A rotation observer failed');
-  });
-  onTestFinished(YouVersionAPIUsers.onTokenRotation(failingObserver));
-  const first = YouVersionAPIUsers.refreshTokenIfNeeded(firstRotation);
-  const second = YouVersionAPIUsers.refreshTokenIfNeeded(secondRotation);
+  const first = YouVersionAPIUsers.refreshTokenIfNeeded();
+  const second = YouVersionAPIUsers.refreshTokenIfNeeded();
   finishRefresh(tokenResponse('openid profile'));
 
   await expect(Promise.all([first, second])).resolves.toEqual([true, true]);
   expect(fetch).toHaveBeenCalledTimes(1);
-  const rotation = {
-    result: expect.objectContaining({
-      accessToken: 'signed-in-access',
-      refreshToken: 'refresh-token-456',
-    }),
-    previousSession: { accessToken: 'old-access', refreshToken: 'old-refresh', userId: 'alice' },
-  };
-  expect(firstRotation).toHaveBeenCalledExactlyOnceWith(rotation);
-  expect(secondRotation).toHaveBeenCalledExactlyOnceWith(rotation);
-  expect(failingObserver).toHaveBeenCalledExactlyOnceWith(rotation);
   expect(config.accessToken).toBe('signed-in-access');
   expect(config.refreshToken).toBe('refresh-token-456');
   expect(YouVersionAPIUsers.getStoredUserInfo()?.userId).toBe('alice');

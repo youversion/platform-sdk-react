@@ -21,13 +21,6 @@ import {
   AUTH_REQUESTED_PERMISSIONS_KEY,
 } from './auth-storage-keys';
 
-/** An unchanged account/token snapshot used to verify a legacy session. */
-export type LegacyAuthSession = {
-  userId: string | null;
-  accessToken: string;
-  refreshToken: string | null;
-};
-
 function parseStoredUserInfo(raw: string | null | undefined): YouVersionUserInfoJSON | null {
   if (!raw) return null;
   try {
@@ -182,11 +175,10 @@ export class YouVersionPlatformConfiguration {
       removeStorageItem(storage, key);
   }
 
-  /** Returns an account's current access token, verifying the scope or the unchanged legacy session. */
+  /** Returns an account's token; scoped requests require a verified OAuth grant. */
   public static getOAuthAccessToken(
     userId: string | null,
     scope?: AuthenticationScopes,
-    legacySession?: LegacyAuthSession,
   ): string | null {
     const session = this.readOAuthSession();
     if (session) {
@@ -195,11 +187,11 @@ export class YouVersionPlatformConfiguration {
         ? session.accessToken
         : null;
     }
-    if (session === null || scope !== undefined || legacySession?.userId !== userId) return null;
-    return this.currentUserId === userId &&
-      this.accessToken === legacySession.accessToken &&
-      this.refreshToken === legacySession.refreshToken
-      ? legacySession.accessToken
+    return session === undefined &&
+      scope === undefined &&
+      userId !== null &&
+      this.currentUserId === userId
+      ? this.accessToken
       : null;
   }
 

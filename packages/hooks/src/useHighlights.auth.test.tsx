@@ -91,4 +91,19 @@ it('loads highlights only after staged credentials and the stored account agree'
   });
   act(() => result.current.highlights.refetch());
   await waitFor(() => expect(get).toHaveBeenLastCalledWith(options, 'rotated-bob-access'));
+
+  // Existing sessions do not need Notes grants to keep reading highlights.
+  config.saveAuthData('legacy-bob-access', 'legacy-bob-refresh', new Date('2100-01-01'));
+  act(() => {
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: 'accessToken', storageArea: localStorage }),
+    );
+    result.current.highlights.refetch();
+  });
+  await waitFor(() => expect(get).toHaveBeenLastCalledWith(options, 'legacy-bob-access'));
+  expect(config.getOAuthAccessToken('bob', 'write_notes')).toBeNull();
+
+  config.saveAuthData('legacy-rotated-access', 'legacy-rotated-refresh', new Date('2100-01-01'));
+  act(() => result.current.highlights.refetch());
+  await waitFor(() => expect(get).toHaveBeenLastCalledWith(options, 'legacy-rotated-access'));
 });

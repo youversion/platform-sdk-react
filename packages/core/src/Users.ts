@@ -81,18 +81,6 @@ type PendingGrantedPermissionsStash = StatePermissionsStash;
 
 type RequestedPermissionsStash = StatePermissionsStash;
 
-/** A persisted rotation and the account credentials that initiated it. */
-export type TokenRotation = {
-  readonly result: SignInWithYouVersionResult;
-  readonly previousSession: {
-    readonly accessToken: string | null;
-    readonly refreshToken: string;
-    readonly userId: string | undefined;
-  };
-};
-
-const tokenRotationObservers = new Set<(rotation: TokenRotation) => void>();
-
 /**
  * Dedupe map for in-flight/settled code-for-token exchanges, keyed by the
  * single-use authorization `code`. Under React StrictMode the auth init effect
@@ -123,7 +111,7 @@ export function __resetAuthCallbackDedupeForTests(): void {
  * genuine refresh (e.g. the token expiring an hour on) must be able to run.
  * Sharing applies only to calls that overlap in time.
  */
-let inFlightRefresh: Promise<TokenRotation | null> | null = null;
+let inFlightRefresh: Promise<SignInWithYouVersionResult | null> | null = null;
 
 /** Test-only: clears the shared in-flight refresh between test cases. */
 export function __resetTokenRefreshDedupeForTests(): void {
@@ -682,18 +670,12 @@ export class YouVersionAPIUsers {
    * @throws An error if refresh fails or no refresh token is available
    */
   static async refreshTokens(): Promise<SignInWithYouVersionResult | null> {
-    return (await this.rotateTokens(false)).result;
+    return this.rotateTokens(false);
   }
 
-  /** Observes successful token rotations in this SDK instance. Returns an unsubscribe function. */
-  static onTokenRotation(observer: (rotation: TokenRotation) => void): () => void {
-    tokenRotationObservers.add(observer);
-    return () => {
-      tokenRotationObservers.delete(observer);
-    };
-  }
-
-  private static async rotateTokens(clearOnPersistenceFailure: boolean): Promise<TokenRotation> {
+  private static async rotateTokens(
+    clearOnPersistenceFailure: boolean,
+  ): Promise<SignInWithYouVersionResult> {
     const accessToken = YouVersionPlatformConfiguration.accessToken;
     const refreshToken = YouVersionPlatformConfiguration.refreshToken;
     const userId = YouVersionPlatformConfiguration.storedUserInfo?.id;
@@ -781,15 +763,7 @@ export class YouVersionAPIUsers {
         throw new Error('the rotated tokens could not be saved to browser storage');
       }
 
-      const rotation = { result, previousSession: { accessToken, refreshToken, userId } };
-      for (const observer of tokenRotationObservers) {
-        try {
-          observer(rotation);
-        } catch {
-          // An observer cannot turn an already persisted rotation into an authentication failure.
-        }
-      }
-      return rotation;
+      return result;
     } catch (error) {
       if (error instanceof Error) {
         throw new Error(`Token refresh failed: ${error.message}`);
@@ -816,12 +790,9 @@ export class YouVersionAPIUsers {
   /**
    * Refreshes the access token if it's expired or about to expire.
    *
-   * @param onRotation - Receives the persisted rotation and its initiating session when a refresh occurred.
    * @returns Promise<boolean> - true if refresh was successful or not needed, false if failed
    */
-  static async refreshTokenIfNeeded(
-    onRotation?: (rotation: TokenRotation) => void,
-  ): Promise<boolean> {
+  static async refreshTokenIfNeeded(): Promise<boolean> {
     if (!this.isTokenExpired()) {
       return true; // Token is still valid
     }
@@ -834,9 +805,7 @@ export class YouVersionAPIUsers {
     inFlightRefresh = refresh;
 
     try {
-      const rotation = await refresh;
-      if (rotation) onRotation?.(rotation);
-      return rotation !== null;
+      return (await refresh) !== null;
     } finally {
       // Clear the slot once settled so a later, genuine refresh can run. Guard
       // against clobbering a newer refresh that a subsequent call may have set.
@@ -851,7 +820,7 @@ export class YouVersionAPIUsers {
    * failure. Callers must share this via {@link inFlightRefresh} so a duplicate
    * refresh never runs concurrently. Each caller receives the same outcome.
    */
-  private static async performTokenRefresh(): Promise<TokenRotation | null> {
+  private static async performTokenRefresh(): Promise<SignInWithYouVersionResult | null> {
     const accessToken = YouVersionPlatformConfiguration.accessToken;
     const refreshToken = YouVersionPlatformConfiguration.refreshToken;
     const userId = YouVersionPlatformConfiguration.storedUserInfo?.id;
