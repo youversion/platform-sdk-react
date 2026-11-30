@@ -1,5 +1,38 @@
 # @youversion/platform-react-ui
 
+## 3.1.0
+
+### Minor Changes
+
+- 28f0563: Customize the Bible reader's verse action popover with ordered built-in and host actions that receive the verse selection. Mark verse numbers in BibleReader and BibleTextView with host-styled indicators and separate pointer and keyboard activation.
+- 28f0563: Re-exported `usePassage`, `useVersions`, and their public option and result types from `@youversion/platform-react-ui`. Apps can use these hooks and UI components under one `YouVersionProvider` without installing the hooks package directly.
+
+### Patch Changes
+
+- 28f0563: Kept focused chapter and version rows visible and preserved control focus indicators at high browser zoom. Updated chapter expansion to honor reduced-motion preferences.
+- 65826c5: Load Inter and Source Serif 4 as document stylesheet resources so Shadow DOM constructable stylesheets no longer receive an unsupported external `@import`.
+- 4dfb963: Update `zod` to 4.6.7. This clears security scanner warnings about zod 4.1.12 ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)). The SDK only checks data that comes from the YouVersion API, from your app, or from its own saved settings, so we don't expect any app to be affected in practice. No code changes are needed.
+- 28f0563: Keep selected verses available when built-in Copy or Share fails. Ignore pending action results after a highlight prompt takes over or the reader is removed. Keep native keyboard checks confined to Vitest in chapter picker stories.
+- 28f0563: Report rejected or unavailable clipboard writes in Bible reader Copy and Share fallback actions while preserving verse-selection clearing and popover dismissal. Keep the failure message visible within the reader when scrolling long chapters. Fall back to copying when native Share fails for reasons other than cancellation, and share clipboard handling with Verse of the Day. Clear clipboard failure feedback when navigating to another passage. Ignore pending clipboard results after navigation or a newer Copy or Share attempt.
+- 28f0563: Handle immediate exceptions from Bible reader host Copy and Share callbacks consistently with rejected promises, preserving verse-selection clearing and popover dismissal.
+- 28f0563: Use the owning document for iframe verse selection, highlight painting, popover anchoring, clean Copy and Share text, footnote verse HTML, and transient verse focus with its scroll and reduced-motion settings.
+- 28f0563: Preserve newer verse selections when an earlier native Share request completes, avoiding stale selection-cleared events after navigation.
+- 28f0563: Keep Bible reader toolbar settings synchronized with committed renders while host updates are suspended.
+- 28f0563: Give the signed-out Bible reader user-menu trigger an accessible name using the existing translated sign-in label.
+- 28f0563: Sanitized `data-verse-footnote-content` found in Bible HTML input with the same allowlist as passage markup, so planted footnote markup can no longer run script in the Bible reader. `transformBibleHtml` now removes input `data-footnote-key` attributes and `data-yv-*` attributes other than `data-yv-transformed`, and drops all SVG and MathML content. `FootnoteContentProps` now documents that `notes` and `verseHtml` must be sanitized HTML.
+- 198ed9d: Use shared localization keys for equivalent UI labels, actions, and passage errors. Korean and Czech use English for shared keys that await translations.
+- 0b8721a: Expose Bible Reader passage loading state to assistive technology.
+- f4a3ddb: Align Bible typography with the Swift phase-three rendering contract: main and introduction titles, introduction outlines, stanza breaks, lists, right-aligned paragraphs, chapter descriptions, `\qd`, `\lf`, and the `\k`, `\sls`, and `\iqt` inline styles.
+- a59ab8f: Sync localization from platform-localization (843ca3e): add Italian (it), Romanian (ro), Swedish (sv); update 141 keys in en, es, ig, ko, nl, ru, sr, tr, uk.
+- Updated dependencies [28f0563]
+- Updated dependencies [4dfb963]
+- Updated dependencies [28f0563]
+- Updated dependencies [28f0563]
+- Updated dependencies [28f0563]
+- Updated dependencies [f4a3ddb]
+  - @youversion/platform-core@3.1.0
+  - @youversion/platform-react-hooks@3.1.0
+
 ## 3.0.0
 
 ### Major Changes
