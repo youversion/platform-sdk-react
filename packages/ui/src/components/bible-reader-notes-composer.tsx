@@ -93,7 +93,7 @@ export function BibleReaderNotesComposer({
           event.preventDefault();
           editorRef.current?.focus({ preventScroll: true });
         }}
-        className="yv:box-border yv:max-h-[calc(100dvh-2rem)] yv:max-w-md yv:overflow-y-auto"
+        className="yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:28rem] yv:overflow-y-auto"
       >
         <DialogTitle className="yv:[margin-block-end:1rem] yv:text-lg yv:font-semibold">
           {confirmDiscard ? (
@@ -119,9 +119,13 @@ export function BibleReaderNotesComposer({
             onInput={(event) => onChange({ text: event.currentTarget.value })}
             readOnly={saving}
             dir="auto"
-            className="yv:min-h-24"
+            className="yv:[min-block-size:6rem]"
           />
-          <fieldset disabled={saving} className="yv:flex yv:gap-4">
+          <fieldset
+            disabled={saving}
+            aria-labelledby={`${visibilityName}-private ${visibilityName}-public`}
+            className="yv:flex yv:gap-4"
+          >
             <label className="yv:flex yv:items-center yv:gap-2 yv:text-sm">
               <input
                 type="radio"
@@ -130,7 +134,7 @@ export function BibleReaderNotesComposer({
                 onChange={() => onChange({ visibility: 'private' })}
                 className="yv:accent-primary"
               />
-              {t('notesPrivate')}
+              <span id={`${visibilityName}-private`}>{t('notesPrivate')}</span>
             </label>
             <label className="yv:flex yv:items-center yv:gap-2 yv:text-sm">
               <input
@@ -140,7 +144,7 @@ export function BibleReaderNotesComposer({
                 onChange={() => onChange({ visibility: 'public' })}
                 className="yv:accent-primary"
               />
-              {t('notesPublic')}
+              <span id={`${visibilityName}-public`}>{t('notesPublic')}</span>
             </label>
           </fieldset>
           <fieldset disabled={saving} className="yv:flex yv:flex-wrap yv:gap-2">

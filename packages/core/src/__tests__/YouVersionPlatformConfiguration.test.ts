@@ -49,7 +49,13 @@ describe('YouVersionPlatformConfiguration storage contracts', () => {
     );
     YouVersionPlatformConfiguration.saveUserInfo({ id: 'user-123' });
 
-    const sessionKeys = ['accessToken', 'refreshToken', 'expiryDate', 'userInfo'];
+    const sessionKeys = [
+      'accessToken',
+      'refreshToken',
+      'expiryDate',
+      'userInfo',
+      'youversion-auth-scope',
+    ];
     for (const key of sessionKeys) expect(storage?.getItem(key)).not.toBeNull();
     expect(YouVersionPlatformConfiguration.getOAuthAccessToken('user-123', 'read_notes')).toBe(
       'access-token',
@@ -58,8 +64,15 @@ describe('YouVersionPlatformConfiguration storage contracts', () => {
       'access-token',
     );
 
+    const handoffKeys = [
+      'youversion-auth-state',
+      'youversion-auth-code-verifier',
+      'youversion-auth-redirect-uri',
+    ];
+    for (const key of handoffKeys) setStorageItem(storage, key, 'pending');
     YouVersionPlatformConfiguration.clearAuthTokens();
 
+    for (const key of handoffKeys) expect(storage?.getItem(key)).toBeNull();
     for (const key of sessionKeys) expect(storage?.getItem(key)).toBeNull();
     expect(
       YouVersionPlatformConfiguration.getOAuthAccessToken('user-123', 'read_notes'),

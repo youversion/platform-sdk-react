@@ -1,5 +1,7 @@
 'use client';
 
+import { isBuiltInVerseAction } from './verse-action-popover';
+
 import i18n from '@/i18n';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { useInterfaceDirection } from '@/lib/direction';
@@ -577,10 +579,7 @@ function Content() {
   const renderedVerseScope = renderedReference ? `${versionId}:${renderedReference}` : null;
   const selectionScopeRef = useRef<string | null>(null);
   const hasCustomVerseActions =
-    verseActions === 'popover' &&
-    verseActionItems?.some(
-      (item) => item !== 'highlights' && item !== 'save' && item !== 'copy' && item !== 'share',
-    );
+    verseActions === 'popover' && verseActionItems?.some((item) => !isBuiltInVerseAction(item));
   // Retained HTML can still be tapped by callers using the built-in actions.
   // Its selection cannot become the input to a custom action for the next passage.
   const selectionMatchesScope =
@@ -1177,7 +1176,7 @@ function Content() {
                 onCopy={handleCopy}
                 onShare={handleShare}
                 actionItems={verseActionItems?.map((item) =>
-                  item === 'highlights' || item === 'save' || item === 'copy' || item === 'share'
+                  isBuiltInVerseAction(item)
                     ? item
                     : {
                         ...item,

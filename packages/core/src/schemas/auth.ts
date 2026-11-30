@@ -21,6 +21,8 @@ export const StoredOAuthSessionSchema = object({
   refreshToken: z.nullable(z.string()),
   userId: z.string(),
   scope: z.string(),
+  // Optional for bindings written before expiry metadata was introduced.
+  expiresAt: z.optional(z.nullable(z.number())),
 });
 export type StoredOAuthSession = z.infer<typeof StoredOAuthSessionSchema>;
 

@@ -23,7 +23,11 @@ export interface AuthContextValue {
   oauthFailedCallbackState?: string | null;
   /** Whether the OAuth callback was replaced by another authorization attempt or session. */
   oauthCallbackSuperseded?: boolean;
-  /** Whether the host supplied the profile and owns sign-in. */
+  /**
+   * Whether the host supplied the profile and owns sign-in.
+   * Omission in a custom context preserves host ownership. The SDK provider
+   * always supplies an explicit boolean.
+   */
   isHostControlled?: boolean;
 }
 

@@ -120,8 +120,10 @@ function isDurableFocusRestoreTarget(
   );
 }
 
+const BUILT_IN_ACTION_IDS = ['highlights', 'save', 'copy', 'share'] as const;
+
 /** The SDK-provided actions for highlighting, saving, copying, and sharing a verse selection. */
-export type BuiltInVerseAction = 'highlights' | 'save' | 'copy' | 'share';
+export type BuiltInVerseAction = (typeof BUILT_IN_ACTION_IDS)[number];
 
 /** A built-in or host-provided action for a standalone {@link VerseActionPopover}. */
 export type VerseActionPopoverItem =
@@ -137,7 +139,16 @@ export type VerseActionPopoverItem =
       onSelect: () => void;
     };
 
-const DEFAULT_ACTION_ITEMS: readonly BuiltInVerseAction[] = ['highlights', 'save', 'copy', 'share'];
+type VerseActionIdentity = BuiltInVerseAction | { readonly id: string };
+
+const BUILT_IN_ACTIONS: ReadonlySet<VerseActionIdentity> = new Set(BUILT_IN_ACTION_IDS);
+
+/** Narrow an action by its supported built-in ID. */
+export function isBuiltInVerseAction(item: VerseActionIdentity): item is BuiltInVerseAction {
+  return BUILT_IN_ACTIONS.has(item);
+}
+
+const DEFAULT_ACTION_ITEMS: readonly BuiltInVerseAction[] = BUILT_IN_ACTION_IDS;
 
 type VerseActionPopoverProps = {
   open: boolean;

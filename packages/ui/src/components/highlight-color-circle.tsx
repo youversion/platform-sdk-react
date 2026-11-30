@@ -22,6 +22,8 @@ export function HighlightColorCircle({
   theme,
 }: HighlightColorCircleProps): ReactElement {
   const isDark = theme === 'dark';
+  // Palette fills mix against the card surface; dark fills need a white
+  // checkmark, while light fills use the palette's contrast-aware checkmark.
   const backgroundColor = highlightFillColorMix(color, 'card') ?? undefined;
   // Keep the swatch outline when the standalone popover shares the host document.
   const border = '1px solid color-mix(in oklab, var(--yv-card-foreground) 20%, transparent)';

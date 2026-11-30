@@ -50,7 +50,9 @@ function UserMenu() {
     if (onSignInPress) {
       onSignInPress();
     } else {
-      void signIn({ scopes: authContext?.isHostControlled ? ['profile'] : READER_SIGN_IN_SCOPES });
+      void signIn({
+        scopes: authContext?.isHostControlled === false ? READER_SIGN_IN_SCOPES : ['profile'],
+      });
     }
   };
   const handleSignOut = () => {

@@ -2,9 +2,11 @@
 
 import {
   YouVersionAPIUsers,
+  OAuthCallbackSupersededError,
+  VerifiedOAuthCallbackError,
+  type LegacyAuthSession,
   YouVersionPlatformConfiguration,
   YouVersionUserInfo,
-  getLocalStorage,
   type YouVersionUserInfoJSON,
 } from '@youversion/platform-core';
 import React, { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -52,11 +54,7 @@ export default function YouVersionAuthProvider({
   const [oauthFailedCallbackState, setOAuthFailedCallbackState] = useState<string | null>(null);
   const [oauthCallbackSuperseded, setOAuthCallbackSuperseded] = useState(false);
   const [accountRevision, setAccountRevision] = useState(0);
-  const legacySession = useRef<{
-    userId: string | null;
-    accessToken: string;
-    refreshToken: string | null;
-  } | null>(null);
+  const legacySession = useRef<LegacyAuthSession | null>(null);
 
   const publishUserInfo = useCallback<AuthContextValue['setUserInfo']>((nextUser) => {
     if (nextUser === null) setAccountRevision((revision) => revision + 1);
@@ -123,12 +121,12 @@ export default function YouVersionAuthProvider({
             if (process.env.NODE_ENV === 'development') {
               console.error('Auth callback failed:', error);
             }
-            if (error.name === 'OAuthCallbackSupersededError') {
+            if (error instanceof OAuthCallbackSupersededError) {
               legacyFallback = null;
               setOAuthCallbackSuperseded(true);
             } else {
               const failedState =
-                error.name === 'VerifiedOAuthCallbackError' ? state : pendingState;
+                error instanceof VerifiedOAuthCallbackError ? state : pendingState;
               if (!failedState) legacyFallback = null;
               setOAuthFailedCallbackState(failedState);
             }
@@ -191,14 +189,7 @@ export default function YouVersionAuthProvider({
     };
 
     function syncSession(event: StorageEvent) {
-      if (
-        event.storageArea !== getLocalStorage() ||
-        (event.key !== null &&
-          event.key !== 'userInfo' &&
-          event.key !== 'accessToken' &&
-          event.key !== 'refreshToken' &&
-          event.key !== 'youversion-auth-scope')
-      ) {
+      if (!YouVersionPlatformConfiguration.isAuthSessionEvent(event)) {
         return;
       }
       sessionChanged = true;

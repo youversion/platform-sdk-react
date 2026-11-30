@@ -1,10 +1,39 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { chromium } from 'playwright';
-import bibles from '../src/test/mock-data/bibles.json' with { type: 'json' };
-import languages from '../src/test/mock-data/languages.json' with { type: 'json' };
-import passages from '../src/test/mock-data/passages.json' with { type: 'json' };
-import { mockBooks } from '../src/test/mock-data/books.ts';
+import { createRequire } from 'node:module';
+
+import bibles from '../../../packages/ui/src/test/mock-data/bibles.json' with { type: 'json' };
+import languages from '../../../packages/ui/src/test/mock-data/languages.json' with { type: 'json' };
+import passages from '../../../packages/ui/src/test/mock-data/passages.json' with { type: 'json' };
+
+// Browser tooling is declared by the UI workspace used by this demo.
+const { chromium } = createRequire(new URL('../../../packages/ui/package.json', import.meta.url))(
+  'playwright',
+);
+
+const mockBooks = {
+  data: [
+    {
+      id: 'JHN',
+      title: 'John',
+      full_title: 'John',
+      abbreviation: 'John',
+      canon: 'new_testament',
+      chapters: [
+        {
+          id: '1',
+          title: '1',
+          passage_id: 'JHN.1',
+          verses: Array.from({ length: 51 }, (_, index) => ({
+            id: String(index + 1),
+            title: String(index + 1),
+            passage_id: `JHN.1.${index + 1}`,
+          })),
+        },
+      ],
+    },
+  ],
+};
 
 const app = process.argv[2] ?? 'http://127.0.0.1:5176';
 const callbackPath = process.argv[3] ?? '/callback';
@@ -253,7 +282,14 @@ try {
   await beginNote(page);
   const readOnly = prepareSignIn(page, alice);
   await page.getByRole('button', { name: 'Yes Please' }).click();
-  checkScopes(await readOnly, readerScopes);
+  const readOnlyParams = await readOnly;
+  checkScopes(readOnlyParams, readerScopes);
+  await page.waitForURL(
+    (url) =>
+      url.pathname === callbackPath &&
+      url.searchParams.get('state') === readOnlyParams.get('state'),
+  );
+  await page.waitForLoadState('domcontentloaded');
   await menu(page).waitFor();
   assert.equal(await editor(page).count(), 0);
   assert.equal(notes.length, 0);
@@ -262,7 +298,14 @@ try {
   await beginNote(page);
   const unavailable = prepareSignIn(page, { ...alice, tokenStatus: 503 });
   await page.getByRole('button', { name: 'Yes Please' }).click();
-  checkScopes(await unavailable, readerScopes);
+  const unavailableParams = await unavailable;
+  checkScopes(unavailableParams, readerScopes);
+  await page.waitForURL(
+    (url) =>
+      url.pathname === callbackPath &&
+      url.searchParams.get('state') === unavailableParams.get('state'),
+  );
+  await page.waitForLoadState('domcontentloaded');
   await signedInAs(page, 'Alice').waitFor();
   await menu(page).waitFor();
   assert.deepEqual(await selectedVerses(page), [1, 4]);

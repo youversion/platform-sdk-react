@@ -20,6 +20,8 @@ function withReaderAuth(userInfo: typeof mockUserInfo | null) {
     isLoading: false,
     error: null,
     redirectUri: 'https://host.example/callback',
+    isHostControlled: false,
+    accessToken: userInfo ? 'verified-access' : null,
   };
   return function ReaderAuth({ children }: { children: ReactNode }) {
     return (

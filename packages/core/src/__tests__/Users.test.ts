@@ -342,7 +342,7 @@ describe('YouVersionAPIUsers', () => {
       });
 
       await expect(YouVersionAPIUsers.handleAuthCallback()).rejects.toThrow(
-        'Invalid state parameter - possible CSRF attack',
+        'Invalid state parameter',
       );
     });
 

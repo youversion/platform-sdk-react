@@ -14,7 +14,13 @@ import {
   type TokenExchangeResponse,
 } from './schemas/auth';
 import { getLocalStorage, removeStorageItem, setStorageItem } from './web-storage';
-import { AUTH_CODE_VERIFIER_KEY, AUTH_STATE_KEY } from './auth-storage-keys';
+import {
+  AUTH_CODE_VERIFIER_KEY,
+  AUTH_STATE_KEY,
+  AUTH_REDIRECT_URI_KEY,
+  AUTH_PENDING_PERMISSIONS_KEY as PENDING_GRANTED_PERMISSIONS_KEY,
+  AUTH_REQUESTED_PERMISSIONS_KEY as REQUESTED_PERMISSIONS_KEY,
+} from './auth-storage-keys';
 
 const MISSING_LOCAL_STORAGE_MESSAGE =
   'Sign In with YouVersion requires localStorage, which is not available in this environment';
@@ -28,11 +34,12 @@ const REJECTED_LOCAL_STORAGE_WRITE_MESSAGE =
   'Sign In with YouVersion could not write to localStorage; the store rejected the write (its quota may be full, as it always is in Safari private browsing)';
 
 /** The callback no longer belongs to the active authorization attempt. */
-class OAuthCallbackSupersededError extends Error {
+export class OAuthCallbackSupersededError extends Error {
   override readonly name = 'OAuthCallbackSupersededError';
 }
 
-class VerifiedOAuthCallbackError extends Error {
+/** An OAuth failure whose state was verified before the attempt completed. */
+export class VerifiedOAuthCallbackError extends Error {
   override readonly name = 'VerifiedOAuthCallbackError';
 }
 
@@ -60,17 +67,6 @@ const persistOrThrow = (storage: Storage, key: string, value: string): void => {
   }
 };
 
-/** Stash key for `granted_permissions` seen on the pre-code OAuth hop. */
-const PENDING_GRANTED_PERMISSIONS_KEY = 'youversion-auth-pending-granted-permissions';
-
-/**
- * Stash key for the data-exchange permissions REQUESTED at `signIn` (e.g.
- * `highlights`), bound to the OAuth `state`. Seeded optimistically into the
- * granted cache on callback because the web flow returns no grant echo — see
- * the union in {@link YouVersionAPIUsers.exchangeCodeForTokens}.
- */
-const REQUESTED_PERMISSIONS_KEY = 'youversion-auth-requested-permissions';
-
 /** OAuth scopes that must not be stored in the data-exchange permission cache. */
 const NON_PERMISSION_SCOPES = {
   openid: true,
@@ -85,7 +81,8 @@ type PendingGrantedPermissionsStash = StatePermissionsStash;
 
 type RequestedPermissionsStash = StatePermissionsStash;
 
-type TokenRotation = {
+/** A persisted rotation and the account credentials that initiated it. */
+export type TokenRotation = {
   readonly result: SignInWithYouVersionResult;
   readonly previousSession: {
     readonly accessToken: string | null;
@@ -140,7 +137,7 @@ export function __resetTokenRefreshDedupeForTests(): void {
  */
 const clearOAuthHandoff = (storage: Storage | null): void => {
   removeStorageItem(storage, AUTH_CODE_VERIFIER_KEY);
-  removeStorageItem(storage, 'youversion-auth-redirect-uri');
+  removeStorageItem(storage, AUTH_REDIRECT_URI_KEY);
   removeStorageItem(storage, AUTH_STATE_KEY);
   removeStorageItem(storage, PENDING_GRANTED_PERMISSIONS_KEY);
   removeStorageItem(storage, REQUESTED_PERMISSIONS_KEY);
@@ -288,7 +285,7 @@ export class YouVersionAPIUsers {
     const redirectUrlString = redirectURL.toString().endsWith('/')
       ? redirectURL.toString().slice(0, -1)
       : redirectURL.toString();
-    persistOrThrow(storage, 'youversion-auth-redirect-uri', redirectUrlString);
+    persistOrThrow(storage, AUTH_REDIRECT_URI_KEY, redirectUrlString);
     persistOrThrow(storage, AUTH_STATE_KEY, authorizationRequest.parameters.state);
     // Clear any stash left by a prior abandoned flow (it's only ever produced later,
     // during the callback pre-code hop, and never needs to survive a new signIn).
@@ -334,7 +331,7 @@ export class YouVersionAPIUsers {
 
     const storage = state ? requireLocalStorage() : null;
     if (state && state !== storage?.getItem(AUTH_STATE_KEY)) {
-      throw new OAuthCallbackSupersededError('Invalid state parameter - possible CSRF attack');
+      throw new OAuthCallbackSupersededError('Invalid state parameter');
     }
 
     if (error) {
@@ -365,7 +362,7 @@ export class YouVersionAPIUsers {
 
     // Get stored auth data
     const codeVerifier = storage.getItem(AUTH_CODE_VERIFIER_KEY);
-    const redirectUri = storage.getItem('youversion-auth-redirect-uri');
+    const redirectUri = storage.getItem(AUTH_REDIRECT_URI_KEY);
 
     if (!codeVerifier || !redirectUri) {
       throw new Error('Missing required authentication parameters');
@@ -858,7 +855,20 @@ export class YouVersionAPIUsers {
     const accessToken = YouVersionPlatformConfiguration.accessToken;
     const refreshToken = YouVersionPlatformConfiguration.refreshToken;
     const userId = YouVersionPlatformConfiguration.storedUserInfo?.id;
-    if (YouVersionPlatformConfiguration.readOAuthSession() === null) return null;
+    if (YouVersionPlatformConfiguration.readOAuthSession() === null) {
+      // Do not interrupt a newer scoped write: it stages its binding before its
+      // tokens/expiry. Only a later expired legacy rotation proves this binding
+      // was left behind. Never inherit its Notes scopes onto unverified tokens.
+      if (
+        YouVersionPlatformConfiguration.hasExpiredLegacyRotation &&
+        YouVersionPlatformConfiguration.accessToken === accessToken &&
+        YouVersionPlatformConfiguration.refreshToken === refreshToken &&
+        YouVersionPlatformConfiguration.storedUserInfo?.id === userId &&
+        YouVersionPlatformConfiguration.readOAuthSession() === null
+      )
+        clearFailedRefreshSession();
+      return null;
+    }
     try {
       return await this.rotateTokens(true);
     } catch {

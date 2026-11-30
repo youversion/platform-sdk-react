@@ -1,3 +1,4 @@
+import { isBuiltInVerseAction } from './verse-action-popover';
 import i18n from '@/i18n';
 import { expandPassageId } from '@/lib/highlight-projection';
 import { INTER_FONT, SOURCE_SERIF_FONT, UNTITLED_SERIF_FONT } from '@/lib/verse-html-utils';
@@ -563,7 +564,7 @@ export const CustomVerseActions: Story = {
     await expect(dialog).toHaveAttribute('data-state', 'closed');
     await expect(mark).toBeInTheDocument();
     const item = args.verseActionItems?.[1];
-    if (!item || item === 'highlights' || item === 'save' || item === 'copy' || item === 'share') {
+    if (!item || isBuiltInVerseAction(item)) {
       throw new Error('Custom action fixture missing');
     }
     await expect(item.onSelect).toHaveBeenCalledTimes(1);
@@ -2032,7 +2033,7 @@ export const ChapterChangeLoadingOverlay: Story = {
   play: async ({ args, canvasElement }) => {
     const { root, reader } = await getReaderStory(canvasElement);
     const [mark] = args.verseActionItems ?? [];
-    if (!mark || mark === 'highlights' || mark === 'save' || mark === 'copy' || mark === 'share') {
+    if (!mark || isBuiltInVerseAction(mark)) {
       throw new Error('Custom action fixture missing');
     }
     await waitFor(
@@ -2135,7 +2136,7 @@ export const ClipboardFailureAfterScrolling: Story = {
     onVerseIndicatorPress: fn(),
   },
   render: (args) => (
-    <div style={{ blockSize: 520, inlineSize: 390 }}>
+    <div style={{ blockSize: 520, inlineSize: 320 }}>
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />

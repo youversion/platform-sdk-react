@@ -20,7 +20,7 @@ import {
   YouVersionAuthContext,
 } from '@youversion/platform-react-hooks';
 import { useActorRef, useSelector } from '@xstate/react';
-import { useContext, useEffect, useMemo, useRef } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 export type { BibleReaderHighlightIntent as BibleReaderHighlightIntentPayload } from './bible-reader.types';
 
@@ -258,7 +258,9 @@ export function useBibleReaderHighlights({
     startSignInForHighlights: () =>
       startSignInForHighlights(
         undefined,
-        !hostOwnsSignIn && !authContext?.isHostControlled ? READER_SIGN_IN_SCOPES : undefined,
+        !hostOwnsSignIn && authContext?.isHostControlled === false
+          ? READER_SIGN_IN_SCOPES
+          : undefined,
       ),
     startDataExchangeForHighlights,
     onAuthRedirectStarted,
@@ -292,11 +294,10 @@ export function useBibleReaderHighlights({
     () => parseServerColors(highlights, displayedVersionId, displayedChapterUsfm),
     [highlights, displayedVersionId, displayedChapterUsfm],
   );
-  const paintedServerColorsRef = useRef(latestServerColors);
-  if (!serverColorsEqual(paintedServerColorsRef.current, latestServerColors)) {
-    paintedServerColorsRef.current = latestServerColors;
+  const [serverColors, setServerColors] = useState(latestServerColors);
+  if (!serverColorsEqual(serverColors, latestServerColors)) {
+    setServerColors(latestServerColors);
   }
-  const serverColors = paintedServerColorsRef.current;
 
   useEffect(() => {
     actorRef.send({

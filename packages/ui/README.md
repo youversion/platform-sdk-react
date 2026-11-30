@@ -7,13 +7,15 @@ Pre-built React components for Bible applications with styling included.
 ## When to use this package
 
 Use `@youversion/platform-react-ui` when you need:
+
 - ✅ Production-ready Bible components for your React app
 - ✅ Pre-styled components with light/dark mode
 - ✅ Minimal setup: wrap your app with providers and use the components
 - ✅ Consistent, accessible UI out of the box
-Get your App Key at [platform.youversion.com](https://platform.youversion.com/)
+  Get your App Key at [platform.youversion.com](https://platform.youversion.com/)
 
 **Use other packages instead if you:**
+
 - ❌ Need low-level API access → Use [@youversion/platform-core](../core/README.md)
 - ❌ Need data hooks but no SDK components → Use [@youversion/platform-react-hooks](../hooks/README.md)
 
@@ -34,7 +36,7 @@ import { YouVersionProvider, BibleTextView } from '@youversion/platform-react-ui
 
 function App() {
   return (
-    <YouVersionProvider appKey={"YOUR_APP_KEY"}>
+    <YouVersionProvider appKey={'YOUR_APP_KEY'}>
       <BibleTextView reference="JHN.1.1-4" versionId={3034} />
     </YouVersionProvider>
   );
@@ -66,8 +68,14 @@ with `includeAuth` and an `authRedirectUrl` that returns to the page containing
 the reader in the same position. The SDK resumes the captured selection in
 the reader that initiated sign-in, even when its passage changes.
 
-An empty note saves its attached passage. The reader also supports a private or
-public note and an optional highlight color.
+The reader supports private or public notes and an optional highlight color.
+Passage-only saves send empty note text, but the production API currently rejects
+that request with HTTP 400. This flow remains blocked until the API fix is
+deployed and verified; adding note text allows a save.
+
+When upgrading from 3.1.0, include `'save'` in exhaustive `BuiltInVerseAction`
+maps and string-action guards. The Save action is available by default; hosts
+can omit it through `verseActionItems`.
 
 Both `BibleReader.Root` and `BibleTextView` accept `getVerseIndicator`. Return a
 `VerseIndicator` with a localized `label` and optional `style` to mark a verse
@@ -107,7 +115,13 @@ function VersionList() {
   if (loading) return <p>Loading Bible versions…</p>;
   if (error) return <p>Bible versions are unavailable.</p>;
 
-  return <ul>{versions?.data.map((version) => <li key={version.id}>{version.title}</li>)}</ul>;
+  return (
+    <ul>
+      {versions?.data.map((version) => (
+        <li key={version.id}>{version.title}</li>
+      ))}
+    </ul>
+  );
 }
 ```
 
@@ -276,10 +290,10 @@ function App() {
 
 ### Theme options
 
-| Value | Behavior |
-|-------|----------|
-| `'light'` | Light mode (default) |
-| `'dark'` | Dark mode |
+| Value      | Behavior                                                    |
+| ---------- | ----------------------------------------------------------- |
+| `'light'`  | Light mode (default)                                        |
+| `'dark'`   | Dark mode                                                   |
 | `'system'` | Follows the user's OS preference via `prefers-color-scheme` |
 
 ### Following OS theme
@@ -303,9 +317,7 @@ function App() {
 
   return (
     <YouVersionProvider appKey="YOUR_APP_KEY" theme={theme}>
-      <button onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>
-        Toggle theme
-      </button>
+      <button onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>Toggle theme</button>
       <BibleTextView reference="JHN.1.1-4" versionId={3034} />
     </YouVersionProvider>
   );
@@ -338,11 +350,12 @@ These document-level overrides apply to light-DOM components, not to automatical
 ```
 
 ## Documentation and API Reference
-* [developers.youversion.com/sdks/react](https://developers.youversion.com/sdks/react)
+
+- [developers.youversion.com/sdks/react](https://developers.youversion.com/sdks/react)
 
 ## License
 
-This SDK is licensed under [Apache 2.0](./LICENSE). 
+This SDK is licensed under [Apache 2.0](./LICENSE).
 
-Licensing information for the Bible versions is available 
+Licensing information for the Bible versions is available
 at the [YouVersion Platform](https://platform.youversion.com/) site.

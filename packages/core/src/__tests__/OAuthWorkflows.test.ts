@@ -656,3 +656,81 @@ it('shares one refresh request and keeps the rotated session for simultaneous ca
   expect(config.refreshToken).toBe('refresh-token-456');
   expect(YouVersionAPIUsers.getStoredUserInfo()?.userId).toBe('alice');
 });
+
+it('retires an expired binding left behind when a 3.1.0 tab rotates tokens', async () => {
+  const { values, fetch } = createOAuthBrowser();
+  config.saveUserInfo({ id: 'alice' });
+  config.saveAuthData('old-access', 'old-refresh', new Date(0), {
+    userId: 'alice',
+    scope: 'profile read_notes write_notes',
+  });
+  // SDK 3.1.0 writes these keys without updating the newer OAuth binding.
+  values.set('accessToken', 'legacy-rotated-access');
+  values.set('refreshToken', 'legacy-rotated-refresh');
+  values.set('expiryDate', new Date(1).toISOString());
+  expect(config.getOAuthAccessToken('alice', 'write_notes')).toBeNull();
+
+  expect(await YouVersionAPIUsers.refreshTokenIfNeeded()).toBe(false);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(config.accessToken).toBeNull();
+  expect(config.refreshToken).toBeNull();
+  expect(config.storedUserInfo).toBeNull();
+  expect(values.has('youversion-auth-scope')).toBe(false);
+
+  await YouVersionAPIUsers.signIn(redirect, ['profile', 'read_notes', 'write_notes']);
+  expect(YouVersionAPIUsers.isSignInPending()).toBe(true);
+});
+
+it('does not retire a same-account binding staged before its new tokens and expiry', async () => {
+  const { values, fetch } = createOAuthBrowser();
+  config.saveUserInfo({ id: 'alice' });
+  config.saveAuthData('old-access', 'old-refresh', new Date(0), {
+    userId: 'alice',
+    scope: 'profile',
+  });
+  values.set(
+    'youversion-auth-scope',
+    JSON.stringify({
+      userId: 'alice',
+      scope: 'profile write_notes',
+      accessToken: 'new-access',
+      refreshToken: 'new-refresh',
+      expiresAt: 1000,
+    }),
+  );
+  expect(await YouVersionAPIUsers.refreshTokenIfNeeded()).toBe(false);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(config.accessToken).toBe('old-access');
+  expect(config.storedUserInfo?.id).toBe('alice');
+  values.set('accessToken', 'new-access');
+  values.set('refreshToken', 'new-refresh');
+  values.set('expiryDate', new Date(1000).toISOString());
+  expect(config.getOAuthAccessToken('alice', 'write_notes')).toBe('new-access');
+});
+
+it('keeps a newer sign-in that completes while an expired legacy rotation is assessed', async () => {
+  const { values, fetch } = createOAuthBrowser();
+  config.saveUserInfo({ id: 'alice' });
+  config.saveAuthData('old-access', 'old-refresh', new Date(0), {
+    userId: 'alice',
+    scope: 'profile write_notes',
+  });
+  values.set('accessToken', 'legacy-access');
+  values.set('refreshToken', 'legacy-refresh');
+  values.set('expiryDate', new Date(1).toISOString());
+  const assessment = vi
+    .spyOn(config, 'hasExpiredLegacyRotation', 'get')
+    .mockImplementationOnce(() => {
+      config.saveAuthData('fresh-access', 'fresh-refresh', new Date('2100-01-01'), {
+        userId: 'alice',
+        scope: 'profile write_notes',
+      });
+      return true;
+    });
+  onTestFinished(() => assessment.mockRestore());
+
+  expect(await YouVersionAPIUsers.refreshTokenIfNeeded()).toBe(false);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(config.getOAuthAccessToken('alice', 'write_notes')).toBe('fresh-access');
+  expect(config.refreshToken).toBe('fresh-refresh');
+});

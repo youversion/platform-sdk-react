@@ -11,6 +11,8 @@ import {
 } from 'react';
 import {
   getHttpStatus,
+  NoteColorSchema,
+  NoteVisibilitySchema,
   getSessionStorage,
   removeStorageItem,
   setStorageItem,
@@ -40,8 +42,8 @@ const selectionSchema = z.object({
 
 const editableFields = {
   text: z.string(),
-  visibility: z.enum(['private', 'public']),
-  color: z.nullable(z.string().check(z.regex(/^[0-9a-f]{6}$/))),
+  visibility: NoteVisibilitySchema,
+  color: z.nullable(NoteColorSchema),
 };
 
 const draftSchema = z.object({
@@ -212,7 +214,8 @@ export function useBibleReaderNote({
   const oauthCallbackState = auth?.oauthCallbackState;
   const oauthCallbackSuperseded = auth?.oauthCallbackSuperseded;
   const oauthFailedCallbackState = oauthCallbackSuperseded ? null : auth?.oauthFailedCallbackState;
-  const canAuthorize = enabled && auth !== null && !auth.isHostControlled && !hostOwnsSignIn;
+  const canAuthorize =
+    enabled && auth !== null && auth.isHostControlled === false && !hostOwnsSignIn;
   const createNote = useCreateNote();
   const updateNote = useUpdateNote();
   const [flow, setFlow] = useState<Flow | null>(null);
@@ -232,14 +235,16 @@ export function useBibleReaderNote({
     onInvalidated,
     onAuthorizationCommitted,
   });
-  latest.current = {
-    account,
-    canAuthorize,
-    oauthFailedCallbackState,
-    onSaved,
-    onInvalidated,
-    onAuthorizationCommitted,
-  };
+  useLayoutEffect(() => {
+    latest.current = {
+      account,
+      canAuthorize,
+      oauthFailedCallbackState,
+      onSaved,
+      onInvalidated,
+      onAuthorizationCommitted,
+    };
+  });
 
   function show(next: Flow | null) {
     currentFlow.current = next;
@@ -364,6 +369,10 @@ export function useBibleReaderNote({
           draftAuthorizationState.current,
           oauthFailedCallbackState,
         ));
+    if (!sameOwnedSelection && !globalThis.crypto?.randomUUID) {
+      setAuthorizationFailed(true);
+      return;
+    }
     retainedDraft.current = null;
     if (!sameOwnedSelection) draftAuthorizationState.current = null;
     setAuthorizationFailed(false);

@@ -5,6 +5,8 @@ import {
   type SignInWithYouVersionResult,
   type YouVersionUserInfoJSON,
   YouVersionAPIUsers,
+  OAuthCallbackSupersededError,
+  VerifiedOAuthCallbackError,
   YouVersionPlatformConfiguration as config,
 } from '@youversion/platform-core';
 import { createMockAuthResult } from '../__tests__/mocks/auth';
@@ -127,6 +129,13 @@ it.each([
     recover: false,
   },
   {
+    scenario: 'a verified denial has already cleared the pending attempt',
+    name: 'VerifiedOAuthCallbackError',
+    pendingAtStart: false,
+    superseded: false,
+    recover: true,
+  },
+  {
     scenario: 'the attempt is already absent',
     name: 'Error',
     pendingAtStart: false,
@@ -136,7 +145,12 @@ it.each([
 ])(
   'only identifies recoverable failures when $scenario',
   async ({ name, pendingAtStart, superseded, recover }) => {
-    const error = Object.assign(new Error('Authorization failed'), { name });
+    const error =
+      name === 'OAuthCallbackSupersededError'
+        ? new OAuthCallbackSupersededError('Authorization failed')
+        : name === 'VerifiedOAuthCallbackError'
+          ? new VerifiedOAuthCallbackError('Authorization failed')
+          : new Error('Authorization failed');
     const pending = vi.spyOn(YouVersionAPIUsers, 'isSignInPending').mockReturnValue(pendingAtStart);
     onTestFinished(() => pending.mockRestore());
     const query = name === 'Error' ? 'error=access_denied' : 'code=grant-code';

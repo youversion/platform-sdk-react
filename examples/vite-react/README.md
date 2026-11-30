@@ -33,7 +33,13 @@ and color. The demo also exposes **Mark verses** for its local verse markers.
 Run the repeatable browser smoke with a mocked YouVersion API. The script
 checks the Navbar and Reader OAuth scopes, declined authorization, exact
 selection resumption, cross-account invalidation, and the Notes create payload.
-Run these commands from the repository root after installing Playwright Chromium.
+After installing Playwright Chromium, run `pnpm build` followed by
+`pnpm --filter vite-react test:notes` from the repository root. This starts a
+dedicated mock-configured Vite server and stops it when the smoke finishes.
+The same command runs in CI. It verifies the client flow; mocked empty-content
+success does not establish live passage-only API support.
+
+To use an already-running demo instead:
 
 ```bash
 pnpm build
@@ -42,7 +48,7 @@ VITE_YVP_APP_KEY=notes-smoke VITE_YVP_API_HOST=notes-smoke.example.test \
   pnpm --filter vite-react dev --port 5176 --strictPort
 ```
 
-With the server running, execute `node packages/ui/scripts/smoke-vite-reader-notes.mjs`.
+With the server running, execute `node examples/vite-react/scripts/smoke-reader-notes.mjs`.
 
 ## Verse marker smoke test
 
