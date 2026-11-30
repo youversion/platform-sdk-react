@@ -132,7 +132,8 @@ const CHECKS = [
         'Color must be a 6-character hex string without #',
         'At least one note field is required',
         'App key is required to request a data exchange token.',
-        'Invalid state parameter - possible CSRF attack',
+        // Public error identity stays stable when callback wording changes.
+        'OAuthCallbackSupersededError',
       ],
     },
     controls: [
@@ -154,7 +155,7 @@ const CHECKS = [
       {
         label: 'YouVersionAPIUsers',
         source: `import { YouVersionAPIUsers } from '@youversion/platform-core';\nexport { YouVersionAPIUsers };\n`,
-        present: ['Invalid state parameter - possible CSRF attack'],
+        present: ['OAuthCallbackSupersededError'],
       },
     ],
     focused: [
