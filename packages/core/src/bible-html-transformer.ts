@@ -141,7 +141,10 @@ function sanitizeFootnoteHtml(html: string, doc: Document): string {
 export type TransformBibleHtmlOptions = {
   /** Parses an HTML string into a DOM Document */
   parseHtml: (html: string) => Document;
-  /** Serializes a Document back to an HTML string */
+  /**
+   * Serializes only the sanitized body contents, e.g. `doc.body.innerHTML`.
+   * Do not include the head or document/body elements; they are not sanitized.
+   */
   serializeHtml: (doc: Document) => string;
 };
 
@@ -155,8 +158,9 @@ export type TransformBibleHtmlOptions = {
  * Consumers can access verse context by walking up from a footnote anchor
  * to `.closest('.yv-v[v]')`.
  *
- * Sanitization: `html` and every `data-verse-footnote-content` value pass the
- * same tag and attribute allowlist, so both are safe to inject as HTML. Input
+ * Sanitization: when the serializer returns only the sanitized body contents,
+ * `html` and every `data-verse-footnote-content` value pass the same tag and
+ * attribute allowlist, so both are safe to inject as HTML. Input
  * `data-footnote-key` and `data-yv-*` attributes (except `data-yv-transformed`)
  * are removed; footnote content also has no `data-verse-footnote`,
  * `data-verse-footnote-content`, or `data-yv-transformed` attributes.
@@ -394,7 +398,9 @@ function fixIrregularTables(doc: Document): void {
  * Sanitization: input is treated as untrusted. Disallowed tags, SVG/MathML,
  * `on*` handlers, and non-allowlisted attributes are removed. Footnote content
  * already present in input (`data-verse-footnote-content`) is sanitized the same
- * way, so the output and its footnote content are safe to inject as HTML. Input
+ * way. With a serializer that returns only the sanitized body contents, the output
+ * and its footnote content are safe to inject as HTML. The head and document/body
+ * elements are not sanitized and must not be included in the serialized output. Input
  * `data-footnote-key` and `data-yv-*` attributes (except `data-yv-transformed`)
  * are removed. Other `data-*` attributes are kept.
  *

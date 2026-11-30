@@ -4,6 +4,7 @@ import { assertUsableVersion } from './bible-chapter';
 import type { ApiClient } from './client';
 import {
   CreateNoteSchema,
+  NoteIdSchema,
   NotePassageIdSchema,
   NoteSchema,
   NotesPageSchema,
@@ -38,15 +39,6 @@ type NotesQuery = {
 
 type BearerAuthHeaders = { Authorization: string };
 
-const NoteIdSchema = z
-  .string()
-  .check(
-    z.refine(
-      (id) => id.trim().length > 0 && id !== '.' && id !== '..',
-      'Note ID must be a non-empty resource identifier',
-    ),
-  );
-
 function notePath(noteId: string): string {
   return `${NOTES_PATH}/${encodeURIComponent(NoteIdSchema.parse(noteId))}`;
 }
@@ -69,6 +61,7 @@ function toNoteBody<T extends { passage?: NotePassage | null | undefined }>(data
  * Client for the authenticated user's notes (`/v1/notes`).
  * Reads require `read_notes`; writes require `write_notes`.
  * Pass a long access token per call, or use the signed-in platform session.
+ * Each call retains the token resolved when it starts, even if the session changes.
  */
 export class NotesClient {
   private client: ApiClient;
@@ -88,17 +81,14 @@ export class NotesClient {
    */
   async getNotes(options: GetNotesOptions = {}, lat?: string): Promise<Collection<Note>> {
     const { version_id, passage_id, page_size, page_token } = GetNotesOptionsSchema.parse(options);
+    const headers = authHeaders(lat);
     if (version_id !== undefined) await assertUsableVersion(this.client, version_id);
     const query: NotesQuery = {};
     if (version_id !== undefined) query.bible_id = version_id;
     if (passage_id !== undefined) query.passage_id = passage_id;
     if (page_size !== undefined) query.page_size = page_size;
     if (page_token != null) query.page_token = page_token;
-    const { status, data } = await this.client.getWithStatus<unknown>(
-      NOTES_PATH,
-      query,
-      authHeaders(lat),
-    );
+    const { status, data } = await this.client.getWithStatus<unknown>(NOTES_PATH, query, headers);
     if (status === 204) {
       return { data: [], next_page_token: null };
     }
@@ -127,9 +117,10 @@ export class NotesClient {
    */
   async createNote(data: CreateNote, lat?: string): Promise<Note> {
     const parsed = CreateNoteSchema.parse(data);
+    const headers = authHeaders(lat);
     if (parsed.passage) await assertUsableVersion(this.client, parsed.passage.version_id);
     const body = toNoteBody(parsed);
-    const response = await this.client.post<unknown>(NOTES_PATH, body, undefined, authHeaders(lat));
+    const response = await this.client.post<unknown>(NOTES_PATH, body, undefined, headers);
     return NoteSchema.parse(response);
   }
 
@@ -143,14 +134,10 @@ export class NotesClient {
    */
   async updateNote(noteId: string, data: UpdateNote, lat?: string): Promise<Note> {
     const parsed = UpdateNoteSchema.parse(data);
+    const headers = authHeaders(lat);
     if (parsed.passage) await assertUsableVersion(this.client, parsed.passage.version_id);
     const body = toNoteBody(parsed);
-    const response = await this.client.patch<unknown>(
-      notePath(noteId),
-      body,
-      undefined,
-      authHeaders(lat),
-    );
+    const response = await this.client.patch<unknown>(notePath(noteId), body, undefined, headers);
     return NoteSchema.parse(response);
   }
 
