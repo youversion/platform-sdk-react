@@ -1,4 +1,4 @@
-import { beforeEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
@@ -6,12 +6,17 @@ import { ShadowRootHost } from '@/lib/shadow-root-host';
 import { InterfaceDirectionProvider } from '@/lib/direction';
 import { requireShadowRoot } from '@/test/dom-stubs';
 import { fillFor } from '@/test/highlights-test-utils';
+import i18n from '@/i18n';
 import {
   VerseActionPopover,
   HIGHLIGHT_COLORS,
   computeScrollFade,
   type HighlightColor,
 } from './verse-action-popover';
+
+/** Palette swatches name their color; non-palette ones keep the generic label. */
+const APPLY_LABEL = /^(Add \w+|Apply) highlight$/;
+const REMOVE_LABEL = /^(Remove \w+|Clear) highlight$/;
 
 function createDefaultProps() {
   return {
@@ -112,7 +117,7 @@ describe('VerseActionPopover', () => {
       const dialog = screen.getByRole('dialog');
       const firstSwatch = screen
         .getAllByRole('button')
-        .find((btn) => btn.getAttribute('aria-label')?.includes('Apply'))!;
+        .find((btn) => APPLY_LABEL.test(btn.getAttribute('aria-label') ?? ''))!;
 
       await waitFor(() => {
         expect(document.activeElement).toBe(dialog);
@@ -128,7 +133,7 @@ describe('VerseActionPopover', () => {
 
       const firstColorButton = screen
         .getAllByRole('button')
-        .find((btn) => btn.getAttribute('aria-label')?.includes('Apply'))!;
+        .find((btn) => APPLY_LABEL.test(btn.getAttribute('aria-label') ?? ''))!;
 
       fireEvent.click(firstColorButton);
       expect(onHighlight).toHaveBeenCalledWith(HIGHLIGHT_COLORS[0]);
@@ -174,11 +179,11 @@ describe('VerseActionPopover', () => {
 
       const removeButtons = screen
         .getAllByRole('button')
-        .filter((btn) => btn.getAttribute('aria-label')?.includes('Clear'));
+        .filter((btn) => REMOVE_LABEL.test(btn.getAttribute('aria-label') ?? ''));
 
       const applyButtons = screen
         .getAllByRole('button')
-        .filter((btn) => btn.getAttribute('aria-label')?.includes('Apply'));
+        .filter((btn) => APPLY_LABEL.test(btn.getAttribute('aria-label') ?? ''));
 
       expect(removeButtons).toHaveLength(1);
       expect(applyButtons).toHaveLength(5);
@@ -204,11 +209,11 @@ describe('VerseActionPopover', () => {
       const buttons = Array.from(colorGroup.querySelectorAll('button'));
 
       // First 2 should be clear (yellow, blue), then 3 apply (green, orange, pink - the inactive ones)
-      expect(buttons[0]?.getAttribute('aria-label')).toContain('Clear');
-      expect(buttons[1]?.getAttribute('aria-label')).toContain('Clear');
-      expect(buttons[2]?.getAttribute('aria-label')).toContain('Apply');
-      expect(buttons[3]?.getAttribute('aria-label')).toContain('Apply');
-      expect(buttons[4]?.getAttribute('aria-label')).toContain('Apply');
+      expect(buttons[0]?.getAttribute('aria-label')).toMatch(REMOVE_LABEL);
+      expect(buttons[1]?.getAttribute('aria-label')).toMatch(REMOVE_LABEL);
+      expect(buttons[2]?.getAttribute('aria-label')).toMatch(APPLY_LABEL);
+      expect(buttons[3]?.getAttribute('aria-label')).toMatch(APPLY_LABEL);
+      expect(buttons[4]?.getAttribute('aria-label')).toMatch(APPLY_LABEL);
     });
   });
 
@@ -229,11 +234,11 @@ describe('VerseActionPopover', () => {
 
       const removeButtons = screen
         .getAllByRole('button')
-        .filter((btn) => btn.getAttribute('aria-label')?.includes('Clear'));
+        .filter((btn) => REMOVE_LABEL.test(btn.getAttribute('aria-label') ?? ''));
 
       const applyButtons = screen
         .getAllByRole('button')
-        .filter((btn) => btn.getAttribute('aria-label')?.includes('Apply'));
+        .filter((btn) => APPLY_LABEL.test(btn.getAttribute('aria-label') ?? ''));
 
       // 1 yellow remove + all 6 apply (because verse 2 is unhighlighted)
       expect(removeButtons).toHaveLength(1);
@@ -258,11 +263,11 @@ describe('VerseActionPopover', () => {
 
       const removeButtons = screen
         .getAllByRole('button')
-        .filter((btn) => btn.getAttribute('aria-label')?.includes('Clear'));
+        .filter((btn) => REMOVE_LABEL.test(btn.getAttribute('aria-label') ?? ''));
 
       const applyButtons = screen
         .getAllByRole('button')
-        .filter((btn) => btn.getAttribute('aria-label')?.includes('Apply'));
+        .filter((btn) => APPLY_LABEL.test(btn.getAttribute('aria-label') ?? ''));
 
       // 2 remove + all 6 apply (because multiple colors)
       expect(removeButtons).toHaveLength(2);
@@ -285,7 +290,7 @@ describe('VerseActionPopover', () => {
         />,
       );
 
-      const removeButton = screen.getByRole('button', { name: /Clear highlight/ });
+      const removeButton = screen.getByRole('button', { name: REMOVE_LABEL });
       fireEvent.click(removeButton);
       expect(onClearHighlight).toHaveBeenCalledWith(HIGHLIGHT_COLORS[0]);
     });
@@ -308,7 +313,7 @@ describe('VerseActionPopover', () => {
 
       const removeButtons = screen
         .getAllByRole('button')
-        .filter((btn) => btn.getAttribute('aria-label')?.includes('Clear'));
+        .filter((btn) => REMOVE_LABEL.test(btn.getAttribute('aria-label') ?? ''));
       expect(removeButtons).toHaveLength(2);
 
       const firstBtn = removeButtons[0];
@@ -320,6 +325,117 @@ describe('VerseActionPopover', () => {
 
       fireEvent.click(secondBtn);
       expect(onClearHighlight).toHaveBeenCalledWith(HIGHLIGHT_COLORS[1]);
+    });
+  });
+
+  describe('Color-aware swatch labels', () => {
+    const COLOR_NAMES = ['yellow', 'green', 'blue', 'orange', 'pink', 'purple'];
+
+    function swatchLabels(): string[] {
+      // Unnamed lookup: the group's own name is localized in the locale tests.
+      const colorGroup = screen.getByRole('group');
+      return Array.from(colorGroup.querySelectorAll('button')).map(
+        (btn) => btn.getAttribute('aria-label') ?? '',
+      );
+    }
+
+    function expectNoRawPlaceholders(labels: string[]) {
+      for (const label of labels) expect(label).not.toMatch(/\{\{|\}\}/);
+    }
+
+    afterEach(async () => {
+      await act(() => i18n.changeLanguage('en'));
+    });
+
+    it('names every palette color on the add swatches', () => {
+      render(<VerseActionPopover {...createDefaultProps()} selectedVerses={[1]} />);
+
+      const labels = swatchLabels();
+      expect(labels).toEqual(COLOR_NAMES.map((name) => `Add ${name} highlight`));
+      expectNoRawPlaceholders(labels);
+    });
+
+    it('names every palette color on the remove swatches', () => {
+      const highlightedVerses = Object.fromEntries(
+        HIGHLIGHT_COLORS.map((color, index) => [index + 1, color]),
+      );
+
+      render(
+        <VerseActionPopover
+          {...createDefaultProps()}
+          activeHighlights={new Set<string>(HIGHLIGHT_COLORS)}
+          selectedVerses={[1, 2, 3, 4, 5, 6]}
+          highlightedVerses={highlightedVerses}
+        />,
+      );
+
+      const labels = swatchLabels();
+      expect(labels).toEqual(COLOR_NAMES.map((name) => `Remove ${name} highlight`));
+      expectNoRawPlaceholders(labels);
+    });
+
+    it('names a saved palette color stored with uppercase hex and a leading #', () => {
+      render(
+        <VerseActionPopover
+          {...createDefaultProps()}
+          activeHighlights={new Set(['#FFEC5B'])}
+          selectedVerses={[1]}
+          highlightedVerses={{ 1: '#FFEC5B' }}
+        />,
+      );
+
+      expect(swatchLabels()[0]).toBe('Remove yellow highlight');
+    });
+
+    it('keeps the generic clear label for a saved non-palette color', () => {
+      render(
+        <VerseActionPopover
+          {...createDefaultProps()}
+          activeHighlights={new Set(['fffe00'])}
+          selectedVerses={[1]}
+          highlightedVerses={{ 1: 'fffe00' }}
+        />,
+      );
+
+      const labels = swatchLabels();
+      expect(labels[0]).toBe('Clear highlight');
+      expect(labels.slice(1)).toEqual(COLOR_NAMES.map((name) => `Add ${name} highlight`));
+      expectNoRawPlaceholders(labels);
+    });
+
+    it('uses the active locale for the template and the color name', async () => {
+      await act(() => i18n.changeLanguage('es'));
+      render(
+        <VerseActionPopover
+          {...createDefaultProps()}
+          activeHighlights={new Set<string>([HIGHLIGHT_COLORS[0]])}
+          selectedVerses={[1, 2]}
+          highlightedVerses={{ 1: HIGHLIGHT_COLORS[0] }}
+        />,
+      );
+
+      const labels = swatchLabels();
+      expect(labels[0]).toBe('Quitar resaltado amarillo');
+      expect(labels[1]).toBe('Agregar resaltado amarillo');
+      expectNoRawPlaceholders(labels);
+    });
+
+    it('keeps the localized generic labels when the locale has no color names', async () => {
+      // German ships apply/clear but not the color-aware strings yet. Falling back
+      // to English "Add yellow highlight" would be worse than the German label.
+      await act(() => i18n.changeLanguage('de'));
+      render(
+        <VerseActionPopover
+          {...createDefaultProps()}
+          activeHighlights={new Set<string>([HIGHLIGHT_COLORS[0]])}
+          selectedVerses={[1, 2]}
+          highlightedVerses={{ 1: HIGHLIGHT_COLORS[0] }}
+        />,
+      );
+
+      const labels = swatchLabels();
+      expect(labels[0]).toBe('Hervorhebung entfernen');
+      expect(labels.slice(1)).toEqual(Array(6).fill('Hervorhebung anwenden'));
     });
   });
 
@@ -344,7 +460,7 @@ describe('VerseActionPopover', () => {
       });
       colorButtons.forEach((btn) => {
         const label = btn.getAttribute('aria-label');
-        expect(label).toMatch(/^(Apply|Clear) highlight$/);
+        expect(label).toMatch(/^(Add|Remove) (yellow|green|blue|orange|pink|purple) highlight$/);
       });
 
       expect(screen.getByText('Copy')).toBeTruthy();
@@ -425,11 +541,11 @@ describe('VerseActionPopover', () => {
 
       const removeButtons = screen
         .getAllByRole('button')
-        .filter((btn) => btn.getAttribute('aria-label')?.includes('Clear'));
+        .filter((btn) => REMOVE_LABEL.test(btn.getAttribute('aria-label') ?? ''));
 
       const applyButtons = screen
         .getAllByRole('button')
-        .filter((btn) => btn.getAttribute('aria-label')?.includes('Apply'));
+        .filter((btn) => APPLY_LABEL.test(btn.getAttribute('aria-label') ?? ''));
 
       // 6 remove + 0 apply (all colors already active)
       expect(removeButtons).toHaveLength(6);
@@ -460,11 +576,11 @@ describe('VerseActionPopover', () => {
 
       const removeButtons = screen
         .getAllByRole('button')
-        .filter((btn) => btn.getAttribute('aria-label')?.includes('Clear'));
+        .filter((btn) => REMOVE_LABEL.test(btn.getAttribute('aria-label') ?? ''));
 
       const applyButtons = screen
         .getAllByRole('button')
-        .filter((btn) => btn.getAttribute('aria-label')?.includes('Apply'));
+        .filter((btn) => APPLY_LABEL.test(btn.getAttribute('aria-label') ?? ''));
 
       // 3 remove + all 6 apply
       expect(removeButtons).toHaveLength(3);
@@ -475,13 +591,13 @@ describe('VerseActionPopover', () => {
   function applyButtons() {
     return screen
       .getAllByRole('button')
-      .filter((btn) => btn.getAttribute('aria-label')?.includes('Apply'));
+      .filter((btn) => APPLY_LABEL.test(btn.getAttribute('aria-label') ?? ''));
   }
 
   function clearButtons() {
     return screen
       .getAllByRole('button')
-      .filter((btn) => btn.getAttribute('aria-label')?.includes('Clear'));
+      .filter((btn) => REMOVE_LABEL.test(btn.getAttribute('aria-label') ?? ''));
   }
 
   describe('Active swatch checkmark', () => {
@@ -499,7 +615,7 @@ describe('VerseActionPopover', () => {
         />,
       );
 
-      const removeButton = screen.getByRole('button', { name: /Clear highlight/ });
+      const removeButton = screen.getByRole('button', { name: REMOVE_LABEL });
       const path = removeButton.querySelector('svg path');
       expect(path?.getAttribute('d')).toContain(CHECK_PATH_PREFIX);
     });
@@ -548,7 +664,7 @@ describe('VerseActionPopover', () => {
           highlightedVerses={{ 1: HIGHLIGHT_COLORS[0] }}
         />,
       );
-      const check = screen.getByRole('button', { name: /Clear highlight/ }).querySelector('svg');
+      const check = screen.getByRole('button', { name: REMOVE_LABEL }).querySelector('svg');
       expect(check?.getAttribute('class')).toContain('yv:text-white');
     });
 
@@ -562,7 +678,7 @@ describe('VerseActionPopover', () => {
           highlightedVerses={{ 1: HIGHLIGHT_COLORS[0] }}
         />,
       );
-      const check = screen.getByRole('button', { name: /Clear highlight/ }).querySelector('svg');
+      const check = screen.getByRole('button', { name: REMOVE_LABEL }).querySelector('svg');
       expect(check?.getAttribute('class')).toContain('yv:text-(--yv-gray-50)');
     });
 
@@ -577,7 +693,7 @@ describe('VerseActionPopover', () => {
           highlightedVerses={{ 1: custom }}
         />,
       );
-      const check = screen.getByRole('button', { name: /Clear highlight/ }).querySelector('svg');
+      const check = screen.getByRole('button', { name: REMOVE_LABEL }).querySelector('svg');
       expect(check?.getAttribute('class')).toContain('yv:text-white');
     });
   });
@@ -612,7 +728,7 @@ describe('VerseActionPopover', () => {
       render(<VerseActionPopover {...createDefaultProps()} />);
       const applyButton = screen
         .getAllByRole('button')
-        .find((btn) => btn.getAttribute('aria-label')?.includes('Apply'))!;
+        .find((btn) => APPLY_LABEL.test(btn.getAttribute('aria-label') ?? ''))!;
       expect(applyButton.className).toContain('yv:shrink-0');
     });
 

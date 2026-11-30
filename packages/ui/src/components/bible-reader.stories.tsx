@@ -729,7 +729,7 @@ async function openReaderHighlightAuthDialog(canvasElement: HTMLElement) {
   const verseActions = await overlays.findByRole('dialog', { name: 'Verse actions' });
   const colors = await overlays.findByRole('group', { name: 'Highlight colors' });
   const apply = Array.from(colors.querySelectorAll<HTMLButtonElement>('button')).find((button) =>
-    button.getAttribute('aria-label')?.includes('Apply'),
+    /^(Add \w+|Apply) highlight$/.test(button.getAttribute('aria-label') ?? ''),
   );
   if (!apply) throw new Error('highlight apply control not rendered');
   await waitFor(() => expect(root.activeElement).toBe(verseActions));
