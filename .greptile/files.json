@@ -24,6 +24,11 @@
       "description": "Observable contracts and package-specific test boundaries."
     },
     {
+      "path": "packages/hooks/AGENTS.md",
+      "scope": ["packages/hooks/src/**"],
+      "description": "Account-scoped query keys, private TanStack types, and the public read contract."
+    },
+    {
       "path": "packages/core/AGENTS.md",
       "scope": ["packages/core/src/**"],
       "description": "Schema-first API validation and environment-specific entry points."
