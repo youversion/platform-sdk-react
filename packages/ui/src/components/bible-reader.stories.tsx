@@ -2155,7 +2155,10 @@ export const ClipboardFailureAfterScrolling: Story = {
         },
       },
     });
-    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: () => Promise.reject(new DOMException('Share not permitted', 'NotAllowedError')),
+    });
     try {
       const { root, reader } = await getReaderStory(canvasElement);
       const { scroller, verse } = await waitFor(() => {
@@ -2166,16 +2169,17 @@ export const ClipboardFailureAfterScrolling: Story = {
       });
       await reader.findByRole('heading', { name: /John/i });
       const status = reader.getByRole('status', { name: '' });
+      verse.scrollIntoView({ block: 'center' });
+      await userEvent.click(verse);
       for (const action of ['Copy', 'Share']) {
         verse.scrollIntoView({ block: 'center' });
         await waitFor(() => expect(scroller.scrollTop).toBeGreaterThan(scroller.clientHeight));
-        await userEvent.click(verse);
         const overlay = await getReaderOverlay(root);
         await userEvent.click(await overlay.findByRole('button', { name: action }));
         await waitFor(() => expect(status).not.toBeEmptyDOMElement());
         await expect(status).toHaveAttribute('aria-live', 'polite');
-        await expect(verse).not.toHaveClass('yv-v-selected');
-        await waitFor(() => expect(overlay.queryByRole('dialog')).toBeNull());
+        await expect(verse).toHaveClass('yv-v-selected');
+        await expect(overlay.getByRole('button', { name: 'Copy' })).toBeVisible();
 
         const expectWarningInView = () => {
           const warningBounds = status.getBoundingClientRect();
@@ -2191,6 +2195,8 @@ export const ClipboardFailureAfterScrolling: Story = {
         await waitFor(expectWarningInView);
       }
       await expect(writes).toHaveLength(2);
+      await userEvent.keyboard('{Escape}');
+      await expect(verse).not.toHaveClass('yv-v-selected');
 
       const indicator = reader.getByRole('button', { name: 'Open marker for John 1:3' });
       const mark = indicator.querySelector('[data-slot="verse-indicator-mark"]');

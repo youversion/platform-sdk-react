@@ -10,6 +10,7 @@ import { getWorker } from 'msw-storybook-addon';
 import { useEffect, useState } from 'react';
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 import * as z from 'zod/mini';
+import spanish from '@/i18n/locales/es.json';
 import { globalHandlers } from '@/test/mocks/handlers';
 import mockPassages from '@/test/mock-data/passages.json';
 import {
@@ -1529,20 +1530,24 @@ export const SharedCopyAndDiscard: Story = {
     const overlays = await readerOverlays(root);
     const actions = within(await overlays.findByRole('dialog', { name: 'Acciones del versículo' }));
     await waitFor(() => expect(actions.getByRole('button', { name: 'Copiar' })).toBeVisible());
-    await userEvent.click(actions.getByRole('button', { name: 'Save' }));
+    await userEvent.click(actions.getByRole('button', { name: spanish.notesSave }));
     const composer = within(await overlays.findByRole('dialog', { name: 'John 1:1' }));
     await fillEditor(
-      composer.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add Note…' }),
+      composer.getByRole<HTMLTextAreaElement>('textbox', { name: spanish.notesPlaceholder }),
       'A saved thought',
     );
     await userEvent.click(composer.getByRole('button', { name: 'Cancelar' }));
-    const confirmation = within(await overlays.findByRole('dialog', { name: 'Discard note?' }));
-    await userEvent.click(confirmation.getByRole('button', { name: 'Discard' }));
+    const confirmation = within(
+      await overlays.findByRole('dialog', { name: spanish.notesDiscardTitle }),
+    );
+    await userEvent.click(confirmation.getByRole('button', { name: spanish.notesDiscard }));
     await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull());
     const reopened = within(
       await overlays.findByRole('dialog', { name: 'Acciones del versículo' }),
     );
-    await userEvent.click(reopened.getByRole('button', { name: 'Save' }));
-    await expect(await overlays.findByRole('textbox', { name: 'Add Note…' })).toHaveValue('');
+    await userEvent.click(reopened.getByRole('button', { name: spanish.notesSave }));
+    await expect(
+      await overlays.findByRole('textbox', { name: spanish.notesPlaceholder }),
+    ).toHaveValue('');
   }),
 };

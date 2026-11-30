@@ -1,6 +1,15 @@
 import * as z from 'zod/mini';
 import { object, strictObject } from './object';
 
+export const NoteIdSchema = z
+  .string()
+  .check(
+    z.refine(
+      (id) => id.trim().length > 0 && id !== '.' && id !== '..',
+      'Note ID must be a non-empty resource identifier',
+    ),
+  );
+
 export const NotePassageIdSchema = z.string().check(z.refine((value) => value.trim().length > 0));
 export const NoteVersionIdSchema = z
   .int32()
@@ -72,7 +81,7 @@ export const UpdateNoteSchema = strictObject({
 
 export const NoteSchema = object({
   /** Opaque identifier. Pass it unchanged to get, update, or delete this note. */
-  id: z.string(),
+  id: NoteIdSchema,
   /** Optional short title. */
   title,
   /** Text written by the note's author. */

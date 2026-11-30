@@ -1515,7 +1515,7 @@ it('uses the iframe motion preference and viewport for scrolling and focus clean
   expect(verse).not.toHaveClass('yv-v-focused');
 });
 
-it('clears failed clipboard feedback on navigation after closing the verse menu', async ({
+it('keeps failed clipboard actions retryable and clears feedback on navigation', async ({
   onTestFinished,
 }) => {
   onTestFinished(() => {
@@ -1548,15 +1548,13 @@ it('clears failed clipboard feedback on navigation after closing the verse menu'
 
     expect(writes).toHaveLength(previousWrites + 1);
     expect(writes.at(-1)).toBe('“In the beginning was the Word.”\n\nJohn 1:1 NIV');
-    expect(lastSelection(onVerseSelect)).toEqual(selection([]));
-    expect(getVerseEl(container, 1)).not.toHaveClass('yv-v-selected');
+    expect(onVerseSelect).not.toHaveBeenCalled();
+    expect(getVerseEl(container, 1)).toHaveClass('yv-v-selected');
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(en.unableToShare));
     expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite');
     expect(screen.getByRole('status')).toBeVisible();
-    await waitFor(() => {
-      expect(screen.queryByRole('button', { name: /^copy$/i })).toBeNull();
-      expect(screen.queryByRole('button', { name: /^share$/i })).toBeNull();
-    });
+    expect(screen.getByRole('button', { name: /^copy$/i })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^share$/i })).toBeVisible();
 
     rerender(wrapReader({ highlights: [], onVerseSelect, chapter: '2' }));
     await waitFor(() => expect(screen.getByRole('status')).toBeEmptyDOMElement());
@@ -1564,57 +1562,75 @@ it('clears failed clipboard feedback on navigation after closing the verse menu'
   }
 });
 
-it.each(['navigation', 'newer success', 'newer failure'])(
-  'ignores an old clipboard result after %s',
-  async (scenario) => {
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
+it.each([
+  'navigation',
+  'newer success',
+  'newer failure',
+  'new selection',
+  'reselected same verse',
+  'dismissal',
+])('ignores an old clipboard result after %s', async (scenario) => {
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const writes: { resolve: () => void; reject: (error: Error) => void }[] = [];
+  const writeText = () =>
+    new Promise<void>((resolve, reject) => {
+      writes.push({ resolve, reject });
     });
-    const writes: { resolve: () => void; reject: (error: Error) => void }[] = [];
-    const writeText = () =>
-      new Promise<void>((resolve, reject) => {
-        writes.push({ resolve, reject });
-      });
-    vi.stubGlobal('navigator', {
-      userAgent: navigator.userAgent,
-      platform: navigator.platform,
-      clipboard: { writeText },
-      share: undefined,
-    });
-    const { container, rerender } = renderReader({ highlights: [], chapter: '1' });
+  vi.stubGlobal('navigator', {
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    clipboard: { writeText },
+    share: undefined,
+  });
+  const { container, rerender } = renderReader({ highlights: [], chapter: '1' });
+  selectVerse(container, 1);
+  fireEvent.click(await screen.findByRole('button', { name: /^copy$/i }));
+  expect(writes).toHaveLength(1);
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+  if (scenario === 'navigation') {
+    rerender(wrapReader({ highlights: [], chapter: '2' }));
+  } else if (scenario === 'new selection') {
+    selectVerse(container, 2);
+  } else if (scenario === 'reselected same verse') {
     selectVerse(container, 1);
-    fireEvent.click(await screen.findByRole('button', { name: /^copy$/i }));
-    expect(writes).toHaveLength(1);
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
-
-    if (scenario === 'navigation') {
-      rerender(wrapReader({ highlights: [], chapter: '2' }));
-    } else {
-      selectVerse(container, 1);
-      fireEvent.click(await screen.findByRole('button', { name: /^share$/i }));
-      expect(writes).toHaveLength(2);
-      await act(async () => {
-        if (scenario === 'newer failure') writes[1]!.reject(new Error('Permission denied'));
-        else writes[1]!.resolve();
-      });
-    }
-    if (scenario === 'newer failure') {
-      expect(screen.getByRole('status')).toHaveTextContent(en.unableToShare);
-    } else {
-      expect(screen.getByRole('status')).toBeEmptyDOMElement();
-    }
-
+    selectVerse(container, 1);
+  } else if (scenario === 'dismissal') {
+    fireEvent.keyDown(screen.getByRole('button', { name: /^copy$/i }), { key: 'Escape' });
+  } else {
+    fireEvent.click(await screen.findByRole('button', { name: /^share$/i }));
+    expect(writes).toHaveLength(2);
     await act(async () => {
-      if (scenario === 'newer failure') writes[0]!.resolve();
-      else writes[0]!.reject(new Error('Permission denied'));
+      if (scenario === 'newer failure') writes[1]!.reject(new Error('Permission denied'));
+      else writes[1]!.resolve();
     });
-    if (scenario === 'newer failure') {
-      expect(screen.getByRole('status')).toHaveTextContent(en.unableToShare);
-    } else {
-      expect(screen.getByRole('status')).toBeEmptyDOMElement();
-    }
-  },
-);
+  }
+  if (scenario === 'newer failure') {
+    expect(screen.getByRole('status')).toHaveTextContent(en.unableToShare);
+  } else {
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  }
+  if (scenario === 'new selection' || scenario === 'reselected same verse') {
+    expect(getVerseEl(container, 1)).toHaveClass('yv-v-selected');
+    expect(screen.getByRole('button', { name: /^copy$/i })).toBeVisible();
+  }
+
+  await act(async () => {
+    if (scenario === 'newer failure' || scenario === 'new selection') writes[0]!.resolve();
+    else writes[0]!.reject(new Error('Permission denied'));
+  });
+  if (scenario === 'newer failure') {
+    expect(screen.getByRole('status')).toHaveTextContent(en.unableToShare);
+  } else {
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  }
+  if (scenario === 'new selection' || scenario === 'reselected same verse') {
+    expect(getVerseEl(container, 1)).toHaveClass('yv-v-selected');
+    expect(screen.getByRole('button', { name: /^copy$/i })).toBeVisible();
+  }
+});
 
 it('keeps native Share cancellation retryable and falls back to copying other failures', async ({
   onTestFinished,
@@ -1659,8 +1675,15 @@ it('keeps native Share cancellation retryable and falls back to copying other fa
   selectVerse(container, 1);
   fireEvent.click(await screen.findByRole('button', { name: /^share$/i }));
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(en.unableToShare));
-  expectVerseMenuAbsent();
+  expect(screen.getByRole('button', { name: /^copy$/i })).toBeVisible();
+  expect(getVerseEl(container, 1)).toHaveClass('yv-v-selected');
+
+  vi.stubGlobal('navigator', browser);
+  fireEvent.click(screen.getByRole('button', { name: /^copy$/i }));
+  await waitFor(() => expectVerseMenuAbsent());
   expect(getVerseEl(container, 1)).not.toHaveClass('yv-v-selected');
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  expect(writes).toHaveLength(2);
 
   shareError = null;
   selectVerse(container, 1);
@@ -1668,7 +1691,7 @@ it('keeps native Share cancellation retryable and falls back to copying other fa
   await waitFor(() => expectVerseMenuAbsent());
   expect(getVerseEl(container, 1)).not.toHaveClass('yv-v-selected');
   expect(screen.getByRole('status')).toBeEmptyDOMElement();
-  expect(writes).toHaveLength(1);
+  expect(writes).toHaveLength(2);
 });
 it.each([
   'original selection',
@@ -1758,3 +1781,98 @@ it.each([
     expect.soft(screen.queryByRole('button', { name: /^share$/i })).not.toBeNull();
   }
 });
+
+// Existing prompt journeys complete actions immediately, so they miss results
+// arriving after the prompt takes ownership of the same verse selection.
+it.each([
+  ['sign-in', 'Copy'],
+  ['permission', 'Copy'],
+  ['sign-in', 'Share'],
+])(
+  'keeps selection when pending %s / %s completes during a highlight prompt',
+  async (flow, action) => {
+    let finishAction = () => {};
+    const pendingAction = new Promise<void>((resolve) => {
+      finishAction = resolve;
+    });
+    vi.stubGlobal('navigator', {
+      userAgent: navigator.userAgent,
+      platform: navigator.platform,
+      clipboard: { writeText: () => pendingAction },
+      share: () => pendingAction,
+    });
+    setHighlightsLive(true);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      setHighlightsLive(HIGHLIGHTS_LIVE);
+      sessionStorage.clear();
+      localStorage.clear();
+    });
+    if (flow === 'permission') {
+      YouVersionPlatformConfiguration.saveUserInfo({ id: 'user-1', name: 'Test User' });
+      YouVersionPlatformConfiguration.saveGrantedPermissions([]);
+    }
+    const onVerseSelect = verseSelectSpy();
+    const view = renderReaderWithHighlightAuth(flow === 'permission' ? mockUserInfo : null, {
+      onVerseSelect,
+    });
+    selectVerse(view.container, 1);
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${action}$`, 'i') }));
+    await waitFor(() => expect(getApplyButtons().length).toBeGreaterThan(0));
+    fireEvent.click(getApplyButtons()[0]!);
+    const cancel = await screen.findByRole('button', {
+      name: flow === 'permission' ? /^cancel$/i : /no thanks/i,
+    });
+    expectVerseMenuAbsent();
+    expect(getVerseEl(view.container, 1)).toHaveClass('yv-v-selected');
+    onVerseSelect.mockClear();
+
+    await act(async () => {
+      finishAction();
+      await pendingAction;
+    });
+    fireEvent.click(cancel);
+    expect(getVerseEl(view.container, 1)).toHaveClass('yv-v-selected');
+    expect(onVerseSelect).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: /^copy$/i }));
+    await waitFor(() => expectVerseMenuAbsent());
+    expect(lastSelection(onVerseSelect)).toEqual(selection([]));
+  },
+);
+
+it.each(['Copy', 'Share'])(
+  'ignores pending %s after reader removal in Strict Mode',
+  async (action) => {
+    let finishAction = () => {};
+    const pendingAction = new Promise<void>((resolve) => {
+      finishAction = resolve;
+    });
+    const performAction = vi.fn().mockResolvedValueOnce(undefined).mockReturnValue(pendingAction);
+    vi.stubGlobal('navigator', {
+      userAgent: navigator.userAgent,
+      platform: navigator.platform,
+      clipboard: { writeText: performAction },
+      share: performAction,
+    });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const onVerseSelect = verseSelectSpy();
+    const view = render(wrapReader({ highlights: [], onVerseSelect }), { reactStrictMode: true });
+    selectVerse(view.container, 1);
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${action}$`, 'i') }));
+    await waitFor(() => expectVerseMenuAbsent());
+    expect(lastSelection(onVerseSelect)).toEqual(selection([]));
+
+    selectVerse(view.container, 1);
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${action}$`, 'i') }));
+    expect(getVerseEl(view.container, 1)).toHaveClass('yv-v-selected');
+    view.unmount();
+    onVerseSelect.mockClear();
+    await act(async () => {
+      finishAction();
+      await pendingAction;
+    });
+    expect(onVerseSelect).not.toHaveBeenCalled();
+  },
+);

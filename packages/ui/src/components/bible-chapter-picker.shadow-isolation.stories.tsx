@@ -349,66 +349,68 @@ export const PublicRootJourney: Story = {
     const clippedBookRect = firstKingsBook.getBoundingClientRect();
     const initialListRect = bookList.getBoundingClientRect();
     await expect(clippedBookRect.bottom).toBeGreaterThan(initialListRect.bottom);
-    const { userEvent: browserUserEvent } = await import('vitest/browser');
-    const bookTriggers = Array.from(
-      panel.querySelectorAll<HTMLElement>('[data-slot="accordion-trigger"]'),
-    );
-    genesisBook.focus();
-    for (let index = 0; index < bookTriggers.indexOf(firstKingsBook); index += 1) {
+    if (__YV_STORYBOOK_VITEST__) {
+      const { userEvent: browserUserEvent } = await import('vitest/browser');
+      const bookTriggers = Array.from(
+        panel.querySelectorAll<HTMLElement>('[data-slot="accordion-trigger"]'),
+      );
+      genesisBook.focus();
+      for (let index = 0; index < bookTriggers.indexOf(firstKingsBook); index += 1) {
+        await browserUserEvent.keyboard('{ArrowDown}');
+      }
+      await waitFor(async () => {
+        await expect(root.activeElement).toBe(firstKingsBook);
+        const bookRect = firstKingsBook.getBoundingClientRect();
+        const listRect = bookList.getBoundingClientRect();
+        await expect(bookRect.top).toBeGreaterThanOrEqual(listRect.top - 1);
+        await expect(bookRect.bottom).toBeLessThanOrEqual(listRect.bottom + 1);
+        const style = getComputedStyle(firstKingsBook);
+        await expect(style.boxShadow).toContain('inset');
+        await expect(style.boxShadow).toContain('0px 0px 0px 3px');
+        await expect(style.getPropertyValue('--tw-ring-color').trim()).toBe(
+          style.getPropertyValue('--yv-ring').trim(),
+        );
+        await expect(Number.parseFloat(style.paddingInlineStart)).toBeGreaterThanOrEqual(3);
+        await expect(Number.parseFloat(style.paddingInlineEnd)).toBeGreaterThanOrEqual(3);
+      });
       await browserUserEvent.keyboard('{ArrowDown}');
-    }
-    await waitFor(async () => {
-      await expect(root.activeElement).toBe(firstKingsBook);
-      const bookRect = firstKingsBook.getBoundingClientRect();
-      const listRect = bookList.getBoundingClientRect();
-      await expect(bookRect.top).toBeGreaterThanOrEqual(listRect.top - 1);
-      await expect(bookRect.bottom).toBeLessThanOrEqual(listRect.bottom + 1);
-      const style = getComputedStyle(firstKingsBook);
-      await expect(style.boxShadow).toContain('inset');
-      await expect(style.boxShadow).toContain('0px 0px 0px 3px');
-      await expect(style.getPropertyValue('--tw-ring-color').trim()).toBe(
-        style.getPropertyValue('--yv-ring').trim(),
-      );
-      await expect(Number.parseFloat(style.paddingInlineStart)).toBeGreaterThanOrEqual(3);
-      await expect(Number.parseFloat(style.paddingInlineEnd)).toBeGreaterThanOrEqual(3);
-    });
-    await browserUserEvent.keyboard('{ArrowDown}');
-    await expect(root.activeElement).toBe(psalmsBook);
-    await browserUserEvent.keyboard('{Enter}');
-    await waitFor(async () => await expect(psalmsBook).toHaveAttribute('aria-expanded', 'true'));
-    const expandedPsalms = psalmsBook.closest<HTMLElement>('[data-slot="accordion-item"]');
-    if (!expandedPsalms) throw new Error('expanded Psalms item not rendered');
-    const firstPsalmsChapter = within(expandedPsalms).getByRole('button', { name: '1' });
-    await waitFor(async () => {
-      await expect(expandedPsalms.scrollHeight).toBeGreaterThan(bookList.clientHeight);
-    });
-    await waitFor(async () => {
       await expect(root.activeElement).toBe(psalmsBook);
-      if (!panel) throw new Error('chapter picker panel not rendered');
-      const panelRect = panel.getBoundingClientRect();
-      const listRect = bookList.getBoundingClientRect();
-      await expect(psalmsBook.getBoundingClientRect().top).toBeGreaterThanOrEqual(
-        Math.max(panelRect.top, listRect.top) - 1,
-      );
-      await expect(firstPsalmsChapter.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-        Math.min(panelRect.bottom, listRect.bottom) + 1,
-      );
-    });
-    panel.style.blockSize = '24rem';
-    await browserUserEvent.keyboard('{Enter}');
-    await waitFor(async () => await expect(psalmsBook).toHaveAttribute('aria-expanded', 'false'));
-    panel.focus({ preventScroll: true });
-    await userEvent.tab();
-    await expect(root.activeElement).toBe(closeButton);
-    const forwardTraversalKey = /^((?!chrome|android).)*safari/i.test(navigator.userAgent)
-      ? '{Alt>}{Tab}{/Alt}'
-      : '{Tab}';
-    await browserUserEvent.keyboard(forwardTraversalKey);
-    await expect(root.activeElement).toBe(genesisBook);
-    await browserUserEvent.keyboard(forwardTraversalKey);
-    await expect(root.activeElement).toBe(exodusBook);
-    await browserUserEvent.keyboard(forwardTraversalKey);
-    await expect(root.activeElement).toBe(leviticusBook);
+      await browserUserEvent.keyboard('{Enter}');
+      await waitFor(async () => await expect(psalmsBook).toHaveAttribute('aria-expanded', 'true'));
+      const expandedPsalms = psalmsBook.closest<HTMLElement>('[data-slot="accordion-item"]');
+      if (!expandedPsalms) throw new Error('expanded Psalms item not rendered');
+      const firstPsalmsChapter = within(expandedPsalms).getByRole('button', { name: '1' });
+      await waitFor(async () => {
+        await expect(expandedPsalms.scrollHeight).toBeGreaterThan(bookList.clientHeight);
+      });
+      await waitFor(async () => {
+        await expect(root.activeElement).toBe(psalmsBook);
+        if (!panel) throw new Error('chapter picker panel not rendered');
+        const panelRect = panel.getBoundingClientRect();
+        const listRect = bookList.getBoundingClientRect();
+        await expect(psalmsBook.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+          Math.max(panelRect.top, listRect.top) - 1,
+        );
+        await expect(firstPsalmsChapter.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+          Math.min(panelRect.bottom, listRect.bottom) + 1,
+        );
+      });
+      panel.style.blockSize = '24rem';
+      await browserUserEvent.keyboard('{Enter}');
+      await waitFor(async () => await expect(psalmsBook).toHaveAttribute('aria-expanded', 'false'));
+      panel.focus({ preventScroll: true });
+      await userEvent.tab();
+      await expect(root.activeElement).toBe(closeButton);
+      const forwardTraversalKey = /^((?!chrome|android).)*safari/i.test(navigator.userAgent)
+        ? '{Alt>}{Tab}{/Alt}'
+        : '{Tab}';
+      await browserUserEvent.keyboard(forwardTraversalKey);
+      await expect(root.activeElement).toBe(genesisBook);
+      await browserUserEvent.keyboard(forwardTraversalKey);
+      await expect(root.activeElement).toBe(exodusBook);
+      await browserUserEvent.keyboard(forwardTraversalKey);
+      await expect(root.activeElement).toBe(leviticusBook);
+    }
     await userEvent.click(closeButton);
     await waitFor(async () => {
       await expect(topLayer.querySelector('[data-slot="popover-content"]')).toBeNull();
@@ -470,23 +472,25 @@ export const StandaloneContentSupportsArrowNavigationInConsumerScroll: Story = {
       initialShellRect.bottom,
     );
 
-    const { userEvent: browserUserEvent } = await import('vitest/browser');
-    const bookTriggers = Array.from(
-      shell.querySelectorAll<HTMLElement>('[data-slot="accordion-trigger"]'),
-    );
-    bookTriggers[0]!.focus();
-    for (let index = 0; index < bookTriggers.indexOf(matthewBook); index += 1) {
-      await browserUserEvent.keyboard('{ArrowDown}');
+    if (__YV_STORYBOOK_VITEST__) {
+      const { userEvent: browserUserEvent } = await import('vitest/browser');
+      const bookTriggers = Array.from(
+        shell.querySelectorAll<HTMLElement>('[data-slot="accordion-trigger"]'),
+      );
+      bookTriggers[0]!.focus();
+      for (let index = 0; index < bookTriggers.indexOf(matthewBook); index += 1) {
+        await browserUserEvent.keyboard('{ArrowDown}');
+      }
+      await waitFor(async () => {
+        await expect(root.activeElement).toBe(matthewBook);
+        await expect(shell.scrollTop).toBeGreaterThan(0);
+        const bookRect = matthewBook.getBoundingClientRect();
+        const shellRect = shell.getBoundingClientRect();
+        await expect(bookRect.top).toBeGreaterThanOrEqual(shellRect.top - 1);
+        await expect(bookRect.bottom).toBeLessThanOrEqual(shellRect.bottom + 1);
+        await expect(getComputedStyle(matthewBook).boxShadow).toContain('inset');
+      });
     }
-    await waitFor(async () => {
-      await expect(root.activeElement).toBe(matthewBook);
-      await expect(shell.scrollTop).toBeGreaterThan(0);
-      const bookRect = matthewBook.getBoundingClientRect();
-      const shellRect = shell.getBoundingClientRect();
-      await expect(bookRect.top).toBeGreaterThanOrEqual(shellRect.top - 1);
-      await expect(bookRect.bottom).toBeLessThanOrEqual(shellRect.bottom + 1);
-      await expect(getComputedStyle(matthewBook).boxShadow).toContain('inset');
-    });
   },
 };
 

@@ -715,6 +715,10 @@ function Content() {
         shareData: null,
       });
     }
+    return () => {
+      // Results from a removed reader must not emit selection callbacks.
+      actionAttemptRef.current += 1;
+    };
   }, [book, chapter, versionId, activeNavigation?.seq]);
 
   // Distinct colors present in the current selection → drives the X (remove) circles.
@@ -892,7 +896,11 @@ function Content() {
     // selection. If the redirect fails to start, the menu comes back. This is
     // the YPE-5943 exception to YPE-642 Resolved (round 2). An immediate apply
     // — or an inert no-op — clears as before.
-    if (outcome === 'flow') return;
+    if (outcome === 'flow') {
+      // The prompt now owns the selection, not an earlier Copy or Share.
+      actionAttemptRef.current += 1;
+      return;
+    }
     closeAndClearSelection();
   }
 
@@ -960,9 +968,12 @@ function Content() {
   }
 
   async function copySelectionText(text: string, attempt: number) {
+    const copiedSelection = lastSelectionRef.current;
     const copied = await copyTextToClipboard(text);
-    if (actionAttemptRef.current !== attempt) return;
+    if (actionAttemptRef.current !== attempt || lastSelectionRef.current !== copiedSelection)
+      return;
     setClipboardFailed(!copied);
+    if (copied) closeAndClearSelectionRef.current();
   }
 
   function handleCopy() {
@@ -975,7 +986,7 @@ function Content() {
       return;
     }
     if (data?.text) void copySelectionText(data.text, attempt);
-    closeAndClearSelection();
+    else closeAndClearSelection();
   }
 
   function handleShare() {
@@ -1013,7 +1024,7 @@ function Content() {
     }
     // Unsupported or failed Web Share falls back to clipboard.
     if (text) void copySelectionText(text, attempt);
-    closeAndClearSelection();
+    else closeAndClearSelection();
   }
 
   highlightRedirectRef.current = {
