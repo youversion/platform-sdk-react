@@ -3,6 +3,9 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
+import { NoteVisibilitySchema } from '@youversion/platform-core';
+import { BookmarkIcon } from './icons/bookmark';
+import { GlobeIcon } from './icons/globe';
 import { HIGHLIGHT_COLORS } from '@/lib/highlight-colors';
 import { getOwnShadowRoot, isElementFromOwnerDocument } from '@/lib/shadow-root-host';
 import { HighlightColorCircle } from './highlight-color-circle';
@@ -35,6 +38,7 @@ export function BibleReaderNotesComposer({
   const { t } = useTranslation(undefined, { i18n });
   const visibilityName = useId();
   const discardDescriptionId = useId();
+  const referenceId = `${visibilityName}-reference`;
   const formRef = useRef<HTMLFormElement>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const stayButtonRef = useRef<HTMLButtonElement>(null);
@@ -65,10 +69,14 @@ export function BibleReaderNotesComposer({
       return;
     }
     if (draft.text || draft.visibility !== 'private' || draft.color) {
-      const form = formRef.current;
-      if (form) {
-        const active = getOwnShadowRoot(form)?.activeElement ?? form.ownerDocument.activeElement;
-        if (isElementFromOwnerDocument(active, form, 'HTMLElement') && form.contains(active)) {
+      const content = formRef.current?.parentElement;
+      if (content) {
+        const active =
+          getOwnShadowRoot(content)?.activeElement ?? content.ownerDocument.activeElement;
+        if (
+          isElementFromOwnerDocument(active, content, 'HTMLElement') &&
+          content.contains(active)
+        ) {
           focusBeforeDiscard.current = active;
         }
       }
@@ -88,20 +96,66 @@ export function BibleReaderNotesComposer({
       <DialogContent
         theme={theme}
         restoreFocusTarget={restoreFocusTarget}
+        {...(!confirmDiscard ? { 'aria-labelledby': referenceId } : {})}
         aria-describedby={confirmDiscard ? discardDescriptionId : undefined}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           editorRef.current?.focus({ preventScroll: true });
         }}
-        className="yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:28rem] yv:overflow-y-auto"
+        className="yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:overflow-y-auto"
       >
-        <DialogTitle className="yv:[margin-block-end:1rem] yv:text-lg yv:font-semibold">
-          {confirmDiscard ? (
-            t('notesDiscardTitle')
-          ) : (
-            <bdi dir="auto">{draft.selection.reference}</bdi>
-          )}
-        </DialogTitle>
+        <div className="yv:flex yv:items-start yv:gap-3 yv:[margin-block-end:1rem]">
+          {!confirmDiscard && <BookmarkIcon className="yv:shrink-0" aria-hidden="true" />}
+          <div className="yv:min-w-0 yv:flex-1">
+            <DialogTitle className="yv:text-base yv:font-semibold">
+              {confirmDiscard ? t('notesDiscardTitle') : t('notesSave')}
+            </DialogTitle>
+            {!confirmDiscard && (
+              <p
+                id={referenceId}
+                className="yv:text-[13px] yv:font-medium yv:text-muted-foreground"
+              >
+                <bdi dir="auto">{draft.selection.reference}</bdi>
+              </p>
+            )}
+          </div>
+          <div hidden={confirmDiscard} className="yv:relative yv:shrink-0">
+            {draft.visibility === 'private' ? (
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                className="yv:pointer-events-none yv:absolute yv:start-2 yv:top-1/2 yv:size-3 yv:-translate-y-1/2"
+              >
+                <rect x="5" y="10" width="14" height="11" rx="2" />
+                <path d="M8 10V6a4 4 0 0 1 8 0v4" />
+              </svg>
+            ) : (
+              <GlobeIcon
+                aria-hidden="true"
+                className="yv:pointer-events-none yv:absolute yv:start-2 yv:top-1/2 yv:size-3 yv:-translate-y-1/2"
+              />
+            )}
+            <select
+              disabled={saving}
+              aria-labelledby={`${visibilityName}-private ${visibilityName}-public`}
+              value={draft.visibility}
+              onChange={(event) =>
+                onChange({ visibility: NoteVisibilitySchema.parse(event.currentTarget.value) })
+              }
+              className="yv:h-7 yv:appearance-none yv:rounded-full yv:border yv:border-input yv:bg-card yv:ps-7 yv:pe-3 yv:text-xs yv:font-medium yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring yv:disabled:opacity-50"
+            >
+              <option id={`${visibilityName}-private`} value="private">
+                {t('notesPrivate')}
+              </option>
+              <option id={`${visibilityName}-public`} value="public">
+                {t('notesPublic')}
+              </option>
+            </select>
+          </div>
+        </div>
         <form
           ref={formRef}
           aria-busy={saving}
@@ -113,40 +167,15 @@ export function BibleReaderNotesComposer({
         >
           <Textarea
             ref={editorRef}
+            rows={1}
             aria-label={t('notesPlaceholder')}
             placeholder={t('notesPlaceholder')}
             value={draft.text}
             onInput={(event) => onChange({ text: event.currentTarget.value })}
             readOnly={saving}
             dir="auto"
-            className="yv:[min-block-size:6rem]"
+            className="yv:[min-block-size:3rem] yv:resize-none yv:rounded-[8px] yv:border-0 yv:bg-secondary yv:p-3 yv:text-[13px] yv:font-medium yv:leading-snug yv:shadow-none yv:focus-visible:ring-1 yv:md:text-[13px]"
           />
-          <fieldset
-            disabled={saving}
-            aria-labelledby={`${visibilityName}-private ${visibilityName}-public`}
-            className="yv:flex yv:gap-4"
-          >
-            <label className="yv:flex yv:items-center yv:gap-2 yv:text-sm">
-              <input
-                type="radio"
-                name={visibilityName}
-                checked={draft.visibility === 'private'}
-                onChange={() => onChange({ visibility: 'private' })}
-                className="yv:accent-primary"
-              />
-              <span id={`${visibilityName}-private`}>{t('notesPrivate')}</span>
-            </label>
-            <label className="yv:flex yv:items-center yv:gap-2 yv:text-sm">
-              <input
-                type="radio"
-                name={visibilityName}
-                checked={draft.visibility === 'public'}
-                onChange={() => onChange({ visibility: 'public' })}
-                className="yv:accent-primary"
-              />
-              <span id={`${visibilityName}-public`}>{t('notesPublic')}</span>
-            </label>
-          </fieldset>
           <fieldset disabled={saving} className="yv:flex yv:flex-wrap yv:gap-2">
             <legend className="yv:sr-only">{t('highlightColorsAriaLabel')}</legend>
             {HIGHLIGHT_COLORS.map((color) => {
@@ -173,7 +202,7 @@ export function BibleReaderNotesComposer({
               {t('generic.requestErrorBody')}
             </p>
           )}
-          <div className="yv:flex yv:flex-wrap yv:justify-end yv:gap-2">
+          <div className="yv:flex yv:items-center yv:justify-between yv:gap-2">
             <Button type="button" variant="ghost" disabled={saving} onClick={requestDismiss}>
               {t('cancel')}
             </Button>

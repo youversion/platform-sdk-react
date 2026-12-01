@@ -9,8 +9,10 @@ selection, including gaps, and saves a passage with optional text, privacy, and
 highlight color. Reader sign-in requests Notes scopes. The reader refreshes
 chapter highlights after a successful save.
 
-Notes composer swatches announce localized color names and whether selecting
-them adds or removes the highlight color.
+The Notes composer uses the Save design’s bookmark header, compact privacy
+control, and filled note field within the SDK’s standard dialog. Composer swatches
+announce localized color names and whether selecting them adds or removes the
+highlight color.
 
 The configurable verse actions include the built-in IDs `'highlights'`, `'save'`,
 `'copy'`, and `'share'`. Include `'save'` in a custom action order to offer Notes.

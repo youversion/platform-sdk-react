@@ -17,7 +17,7 @@ import i18n from '@/i18n';
 import { cn } from '../lib/utils';
 import { BoxStackIcon } from './icons/box-stack';
 import { Share } from './icons/share';
-import { BookOpenIcon } from './icons/book-open';
+import { BookmarkIcon } from './icons/bookmark';
 import { HighlightColorCircle } from './highlight-color-circle';
 import { useShadowPortalState } from './ui/use-shadow-portal-state';
 import { buildVerseActionSwatches } from '@/lib/highlight-colors';
@@ -598,7 +598,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                     return (
                       <ActionButton
                         key={item}
-                        icon={<BookOpenIcon className="yv:size-5" />}
+                        icon={<BookmarkIcon className="yv:size-5" />}
                         label={t('notesSave')}
                         onClick={() => onSave?.(focusRestoreTargetRef.current)}
                         onClickCapture={markOverlayAction}

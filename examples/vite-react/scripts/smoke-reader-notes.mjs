@@ -347,9 +347,9 @@ try {
     bounds && bounds.x >= 12 && bounds.x + bounds.width <= 378,
     `Expected the composer to fit with viewport margins at 390 px, got ${JSON.stringify(bounds)}`,
   );
-  await page.setViewportSize({ width: 1280, height: 900 });
   await composer(page, 'John 1:2,4').getByRole('button', { name: 'Save', exact: true }).click();
   await composer(page, 'John 1:2,4').waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 1280, height: 900 });
   assert.equal(notes.length, 1);
   assert.equal(notes[0].authorization, 'Bearer token-bob');
   assert.deepEqual(notes[0].body, {
