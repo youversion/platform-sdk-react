@@ -191,8 +191,8 @@ export const SavePassage: Story = {
     );
     const { composer } = await openComposer(root, 'John 1:1,3-4');
     await expect(composer.getByRole('textbox', { name: 'Add Note…' })).toHaveValue('');
-    await expect(composer.getByRole('combobox', { name: 'Visibility' })).toHaveValue('private');
-    await expect(composer.getByRole('combobox').querySelectorAll('option')).toHaveLength(2);
+    await expect(composer.getByRole('switch', { name: 'Visibility' })).not.toBeChecked();
+    await expect(composer.getByRole('switch')).toHaveAccessibleDescription('Private');
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await expect(await saved.promise).toEqual({
       authorization: 'Bearer notes-story-token',
@@ -276,7 +276,7 @@ export const EditAndRetry: Story = {
     await fillEditor(editor, 'First thought ');
     editor.focus();
     await verifyNativeBrowserKey('{Shift>}{Tab}{/Shift}', async () => {
-      await expect(root.activeElement).toBe(composer.getByRole('combobox'));
+      await expect(root.activeElement).toBe(composer.getByRole('switch'));
     });
     await verifyNativeBrowserKey('{Tab}', async () => {
       await expect(root.activeElement).toBe(editor);
@@ -301,10 +301,15 @@ export const EditAndRetry: Story = {
     await expect(editor).toHaveValue('First thought ');
     await fillEditor(editor, '');
 
-    await userEvent.selectOptions(composer.getByRole('combobox'), 'public');
+    const privacy = composer.getByRole('switch', { name: 'Visibility' });
+    privacy.focus();
+    const toggledWithEnter = await verifyNativeBrowserKey('{Enter}', async () => {
+      await expect(privacy).toBeChecked();
+    });
+    if (!toggledWithEnter) await userEvent.click(privacy);
     await confirmDirty();
-    await expect(composer.getByRole('combobox', { name: 'Visibility' })).toHaveValue('public');
-    const privacy = composer.getByRole('combobox');
+    await expect(privacy).toBeChecked();
+    await expect(privacy).toHaveAccessibleDescription('Public');
     privacy.focus();
     await verifyNativeBrowserKey('{Escape}', async () => {
       await overlays.findByRole('dialog', { name: 'Discard note?' });
@@ -312,7 +317,10 @@ export const EditAndRetry: Story = {
         await waitFor(() => expect(root.activeElement).toBe(privacy));
       });
     });
-    await userEvent.selectOptions(composer.getByRole('combobox'), 'private');
+    const toggledWithSpace = await verifyNativeBrowserKey(' ', async () => {
+      await expect(privacy).not.toBeChecked();
+    });
+    if (!toggledWithSpace) await userEvent.click(privacy);
 
     await userEvent.click(selected);
     await confirmDirty();
@@ -323,7 +331,7 @@ export const EditAndRetry: Story = {
       palette.map((color) => `${color === 'orange' ? 'Remove' : 'Add'} ${color} highlight`),
     );
 
-    await userEvent.selectOptions(composer.getByRole('combobox'), 'public');
+    await userEvent.click(composer.getByRole('switch'));
     for (const status of [400, 422, 413]) {
       const rejectedText = `Rejected thought ${status}`;
       await fillEditor(editor, rejectedText);
@@ -341,9 +349,9 @@ export const EditAndRetry: Story = {
     await expect(await composer.findByRole('alert')).toBeVisible();
     await expect(editor).toHaveValue('First thought ');
     await expect(selected).toHaveAttribute('aria-pressed', 'true');
-    await expect(composer.getByRole('combobox')).toHaveValue('public');
+    await expect(composer.getByRole('switch')).toBeChecked();
     await fillEditor(editor, 'Edited thought');
-    await userEvent.selectOptions(composer.getByRole('combobox'), 'private');
+    await userEvent.click(composer.getByRole('switch'));
     await userEvent.click(selected);
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
@@ -351,7 +359,7 @@ export const EditAndRetry: Story = {
     );
     await waitFor(() => expect(composer.getByRole('alert')).toBeVisible());
     await expect(editor).toHaveValue('Edited thought');
-    await expect(composer.getByRole('combobox')).toHaveValue('private');
+    await expect(composer.getByRole('switch')).not.toBeChecked();
     await expect(selected).toHaveAttribute('aria-pressed', 'false');
 
     // PATCH cannot clear already saved text. The empty draft remains editable.
@@ -363,7 +371,7 @@ export const EditAndRetry: Story = {
     // The lost update may have reached the server. Restore the original fields;
     // a successful PATCH may trim the replacement text.
     await fillEditor(editor, 'First thought ');
-    await userEvent.selectOptions(composer.getByRole('combobox'), 'public');
+    await userEvent.click(composer.getByRole('switch'));
     await userEvent.click(selected);
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
@@ -657,7 +665,7 @@ export const CancelRetainsDraftAcrossNavigation: Story = {
     const { composer: reopened } = await openComposer(root, 'John 1:1,4');
     const editor = reopened.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add Note…' });
     await expect(editor).toHaveValue('');
-    await userEvent.selectOptions(reopened.getByRole('combobox'), 'public');
+    await userEvent.click(reopened.getByRole('switch'));
     await fillEditor(editor, 'Rejected text update');
     await userEvent.click(reopened.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(reopened.getByRole('alert')).toBeVisible());
