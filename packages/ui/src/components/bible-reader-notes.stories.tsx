@@ -905,7 +905,7 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       await userEvent.click(retained);
       const overlays = await readerOverlays(root);
       const retainedCard = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
-      await expect(retainedCard.getByText('Saved thought 111/1/2')).toBeVisible();
+      await waitFor(() => expect(retainedCard.getByText('Saved thought 111/1/2')).toBeVisible());
       await expect(retainedCard.getByText('Private')).toBeVisible();
       failed.release.resolve();
       await waitFor(() => expect(status()).toHaveTextContent('Failed'));
@@ -1028,7 +1028,7 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       await userEvent.click(privateMarker);
       const hostOverlays = await readerOverlays(root);
       const hostDrawer = within(await hostOverlays.findByRole('dialog', { name: 'John 3:16' }));
-      await expect(hostDrawer.getByText('Saved thought 1/3/16')).toBeVisible();
+      await waitFor(() => expect(hostDrawer.getByText('Saved thought 1/3/16')).toBeVisible());
       storage.setItem(
         'youversion-auth-scope',
         JSON.stringify({

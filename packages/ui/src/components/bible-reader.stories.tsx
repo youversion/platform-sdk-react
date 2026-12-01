@@ -442,7 +442,7 @@ const LONG_VERSE_ACTION_LABEL =
   'Add these selected verses to the collection of passages for tomorrow’s reading discussion';
 
 export const CustomVerseActions: Story = {
-  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  tags: ['integration', 'shadow-dom', 'cross-browser', 'shadow-fresh-process'],
   args: {
     defaultVersionId: 111,
     defaultBook: 'JHN',
@@ -2126,7 +2126,7 @@ export const ChapterChangeLoadingOverlay: Story = {
 };
 
 export const ClipboardFailureAfterScrolling: Story = {
-  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  tags: ['integration', 'shadow-dom', 'cross-browser', 'shadow-fresh-process'],
   args: {
     defaultVersionId: 111,
     defaultBook: 'JHN',

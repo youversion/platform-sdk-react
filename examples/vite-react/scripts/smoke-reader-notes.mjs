@@ -167,6 +167,8 @@ await context.route(`${api}/**`, async (route) => {
       }
       return json({ data: [] });
     case '/v1/notes': {
+      if (request.method() === 'GET') return json({ data: [] });
+      assert.equal(request.method(), 'POST', 'Expected a supported Notes operation');
       const body = request.postDataJSON();
       notes.push({ body, authorization: request.headers()['authorization'] });
       return json({ ...body, id: 'smoke-note' }, 201);
