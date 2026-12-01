@@ -5,23 +5,25 @@ export const destinations = [
   { id: 'profile', label: 'Profile' },
 ] as const;
 
-export const exampleLinks = [
-  { id: 'navigation', label: 'Navigation' },
-  { id: 'votd', label: 'Verse of the Day' },
-  { id: 'bible-card', label: 'Bible Card' },
-  { id: 'search', label: 'Unified Search' },
-] as const;
+export const exampleIds = ['navigation', 'votd', 'bible-card', 'video-cards'] as const;
 
 export type Destination = (typeof destinations)[number]['id'];
-export type ExampleId = (typeof exampleLinks)[number]['id'];
+export type ExampleId = (typeof exampleIds)[number];
+
+/** What Content shows: the Videos tab (default), a collection, a video, or the Images tab. */
+export type ContentView =
+  | { readonly kind: 'videos' }
+  | { readonly kind: 'collection'; readonly playlistId: number }
+  | { readonly kind: 'video'; readonly videoId: string; readonly playlistId: number | null }
+  | { readonly kind: 'images'; readonly imageId: string | null };
 
 export type AppRoute =
   | { readonly destination: 'bible' }
-  | { readonly destination: 'content'; readonly imageId: string | null }
+  | { readonly destination: 'content'; readonly view: ContentView }
   | { readonly destination: 'examples'; readonly exampleId: ExampleId | null }
   | { readonly destination: 'profile' };
 
-export type ScreenId = Destination | ExampleId;
+export type ScreenId = Destination | Exclude<ExampleId, 'navigation'>;
 
 const bibleRoute = { destination: 'bible' } as const satisfies AppRoute;
 
@@ -32,7 +34,7 @@ export function rootRoute(destination: Destination): AppRoute {
     case 'profile':
       return { destination: 'profile' };
     case 'content':
-      return { destination: 'content', imageId: null };
+      return { destination: 'content', view: { kind: 'videos' } };
     case 'examples':
       return { destination: 'examples', exampleId: null };
     default: {
@@ -83,9 +85,7 @@ export function formatHash(route: AppRoute): string {
     case 'profile':
       return '#/profile';
     case 'content':
-      return route.imageId === null
-        ? '#/content'
-        : `#/content/image/${encodeURIComponent(route.imageId)}`;
+      return formatContentHash(route.view);
     case 'examples':
       return route.exampleId === null ? '#/examples' : `#/examples/${route.exampleId}`;
     default: {
@@ -102,7 +102,13 @@ export function withRouteHash(currentHref: string, route: AppRoute): string {
 }
 
 export function screenIdFor(route: AppRoute): ScreenId {
-  if (route.destination === 'examples' && route.exampleId !== null) return route.exampleId;
+  if (
+    route.destination === 'examples' &&
+    route.exampleId !== null &&
+    route.exampleId !== 'navigation'
+  ) {
+    return route.exampleId;
+  }
   return route.destination;
 }
 
@@ -118,18 +124,68 @@ function destinationById(value: string): Destination | null {
 }
 
 function exampleById(value: string): ExampleId | null {
-  for (const example of exampleLinks) {
-    if (example.id === value) return example.id;
-  }
-  return null;
+  return exampleIds.find((example) => example === value) ?? null;
 }
 
-function parseContent(segments: readonly string[]): AppRoute {
-  const list = { destination: 'content', imageId: null } as const satisfies AppRoute;
-  if (segments.length !== 2 || segments[0] !== 'image') return list;
-  const imageId = decodePathSegment(segments[1] ?? '');
-  if (imageId === null || imageId.trim() === '') return list;
-  return { destination: 'content', imageId };
+function formatContentHash(view: ContentView): string {
+  switch (view.kind) {
+    case 'videos':
+      return '#/content';
+    case 'collection':
+      return `#/content/collection/${view.playlistId}`;
+    case 'video': {
+      const video = `video/${encodeURIComponent(view.videoId)}`;
+      return view.playlistId === null
+        ? `#/content/${video}`
+        : `#/content/collection/${view.playlistId}/${video}`;
+    }
+    case 'images':
+      return view.imageId === null
+        ? '#/content/images'
+        : `#/content/image/${encodeURIComponent(view.imageId)}`;
+    default: {
+      const unreachable: never = view;
+      return unreachable;
+    }
+  }
+}
+
+function parseContent(segments: readonly string[]): Extract<AppRoute, { destination: 'content' }> {
+  const content = (view: ContentView) => ({ destination: 'content', view }) as const;
+  const videos = content({ kind: 'videos' });
+  if (segments.length === 4 && segments[0] === 'collection' && segments[2] === 'video') {
+    const playlist = parseContent(segments.slice(0, 2));
+    const video = parseContent(segments.slice(2));
+    if (
+      playlist.view.kind === 'collection' &&
+      video.view.kind === 'video' &&
+      video.view.playlistId === null
+    ) {
+      return content({ ...video.view, playlistId: playlist.view.playlistId });
+    }
+    return videos;
+  }
+  const [kind, raw, ...extra] = segments;
+  if ((kind === 'images' || kind === 'image') && raw === undefined) {
+    return content({ kind: 'images', imageId: null });
+  }
+  if (raw === undefined || extra.length > 0) return videos;
+  const id = decodePathSegment(raw);
+  if (id === null || id.trim() === '') {
+    return kind === 'image' ? content({ kind: 'images', imageId: null }) : videos;
+  }
+  switch (kind) {
+    case 'image':
+      return content({ kind: 'images', imageId: id });
+    case 'video':
+      return content({ kind: 'video', videoId: id, playlistId: null });
+    case 'collection':
+      return /^\d{1,9}$/.test(id)
+        ? content({ kind: 'collection', playlistId: Number(id) })
+        : videos;
+    default:
+      return videos;
+  }
 }
 
 function parseExamples(segments: readonly string[]): AppRoute {

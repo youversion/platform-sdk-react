@@ -1,9 +1,116 @@
+import { useState, type ReactNode } from 'react';
+import { SegmentedControl } from '@onlymoein/liquidglass';
 import { BibleCard } from '@youversion/platform-react-ui';
+import { ExampleHeader, ExamplePage } from '@/components/example-header';
+import { readableReference } from '@/components/passage-label';
+import { SAMPLE_BIBLE_VERSION_ID } from '@/reader-command';
 
+const passages = ['JHN.3.16', 'PSA.23.1-3', 'ROM.8.28'] as const;
+
+/** The card's two widths: a sidebar-sized card and the component's default 700px. */
+const sizes = [
+  { value: 'small', label: 'Small', maxWidth: 360 },
+  { value: 'large', label: 'Large', maxWidth: 700 },
+] as const;
+
+const backgrounds = [
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+] as const;
+
+const pickerChoices = [
+  { value: 'shown', label: 'Shown' },
+  { value: 'hidden', label: 'Hidden' },
+] as const;
+
+/** Shows `BibleCard` beside the options a host app can set on it. */
 export function BibleCardPage() {
+  const [passage, setPassage] = useState<(typeof passages)[number]>(passages[0]);
+  const [size, setSize] = useState<(typeof sizes)[number]>(sizes[1]);
+  const [background, setBackground] = useState<(typeof backgrounds)[number]['value']>('light');
+  const [showVersionPicker, setShowVersionPicker] = useState(true);
+
   return (
-    <div className="flex justify-center p-6 max-w-screen-sm mx-auto md:p-12">
-      <BibleCard reference="JHN.3.16" versionId={3034} showVersionPicker />
+    <ExamplePage>
+      <ExampleHeader title="Bible Cards" />
+      <div className="grid flex-1 gap-8 lg:grid-cols-[minmax(0,1fr)_25rem]">
+        <div className="flex min-h-[min(45.75rem,70dvh)] items-center justify-center overflow-hidden rounded-[2rem] bg-muted p-6 md:p-10">
+          <div
+            key={size.value}
+            className="tab-panel flex w-full justify-center"
+            style={{ maxWidth: size.maxWidth }}
+          >
+            <BibleCard
+              reference={passage}
+              versionId={SAMPLE_BIBLE_VERSION_ID}
+              background={background}
+              showVersionPicker={showVersionPicker}
+              maxWidth={size.maxWidth}
+            />
+          </div>
+        </div>
+        <section aria-labelledby="bible-card-options" className="flex flex-col gap-6">
+          <h2 id="bible-card-options" className="text-xl font-semibold">
+            Options
+          </h2>
+          <Option label="Passage">
+            <SegmentedControl
+              aria-label="Passage"
+              className="demo-example-segments w-full"
+              items={passages.map((id) => ({ value: id, label: readableReference(id) }))}
+              value={passage}
+              onValueChange={(value) => {
+                const next = passages.find((id) => id === value);
+                if (next) setPassage(next);
+              }}
+            />
+          </Option>
+          <Option label="Size">
+            <SegmentedControl
+              aria-label="Card size"
+              className="demo-example-segments w-full"
+              items={sizes.map(({ value, label }) => ({ value, label }))}
+              value={size.value}
+              onValueChange={(value) => {
+                const next = sizes.find((entry) => entry.value === value);
+                if (next) setSize(next);
+              }}
+            />
+          </Option>
+          <Option label="Background">
+            <SegmentedControl
+              aria-label="Card background"
+              className="demo-example-segments w-full"
+              items={[...backgrounds]}
+              value={background}
+              onValueChange={(value) => {
+                const next = backgrounds.find((entry) => entry.value === value);
+                if (next) setBackground(next.value);
+              }}
+            />
+          </Option>
+          <Option label="Version picker">
+            <SegmentedControl
+              aria-label="Version picker"
+              className="demo-example-segments w-full"
+              items={[...pickerChoices]}
+              value={showVersionPicker ? 'shown' : 'hidden'}
+              onValueChange={(value) => setShowVersionPicker(value === 'shown')}
+            />
+          </Option>
+        </section>
+      </div>
+    </ExamplePage>
+  );
+}
+
+function Option({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2.5">
+      <p className="text-[11px]/none font-bold tracking-[0.16em] text-muted-foreground uppercase">
+        {label}
+      </p>
+      {children}
     </div>
   );
 }

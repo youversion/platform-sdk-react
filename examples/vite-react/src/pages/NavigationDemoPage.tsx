@@ -1,8 +1,10 @@
+import { ChevronRight } from 'lucide-react';
 import { SAMPLE_BIBLE_VERSION_ID, type ReaderCommand } from '@/reader-command';
 
 const presets = [
   {
-    label: 'John 3:16, full chapter',
+    label: 'John 3:16',
+    description: 'Full chapter, scrolled to the verse',
     command: {
       kind: 'show-passage',
       passageId: 'JHN.3.16',
@@ -11,7 +13,8 @@ const presets = [
     },
   },
   {
-    label: 'John 3:16, focused',
+    label: 'John 3:16',
+    description: 'Focused',
     command: {
       kind: 'focus-passage',
       passageId: 'JHN.3.16',
@@ -19,7 +22,8 @@ const presets = [
     },
   },
   {
-    label: 'Psalm 118:1, focused',
+    label: 'Psalm 118:1',
+    description: 'Focused',
     command: {
       kind: 'focus-passage',
       passageId: 'PSA.118.1',
@@ -27,7 +31,8 @@ const presets = [
     },
   },
   {
-    label: 'Psalm 119:105, full chapter',
+    label: 'Psalm 119:105',
+    description: 'Full chapter, scrolled to the verse',
     command: {
       kind: 'show-passage',
       passageId: 'PSA.119.105',
@@ -36,7 +41,8 @@ const presets = [
     },
   },
   {
-    label: 'Romans 8:28, verse',
+    label: 'Romans 8:28',
+    description: 'Just the verse range',
     command: {
       kind: 'show-passage',
       passageId: 'ROM.8.28',
@@ -45,7 +51,8 @@ const presets = [
     },
   },
   {
-    label: 'Genesis 1, whole chapter',
+    label: 'Genesis 1',
+    description: 'Whole chapter',
     command: {
       kind: 'show-passage',
       passageId: 'GEN.1',
@@ -53,7 +60,7 @@ const presets = [
       showsFullChapter: true,
     },
   },
-] as const satisfies readonly { label: string; command: ReaderCommand }[];
+] as const satisfies readonly { label: string; description: string; command: ReaderCommand }[];
 
 export function NavigationDemoPage({
   onReadInBible,
@@ -61,26 +68,27 @@ export function NavigationDemoPage({
   onReadInBible: (command: ReaderCommand) => void;
 }) {
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-6 p-6 md:p-12">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold">Navigation</h1>
-        <p className="text-sm text-muted-foreground">
-          Each item opens that passage in Bible. Browser Back returns to this demo.
-        </p>
-      </div>
-      <ul className="overflow-hidden rounded-lg border bg-card">
+    <div className="flex max-w-[45rem] flex-col gap-5">
+      <ul className="rounded-2xl border p-2">
         {presets.map((preset) => (
-          <li key={preset.label} className="border-b last:border-b-0">
+          <li key={`${preset.command.passageId}-${preset.command.kind}`}>
             <button
               type="button"
-              className="w-full ps-4 pe-4 py-3 text-start text-sm hover:bg-accent"
+              className="flex min-h-12 w-full items-center justify-between gap-2 rounded-xl px-2 py-1 text-start hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
               onClick={() => onReadInBible(preset.command)}
             >
-              {preset.label}
+              <span>
+                <span className="block text-base/5">{preset.label}</span>
+                <span className="block text-xs/4 text-muted-foreground">{preset.description}</span>
+              </span>
+              <ChevronRight className="size-5 shrink-0 rtl:rotate-180" aria-hidden="true" />
             </button>
           </li>
         ))}
       </ul>
+      <p className="text-sm text-muted-foreground">
+        Tapping a passage opens the reader in the Bible tab.
+      </p>
     </div>
   );
 }

@@ -1,16 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { BibleReaderNavigation } from '@youversion/platform-react-ui';
-import { DestinationNav } from '@/components/destination-nav';
+import { DesktopDestinationNav, MobileDestinationNav } from '@/components/destination-nav';
 import { BibleCardPage } from '@/pages/BibleCardPage';
 import { BibleReaderPage } from '@/pages/BibleReaderPage';
-import { ExampleChild } from '@/pages/ExampleChild';
 import { ExamplesPage } from '@/pages/ExamplesPage';
 import { ImagesPage } from '@/pages/ImagesPage';
-import { NavigationDemoPage } from '@/pages/NavigationDemoPage';
 import { ProfilePage } from '@/pages/ProfilePage';
-import { SearchUnifiedPage } from '@/pages/SearchUnifiedPage';
+import { VideoCardsPage } from '@/pages/VideoCardsPage';
+import { VideosPage } from '@/pages/VideosPage';
 import { VotdPage } from '@/pages/VotdPage';
-import { applyReaderCommand, type ReaderCommand } from '@/reader-command';
+import { MorphFocus, morphFocusFor } from '@/morph-focus';
+import { applyReaderCommand, SAMPLE_BIBLE_VERSION_ID, type ReaderCommand } from '@/reader-command';
 import {
   formatHash,
   readAppRoute,
@@ -18,18 +19,26 @@ import {
   screenIdFor,
   withRouteHash,
   type AppRoute,
+  type ContentView,
   type ScreenId,
 } from '@/routes';
+
+type VideoView = Exclude<ContentView, { kind: 'images' }>;
+
+interface ContentState {
+  readonly videoView: VideoView;
+  readonly imagesVisited: boolean;
+  readonly imageId: string | null;
+}
 
 const screens = [
   'bible',
   'content',
   'examples',
   'profile',
-  'navigation',
   'votd',
   'bible-card',
-  'search',
+  'video-cards',
 ] as const satisfies readonly ScreenId[];
 
 function App() {
@@ -38,18 +47,31 @@ function App() {
   const activeScreen = screenIdFor(route);
   const [visited, setVisited] = useState<ReadonlySet<ScreenId>>(() => new Set([activeScreen]));
   const [contentImageId, setContentImageId] = useState<string | null>(null);
-  const contentScrollRef = useRef<HTMLDivElement>(null);
+  const [videoView, setVideoView] = useState<VideoView>({ kind: 'videos' });
+  const [imagesVisited, setImagesVisited] = useState(false);
   const pendingRead = useRef<ReaderCommand | null>(null);
+  const [morphFocus, setMorphFocus] = useState<string | null>(null);
   const previousScreen = useRef(activeScreen);
+  const currentRoute = useRef(route);
+  useEffect(() => {
+    currentRoute.current = route;
+  });
 
   if (!visited.has(activeScreen)) {
     const next = new Set(visited);
     next.add(activeScreen);
     setVisited(next);
   }
-  if (route.destination === 'content' && route.imageId !== contentImageId) {
-    setContentImageId(route.imageId);
+  if (route.destination === 'content') {
+    const view = route.view;
+    if (view.kind === 'images') {
+      if (view.imageId !== contentImageId) setContentImageId(view.imageId);
+      if (!imagesVisited) setImagesVisited(true);
+    } else if (formatHash(route) !== formatHash({ destination: 'content', view: videoView })) {
+      setVideoView(view);
+    }
   }
+  const content: ContentState = { videoView, imagesVisited, imageId: contentImageId };
 
   useEffect(() => {
     const sync = () => {
@@ -57,7 +79,21 @@ function App() {
       const next = readAppRoute(href);
       const canonical = withRouteHash(href, next);
       if (canonical !== href) window.history.replaceState(window.history.state, '', canonical);
-      setRoute((current) => (sameRoute(current, next) ? current : next));
+      const current = currentRoute.current;
+      if (sameRoute(current, next)) return;
+      // Switching Videos and Images morphs the tab underline; opening or leaving a collection
+      // morphs its artwork between the grid and the collection page.
+      const morphs = morphsContent(current, next);
+      // Name only the artwork that morphs before the old page is captured. This render resets
+      // currentRoute, so the route is recorded after it.
+      if (morphs) flushSync(() => setMorphFocus(morphFocusFor(current, next)));
+      // hashchange and popstate both fire for one navigation; the second must see this route.
+      currentRoute.current = next;
+      if (morphs) {
+        document.startViewTransition(() => flushSync(() => setRoute(next)));
+      } else {
+        setRoute(next);
+      }
     };
     sync();
     window.addEventListener('hashchange', sync);
@@ -91,96 +127,79 @@ function App() {
     window.location.hash = formatHash({ destination: 'bible' });
   }
 
-  function readImageInBible(passageId: string, versionId: number) {
+  function readImageInBible(passageId: string) {
     openBible({
       kind: 'show-passage',
       passageId,
-      versionId,
+      versionId: SAMPLE_BIBLE_VERSION_ID,
       showsFullChapter: true,
     });
   }
 
   return (
-    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
-      <DestinationNav route={route} />
-      <main className="relative min-h-0 flex-1">
-        {screens.map((screen) =>
-          visited.has(screen) ? (
-            <KeptScreen
-              key={screen}
-              ref={screen === 'content' ? contentScrollRef : undefined}
-              active={screen === activeScreen}
-              scroll={screen !== 'bible'}
-            >
-              {screenBody(
-                screen,
-                navigation,
-                contentImageId,
-                openBible,
-                readImageInBible,
-                screen === activeScreen,
-                contentScrollRef,
-              )}
-            </KeptScreen>
-          ) : null,
-        )}
+    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground md:flex-row">
+      <DesktopDestinationNav route={route} />
+      <main className="relative min-h-0 min-w-0 flex-1">
+        <MorphFocus value={morphFocus}>
+          {screens.map((screen) =>
+            visited.has(screen) ? (
+              <KeptScreen key={screen} active={screen === activeScreen} scroll={screen !== 'bible'}>
+                {screenBody(screen, route, navigation, content, openBible, readImageInBible)}
+              </KeptScreen>
+            ) : null,
+          )}
+        </MorphFocus>
       </main>
+      <MobileDestinationNav route={route} />
     </div>
   );
 }
 
 function screenBody(
   screen: ScreenId,
+  route: AppRoute,
   navigation: BibleReaderNavigation,
-  contentImageId: string | null,
+  content: ContentState,
   openBible: (command: ReaderCommand) => void,
-  readImageInBible: (passageId: string, versionId: number) => void,
-  active: boolean,
-  contentScrollRef: RefObject<HTMLDivElement | null>,
+  readImageInBible: (passageId: string) => void,
 ): ReactNode {
   switch (screen) {
     case 'bible':
       return <BibleReaderPage navigation={navigation} />;
-    case 'content':
+    case 'content': {
+      const showImages = route.destination === 'content' && route.view.kind === 'images';
       return (
-        <ImagesPage
-          scrollContainerRef={contentScrollRef}
-          imageId={contentImageId}
-          active={active}
-          onSelectImage={(imageId) => {
-            window.location.hash = formatHash({ destination: 'content', imageId });
-          }}
-          onReadInBible={readImageInBible}
+        <>
+          <div hidden={showImages} className="tab-panel">
+            <VideosPage view={content.videoView} onReadInBible={readImageInBible} />
+          </div>
+          {content.imagesVisited ? (
+            <div hidden={!showImages} className="tab-panel">
+              <ImagesPage
+                imageId={content.imageId}
+                active={showImages}
+                onReadInBible={readImageInBible}
+              />
+            </div>
+          ) : null}
+        </>
+      );
+    }
+    case 'examples':
+      return (
+        <ExamplesPage
+          showNavigation={route.destination === 'examples' && route.exampleId === 'navigation'}
+          onReadInBible={openBible}
         />
       );
-    case 'examples':
-      return <ExamplesPage />;
     case 'profile':
       return <ProfilePage />;
-    case 'navigation':
-      return (
-        <ExampleChild>
-          <NavigationDemoPage onReadInBible={openBible} />
-        </ExampleChild>
-      );
     case 'votd':
-      return (
-        <ExampleChild>
-          <VotdPage />
-        </ExampleChild>
-      );
+      return <VotdPage />;
+    case 'video-cards':
+      return <VideoCardsPage />;
     case 'bible-card':
-      return (
-        <ExampleChild>
-          <BibleCardPage />
-        </ExampleChild>
-      );
-    case 'search':
-      return (
-        <ExampleChild>
-          <SearchUnifiedPage />
-        </ExampleChild>
-      );
+      return <BibleCardPage />;
     default: {
       const unreachable: never = screen;
       return unreachable;
@@ -189,7 +208,6 @@ function screenBody(
 }
 
 function KeptScreen({
-  ref,
   active,
   scroll,
   children,
@@ -197,11 +215,9 @@ function KeptScreen({
   active: boolean;
   scroll: boolean;
   children: ReactNode;
-  ref?: Ref<HTMLDivElement>;
 }) {
   return (
     <div
-      ref={ref}
       data-active-screen={active ? 'true' : undefined}
       hidden={active ? undefined : true}
       inert={active ? undefined : true}
@@ -214,6 +230,24 @@ function KeptScreen({
     >
       {children}
     </div>
+  );
+}
+
+function morphsContent(from: AppRoute, to: AppRoute): boolean {
+  if (from.destination !== 'content' || to.destination !== 'content') return false;
+  const kinds = new Set([from.view.kind, to.view.kind]);
+  const tabSwitch = (from.view.kind === 'images') !== (to.view.kind === 'images');
+  // Moving between the Videos grid, a collection, and a video morphs their shared artwork.
+  const videoFlow = !kinds.has('images') && formatHash(from) !== formatHash(to);
+  // Opening or closing a verse image morphs its gallery tile into the viewer.
+  const imageFlow =
+    from.view.kind === 'images' &&
+    to.view.kind === 'images' &&
+    (from.view.imageId === null) !== (to.view.imageId === null);
+  return (
+    (tabSwitch || videoFlow || imageFlow) &&
+    'startViewTransition' in document &&
+    !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );
 }
 

@@ -20,7 +20,7 @@ Keep this file brief. Put task-specific guidance behind a pointer.
 - Dependency chain runs one way: core → hooks → ui. Never introduce a reverse dependency.
 
 ## Packages
-Package-specific guidance: read `packages/core/AGENTS.md`, `packages/hooks/AGENTS.md`, or `packages/ui/AGENTS.md`.
+Package-specific guidance: read `packages/core/AGENTS.md`, `packages/hooks/AGENTS.md`, or `packages/ui/AGENTS.md`. Sample app: read `examples/vite-react/AGENTS.md`.
 
 ## Testing
 Testing or coverage: read `docs/testing.md`.

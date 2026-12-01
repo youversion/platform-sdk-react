@@ -86,6 +86,12 @@ importers:
 
   examples/vite-react:
     dependencies:
+      '@onlymoein/liquidglass':
+        specifier: 0.18.2
+        version: 0.18.2(react-dom@19.1.2(react@19.1.2))(react@19.1.2)
+      '@tanstack/react-query':
+        specifier: 5.101.4
+        version: 5.101.4(react@19.1.2)
       '@youversion/platform-react-ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -95,6 +101,12 @@ importers:
       clsx:
         specifier: 2.1.1
         version: 2.1.1
+      grab-bcv:
+        specifier: 0.1.11
+        version: 0.1.11
+      hls.js:
+        specifier: ^1.7.4
+        version: 1.7.4
       lucide-react:
         specifier: ^0.511.0
         version: 0.511.0(react@19.1.2)
@@ -1459,6 +1471,12 @@ packages:
   '@nodelib/fs.walk@1.2.8':
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
+
+  '@onlymoein/liquidglass@0.18.2':
+    resolution: {integrity: sha512-b20AKLpWDUyPHjcJAAVKBHep+//IwrJUHOTOVdc0VWt1vdJxFpkgTNPKkNZkl7JttTlr790BKWYrHp1HOaWNsA==}
+    peerDependencies:
+      react: 19.1.2
+      react-dom: 19.1.2
 
   '@open-draft/deferred-promise@2.2.0':
     resolution: {integrity: sha512-CecwLWx3rhxVQF6V4bAgPS5t+So2sTbPgAzafKkVizyi7tlwpcFpdFqq+wqF2OwNBmqFuu6tOyouTuxgpMfzmA==}
@@ -4882,6 +4900,10 @@ packages:
     resolution: {integrity: sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==}
     engines: {node: '>= 0.4'}
 
+  grab-bcv@0.1.11:
+    resolution: {integrity: sha512-UuiHAsOzWE8Ea9ayqiiDlPJ7j167xBb17PH8v8fkWZr9WYQqb+AikoQlF7YtV6ul33UQuuH55YPidAhR4m0rwQ==}
+    engines: {node: '>=18.0.0'}
+
   graceful-fs@4.2.11:
     resolution: {integrity: sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ==}
 
@@ -4913,6 +4935,9 @@ packages:
 
   headers-polyfill@5.0.1:
     resolution: {integrity: sha512-1TJ6Fih/b8h5TIcv+1+Hw0PDQWJTKDKzFZzcKOiW1wJza3XoAQlkCuXLbymPYB8+ZQyw8mHvdw560e8zVFIWyA==}
+
+  hls.js@1.7.4:
+    resolution: {integrity: sha512-3GlxGdPvT2YHvQYOt+yOzT/DEior/qJVNIylHA77kgeoBTdQQqi70GwefNEUmHQeNGyjC8U62+bruqW/Tpm+tg==}
 
   hono@4.12.5:
     resolution: {integrity: sha512-3qq+FUBtlTHhtYxbxheZgY8NIFnkkC/MR8u5TTsr7YZ3wixryQ3cCwn3iZbg8p8B88iDBBAYSfZDS75t8MN7Vg==}
@@ -8553,6 +8578,11 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.19.1
 
+  '@onlymoein/liquidglass@0.18.2(react-dom@19.1.2(react@19.1.2))(react@19.1.2)':
+    dependencies:
+      react: 19.1.2
+      react-dom: 19.1.2(react@19.1.2)
+
   '@open-draft/deferred-promise@2.2.0': {}
 
   '@open-draft/deferred-promise@3.0.0': {}
@@ -11956,6 +11986,8 @@ snapshots:
 
   gopd@1.2.0: {}
 
+  grab-bcv@0.1.11: {}
+
   graceful-fs@4.2.11: {}
 
   grapheme-splitter@1.0.4: {}
@@ -11978,6 +12010,8 @@ snapshots:
     dependencies:
       '@types/set-cookie-parser': 2.4.10
       set-cookie-parser: 3.1.0
+
+  hls.js@1.7.4: {}
 
   hono@4.12.5: {}
 

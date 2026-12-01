@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => {
         VITE_YVP_APP_KEY: 'browser-test',
         VITE_YVP_API_HOST: 'api.youversion.test',
         VITE_YVP_API_TIMEOUT_MS: '60000',
+        VITE_YVP_VIDEO_ORGANIZATION_ID: '11111111-2222-4333-8444-555555555555',
       }
     : {
         ...Object.fromEntries(Object.entries(rootEnv).filter(([name]) => name.startsWith('VITE_'))),
@@ -36,6 +37,12 @@ export default defineConfig(({ mode }) => {
           packageEnv.VITE_YVP_API_HOST ??
           rootEnv.VITE_YVP_API_HOST ??
           rootEnv.YVP_API_HOST,
+        VITE_YVP_VIDEO_ORGANIZATION_ID:
+          process.env.VITE_YVP_VIDEO_ORGANIZATION_ID ??
+          process.env.YVP_VIDEO_ORGANIZATION_ID ??
+          packageEnv.VITE_YVP_VIDEO_ORGANIZATION_ID ??
+          rootEnv.VITE_YVP_VIDEO_ORGANIZATION_ID ??
+          rootEnv.YVP_VIDEO_ORGANIZATION_ID,
       };
   const definedEnv = Object.fromEntries(
     Object.entries(exposedEnv)

@@ -1,0 +1,672 @@
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { BookOpen, ChevronLeft, CircleHelp, Play, Share2, SquarePlay } from 'lucide-react';
+import { parseUsfmReference, type ContentLibraryVideo } from '@youversion/platform-react-ui';
+import { ContentTabs } from '@/components/content-tabs';
+import { EmptyState, outlinePill } from '@/components/empty-state';
+import { ClampedText } from '@/components/clamped-text';
+import { Bone, LoadState, revealImage, useLoad, type Load } from '@/components/load-state';
+import { DestinationPage } from '@/components/destination-page';
+import { readableReference } from '@/components/passage-label';
+import { Button } from '@/components/ui/button';
+import { useSharedName, videoShareName } from '@/morph-focus';
+import { formatHash, type ContentView } from '@/routes';
+import {
+  createVideoCatalog,
+  primaryPassage,
+  formatRuntime,
+  type CatalogPlaylist,
+  type VideoCatalog,
+} from '@/video-catalog';
+
+type VideoView = Exclude<ContentView, { kind: 'images' }>;
+
+interface PlaylistWithVideos {
+  readonly playlist: CatalogPlaylist;
+  readonly videos: readonly ContentLibraryVideo[];
+}
+
+async function withVideos(
+  catalog: VideoCatalog,
+  playlist: CatalogPlaylist,
+  limit = Infinity,
+): Promise<PlaylistWithVideos> {
+  const ids = playlist.videos.slice(0, limit);
+  return { playlist, videos: await Promise.all(ids.map((id) => catalog.getVideo(id))) };
+}
+
+const videoHash = (videoId: string, playlistId: number | null) =>
+  formatHash({ destination: 'content', view: { kind: 'video', videoId, playlistId } });
+const collectionHash = (playlistId: number) =>
+  formatHash({ destination: 'content', view: { kind: 'collection', playlistId } });
+
+export function VideosPage({
+  view,
+  onReadInBible,
+}: {
+  view: VideoView;
+  onReadInBible: (passageId: string) => void;
+}) {
+  const [catalog] = useState(createVideoCatalog);
+  return (
+    <DestinationPage title="Content" wide hideTitle={view.kind !== 'videos'}>
+      {view.kind === 'videos' ? (
+        <Collections catalog={catalog} />
+      ) : view.kind === 'collection' ? (
+        <CollectionDetail catalog={catalog} playlistId={view.playlistId} />
+      ) : (
+        <VideoDetail
+          catalog={catalog}
+          videoId={view.videoId}
+          playlistId={view.playlistId}
+          onReadInBible={onReadInBible}
+        />
+      )}
+    </DestinationPage>
+  );
+}
+
+function Collections({ catalog }: { catalog: VideoCatalog }) {
+  const [state, retry] = useLoad('collections', async () => {
+    const playlists = await catalog.getPlaylists();
+    return Promise.all(playlists.map((playlist) => withVideos(catalog, playlist, 1)));
+  });
+  return (
+    <>
+      {/* Same row height as the Images page, where the tabs share a row with the search field. */}
+      <div className="flex sm:min-h-12 sm:items-center">
+        <ContentTabs current="videos" />
+      </div>
+      <LoadState
+        state={state}
+        retry={retry}
+        label="Loading collections…"
+        subject="videos"
+        offlineHint="watch videos"
+        skeleton={<CollectionsSkeleton />}
+      >
+        {(collections) => {
+          const [featured, ...rest] = collections;
+          if (!featured) {
+            return (
+              <EmptyState
+                icon={<SquarePlay aria-hidden="true" />}
+                title="No videos yet"
+                description="This publisher has no video collections for this app key. Set YVP_VIDEO_ORGANIZATION_ID to show another publisher's."
+              />
+            );
+          }
+          return (
+            <>
+              <section
+                aria-labelledby="featured-collection"
+                className="grid items-center gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-10"
+              >
+                <a href={collectionHash(featured.playlist.id)} tabIndex={-1} aria-hidden="true">
+                  <Thumbnail
+                    video={featured.videos[0]}
+                    stacked
+                    shareName={`collection-${featured.playlist.id}`}
+                  />
+                </a>
+                <div className="flex flex-col items-start gap-3">
+                  <p className="text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
+                    Featured collection
+                  </p>
+                  <h2 id="featured-collection" className="text-3xl font-bold tracking-tight">
+                    {featured.playlist.title}
+                  </h2>
+                  {featured.playlist.description ? (
+                    <ClampedText
+                      text={featured.playlist.description}
+                      className="text-base/6 text-muted-foreground"
+                    />
+                  ) : null}
+                  <p className="text-sm text-muted-foreground">{countLabel(featured.playlist)}</p>
+                  <Button asChild className="mt-2 h-14 rounded-full px-10 text-lg font-bold">
+                    <a href={collectionHash(featured.playlist.id)}>View collection</a>
+                  </Button>
+                </div>
+              </section>
+              {rest.length > 0 ? (
+                <section aria-labelledby="all-collections" className="flex flex-col gap-4">
+                  <h2 id="all-collections" className="text-xl font-semibold">
+                    All collections
+                  </h2>
+                  <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                    {rest.map(({ playlist, videos }) => (
+                      <li key={playlist.id}>
+                        <a
+                          href={collectionHash(playlist.id)}
+                          className="group flex flex-col gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                        >
+                          <Thumbnail
+                            video={videos[0]}
+                            stacked
+                            shareName={`collection-${playlist.id}`}
+                          />
+                          <span className="font-medium">{playlist.title}</span>
+                          <span className="-mt-2 text-sm text-muted-foreground">
+                            {countLabel(playlist)}
+                          </span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+            </>
+          );
+        }}
+      </LoadState>
+    </>
+  );
+}
+
+function CollectionDetail({ catalog, playlistId }: { catalog: VideoCatalog; playlistId: number }) {
+  // Start from what the Videos screen already loaded (the playlist and its first video), so
+  // the hero is on screen when the shared-element transition captures the new page.
+  const fromGrid = useQueryClient()
+    .getQueryData<PlaylistWithVideos[]>(['collections'])
+    ?.find(({ playlist }) => playlist.id === playlistId);
+  const [loaded, retry] = useLoad(`collection:${playlistId}`, async () =>
+    withVideos(catalog, await catalog.getPlaylist(playlistId)),
+  );
+  const partial = loaded.status === 'loading' && fromGrid !== undefined;
+  const state: Load<PlaylistWithVideos> = partial ? { status: 'ready', data: fromGrid } : loaded;
+  return (
+    <>
+      <BackLink href={formatHash({ destination: 'content', view: { kind: 'videos' } })}>
+        Videos
+      </BackLink>
+      <LoadState
+        state={state}
+        retry={retry}
+        label="Loading collection…"
+        subject="this collection"
+        offlineHint="watch videos"
+        skeleton={<CollectionsSkeleton detail />}
+        notFound={
+          <NotFound
+            title="Collection not found"
+            backHref={formatHash({ destination: 'content', view: { kind: 'videos' } })}
+            backLabel="Videos"
+          />
+        }
+      >
+        {({ playlist, videos }) => {
+          if (videos.length === 0) {
+            return (
+              <EmptyState
+                icon={<SquarePlay aria-hidden="true" />}
+                title="This collection is empty"
+                description={`Videos added to ${playlist.title} will show up here.`}
+              />
+            );
+          }
+          const first = videos[0];
+          const runtime = partial
+            ? 0
+            : videos.reduce((total, video) => total + (video.runtime ?? 0), 0);
+          return (
+            <>
+              <section className="grid items-center gap-6 md:grid-cols-[minmax(0,560px)_minmax(0,1fr)] md:gap-10">
+                {first ? (
+                  <a
+                    href={videoHash(first.id, playlist.id)}
+                    aria-label={`Play ${first.title ?? 'the first video'}`}
+                    className="group rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                  >
+                    <Thumbnail video={first} runtime shareName={`collection-${playlist.id}`} />
+                  </a>
+                ) : null}
+                <div className="flex flex-col gap-4">
+                  <h1 className="text-4xl font-bold tracking-tight text-balance">
+                    {playlist.title}
+                  </h1>
+                  {playlist.description ? (
+                    <ClampedText
+                      text={playlist.description}
+                      className="text-base/6 text-muted-foreground"
+                    />
+                  ) : null}
+                  <dl className="grid grid-cols-3 gap-3">
+                    {[
+                      ['Videos', String(playlist.total)],
+                      ['Duration', formatRuntime(runtime) || '—'],
+                      ['Language', languageName(first?.language_tag)],
+                    ].map(([term, value]) => (
+                      <div key={term} className="rounded-xl bg-muted px-4 py-3">
+                        <dt className="text-xs text-muted-foreground">{term}</dt>
+                        <dd className="text-lg font-medium">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="flex flex-wrap gap-3">
+                    {first ? (
+                      <Button asChild className="h-14 rounded-full px-7 text-lg font-bold">
+                        <a href={videoHash(first.id, playlist.id)}>
+                          <Play className="size-5 fill-current" aria-hidden="true" />
+                          Play all
+                        </a>
+                      </Button>
+                    ) : null}
+                    <ShareButton title={playlist.title} url={null} />
+                  </div>
+                </div>
+              </section>
+              <section aria-labelledby="collection-videos" className="flex flex-col gap-4">
+                <h2 id="collection-videos" className="text-xl font-semibold">
+                  Videos
+                </h2>
+                {partial ? (
+                  <div
+                    role="status"
+                    aria-label="Loading videos"
+                    className="skeleton-in grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4"
+                  >
+                    {Array.from({ length: 4 }, (_, index) => (
+                      <div key={index} className="flex flex-col gap-2">
+                        <Bone className="aspect-video w-full" />
+                        <Bone className="h-4 w-2/3" />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                    {videos.map((video) => (
+                      <li key={video.id}>
+                        <a
+                          href={videoHash(video.id, playlist.id)}
+                          className="group flex flex-col gap-1 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                        >
+                          <Thumbnail video={video} runtime shareName={videoShareName(video.id)} />
+                          <span className="mt-1 font-medium">{video.title}</span>
+                          <EpisodePassage video={video} />
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </>
+          );
+        }}
+      </LoadState>
+    </>
+  );
+}
+
+function VideoDetail({
+  catalog,
+  videoId,
+  playlistId,
+  onReadInBible,
+}: {
+  catalog: VideoCatalog;
+  videoId: string;
+  playlistId: number | null;
+  onReadInBible: (passageId: string) => void;
+}) {
+  // Start from the collection the previous screen already loaded, so the player is on screen
+  // when the shared-element transition captures the new page.
+  const cached = useQueryClient().getQueryData<PlaylistWithVideos>([`collection:${playlistId}`]);
+  const cachedVideo = cached?.videos.find((item) => item.id === videoId);
+  const [loaded, retry] = useLoad(`video:${playlistId}:${videoId}`, async () => {
+    // The collection already fetched this video in full; don't request it all again.
+    if (cached && cachedVideo) return { video: cachedVideo, collection: cached };
+    const [video, collection] = await Promise.all([
+      catalog.getVideo(videoId),
+      playlistId === null
+        ? null
+        : catalog.getPlaylist(playlistId).then((playlist) => withVideos(catalog, playlist)),
+    ]);
+    return { video, collection };
+  });
+  const state: Load<{ video: ContentLibraryVideo; collection: PlaylistWithVideos | null }> =
+    loaded.status === 'loading' && cached && cachedVideo
+      ? { status: 'ready', data: { video: cachedVideo, collection: cached } }
+      : loaded;
+  const backTitle = state.status === 'ready' ? state.data.collection?.playlist.title : undefined;
+  return (
+    <>
+      <BackLink
+        href={
+          playlistId === null
+            ? formatHash({ destination: 'content', view: { kind: 'videos' } })
+            : collectionHash(playlistId)
+        }
+      >
+        {playlistId === null ? 'Videos' : (backTitle ?? 'Collection')}
+      </BackLink>
+      <LoadState
+        state={state}
+        retry={retry}
+        label="Loading video…"
+        subject="this video"
+        offlineHint="watch this video"
+        skeleton={<VideoSkeleton />}
+        notFound={
+          <NotFound
+            title="Video not found"
+            backHref={
+              playlistId === null
+                ? formatHash({ destination: 'content', view: { kind: 'videos' } })
+                : collectionHash(playlistId)
+            }
+            backLabel={playlistId === null ? 'Videos' : 'Collection'}
+          />
+        }
+      >
+        {({ video, collection }) => {
+          const related = collection?.videos.filter((item) => item.id !== video.id) ?? [];
+          const passageId = primaryPassage(video);
+          const meta = [
+            collection?.playlist.title,
+            passageId === null ? null : readableReference(passageId),
+            formatRuntime(video.runtime),
+          ].filter(Boolean);
+          return (
+            <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
+              <article className="flex min-w-0 flex-col gap-4">
+                <Player video={video} />
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <h1 className="text-3xl font-bold tracking-tight">{video.title}</h1>
+                    <p className="text-sm text-muted-foreground">{meta.join(' · ')}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    {passageId && parseUsfmReference(passageId) !== null ? (
+                      <Button
+                        variant="outline"
+                        className="h-12 rounded-full px-5 text-base"
+                        onClick={() => onReadInBible(passageId)}
+                      >
+                        <BookOpen aria-hidden="true" />
+                        Read in Bible
+                      </Button>
+                    ) : null}
+                    <ShareButton title={video.title ?? 'Video'} url={video.share_url ?? null} />
+                  </div>
+                </div>
+                {video.description ? (
+                  <ClampedText text={video.description} className="max-w-prose text-base/6" />
+                ) : null}
+              </article>
+              {related.length > 0 ? (
+                <aside aria-labelledby="related-videos" className="flex flex-col gap-4">
+                  <h2 id="related-videos" className="text-xl font-semibold">
+                    Related videos
+                  </h2>
+                  <ul className="flex flex-col gap-4">
+                    {related.slice(0, 6).map((item) => (
+                      <li key={item.id}>
+                        <a
+                          href={videoHash(item.id, playlistId)}
+                          className="group grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                        >
+                          <Thumbnail
+                            video={item}
+                            runtime
+                            small
+                            shareName={videoShareName(item.id)}
+                          />
+                          <span>
+                            <span className="block font-medium">{item.title}</span>
+                            <span className="text-sm text-muted-foreground">
+                              {formatRuntime(item.runtime)}
+                            </span>
+                          </span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </aside>
+              ) : null}
+            </div>
+          );
+        }}
+      </LoadState>
+    </>
+  );
+}
+
+function Player({ video }: { video: ContentLibraryVideo }) {
+  const shareName = useSharedName(videoShareName(video.id));
+  const [probe] = useState(() => document.createElement('video'));
+  const nativeHls = probe.canPlayType('application/vnd.apple.mpegurl') !== '';
+  const files = video.playback_sources.filter(
+    (source) => source.format === 'mp4' || source.format === 'webm',
+  );
+  const hls = video.playback_sources.find((source) => source.format === 'hls');
+  if (files.length === 0 && hls === undefined) {
+    return (
+      <div className="relative">
+        <Thumbnail video={video} runtime shareName={videoShareName(video.id)} />
+        <p className="absolute inset-x-4 top-4 rounded-lg bg-black/65 px-3 py-2 text-sm text-white">
+          This video has no source your browser can play.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <video
+      key={video.id}
+      style={shareName === undefined ? undefined : { viewTransitionName: shareName }}
+      ref={(element) => {
+        // Browsers without native HLS (Chrome, Firefox) stream it through hls.js.
+        if (!element || files.length > 0 || nativeHls || hls === undefined) return;
+        let stream: { destroy(): void } | null = null;
+        let detached = false;
+        void import('hls.js').then(({ default: Hls }) => {
+          if (detached || !Hls.isSupported()) return;
+          const player = new Hls();
+          player.loadSource(hls.url);
+          player.attachMedia(element);
+          stream = player;
+        });
+        return () => {
+          detached = true;
+          stream?.destroy();
+        };
+      }}
+      controls
+      playsInline
+      poster={video.thumbnail?.url ?? undefined}
+      aria-label={`Play ${video.title ?? 'video'}`}
+      className="aspect-video w-full rounded-2xl bg-black"
+    >
+      {files.map((source) => (
+        <source key={source.url} src={source.url} type={`video/${source.format}`} />
+      ))}
+      {hls !== undefined && nativeHls ? (
+        <source src={hls.url} type="application/vnd.apple.mpegurl" />
+      ) : null}
+    </video>
+  );
+}
+
+export function Thumbnail({
+  video,
+  runtime = false,
+  stacked = false,
+  small = false,
+  shareName,
+}: {
+  video: ContentLibraryVideo | undefined;
+  runtime?: boolean;
+  stacked?: boolean;
+  small?: boolean;
+  /** `view-transition-name` it takes while it is the artwork that morphs (see `MorphFocus`). */
+  shareName?: string;
+}) {
+  const sharedName = useSharedName(shareName);
+  const duration = runtime ? formatRuntime(video?.runtime) : '';
+  return (
+    <div className={stacked ? 'relative pt-2.5' : 'relative'}>
+      {stacked ? (
+        <>
+          <span className="absolute inset-x-5 top-0 h-4 rounded-t-xl bg-muted" />
+          <span className="absolute inset-x-2.5 top-1 h-4 rounded-t-xl bg-border" />
+        </>
+      ) : null}
+      <div
+        style={sharedName === undefined ? undefined : { viewTransitionName: sharedName }}
+        className={`relative aspect-video overflow-hidden rounded-xl bg-muted ${sharedName === undefined ? '' : 'shared-art'}`}
+      >
+        {video?.thumbnail?.url ? (
+          <img
+            {...revealImage}
+            src={video.thumbnail.url}
+            alt=""
+            loading="lazy"
+            className="reveal-image size-full object-cover group-hover:brightness-90"
+          />
+        ) : null}
+        {!small ? (
+          <span className="absolute bottom-2 left-2 grid size-8 place-items-center rounded-full bg-black/80 text-white">
+            <Play className="size-4 fill-current" aria-hidden="true" />
+          </span>
+        ) : null}
+        {duration ? (
+          <span className="absolute right-2 bottom-2 rounded-full bg-black/80 px-2 py-0.5 text-[11px] text-white">
+            {duration}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function ShareButton({ title, url }: { title: string; url: string | null }) {
+  const [message, setMessage] = useState('');
+  async function share() {
+    const link = url ?? window.location.href;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title, url: link });
+      } else {
+        await navigator.clipboard.writeText(link);
+        setMessage('Link copied');
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      setMessage('Could not share. Please try again.');
+    }
+  }
+  return (
+    <span className="inline-flex items-center gap-3">
+      <Button
+        variant="outline"
+        className="h-12 rounded-full px-5 text-base"
+        onClick={() => void share()}
+      >
+        <Share2 aria-hidden="true" />
+        Share
+      </Button>
+      <span role="status" className="text-sm text-muted-foreground">
+        {message}
+      </span>
+    </span>
+  );
+}
+
+function BackLink({ href, children }: { href: string; children: string }) {
+  return (
+    <a href={href} className="inline-flex items-center gap-1 self-start text-sm hover:underline">
+      <ChevronLeft className="size-4" aria-hidden="true" />
+      {children}
+    </a>
+  );
+}
+
+function countLabel(playlist: CatalogPlaylist): string {
+  return `${playlist.total} ${playlist.total === 1 ? 'video' : 'videos'}`;
+}
+
+function languageName(tag: string | null | undefined): string {
+  if (!tag) return '—';
+  try {
+    return new Intl.DisplayNames([navigator.language], { type: 'language' }).of(tag) ?? tag;
+  } catch {
+    return tag;
+  }
+}
+
+function NotFound({
+  title,
+  backHref,
+  backLabel,
+}: {
+  title: string;
+  backHref: string;
+  backLabel: string;
+}) {
+  return (
+    <EmptyState
+      icon={<CircleHelp aria-hidden="true" />}
+      title={title}
+      description="It may have been removed, or the link is out of date."
+      action={
+        <a href={backHref} className={outlinePill}>
+          <ChevronLeft className="rtl:rotate-180" aria-hidden="true" />
+          Back to {backLabel}
+        </a>
+      }
+    />
+  );
+}
+
+/** Placeholder for the collections grid, or for a collection's page with `detail`. */
+function CollectionsSkeleton({ detail = false }: { detail?: boolean }) {
+  return (
+    <>
+      <div className="grid items-center gap-6 md:grid-cols-2 md:gap-10">
+        <Bone className="aspect-video w-full" />
+        <div className="flex flex-col gap-3">
+          {detail ? null : <Bone className="h-3 w-32" />}
+          <Bone className="h-8 w-3/4" />
+          <Bone className="h-4 w-full" />
+          <Bone className="h-4 w-full" />
+          <Bone className="h-4 w-2/3" />
+          <Bone className="mt-2 h-14 w-48 rounded-full" />
+        </div>
+      </div>
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        {Array.from({ length: 4 }, (_, index) => (
+          <div key={index} className="flex flex-col gap-2">
+            <Bone className="aspect-video w-full" />
+            <Bone className="h-4 w-2/3" />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function VideoSkeleton() {
+  return (
+    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="flex flex-col gap-4">
+        <Bone className="aspect-video w-full rounded-2xl" />
+        <Bone className="h-8 w-1/2" />
+        <Bone className="h-4 w-1/3" />
+      </div>
+      <div className="flex flex-col gap-4">
+        {Array.from({ length: 4 }, (_, index) => (
+          <div key={index} className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-3">
+            <Bone className="aspect-video w-full" />
+            <Bone className="h-4 w-3/4" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The passage an episode covers ("Genesis 1"); the API has no episode numbers. */
+function EpisodePassage({ video }: { video: ContentLibraryVideo }) {
+  const passageId = primaryPassage(video);
+  if (passageId === null) return null;
+  return <span className="text-sm text-muted-foreground">{readableReference(passageId)}</span>;
+}

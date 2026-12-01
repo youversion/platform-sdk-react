@@ -1,21 +1,92 @@
-import { exampleLinks, formatHash } from '@/routes';
+import { ChevronRight, SquarePlay } from 'lucide-react';
+import { SegmentedControl } from '@onlymoein/liquidglass';
+import type { ReactNode } from 'react';
+import { DestinationPage } from '@/components/destination-page';
+import { BibleCardIcon, VerseOfTheDayIcon } from '@/components/example-card-icons';
+import { NavigationDemoPage } from '@/pages/NavigationDemoPage';
+import type { ReaderCommand } from '@/reader-command';
+import { formatHash, type ExampleId } from '@/routes';
 
-export function ExamplesPage() {
+const cards = [
+  {
+    id: 'votd',
+    title: 'Verse of the day',
+    description: 'Card and image, by date',
+    icon: <VerseOfTheDayIcon />,
+  },
+  {
+    id: 'bible-card',
+    title: 'Bible Cards',
+    description: 'Styled verse cards',
+    icon: <BibleCardIcon />,
+  },
+  {
+    id: 'video-cards',
+    title: 'Video Cards',
+    description: 'Find videos by verse reference',
+    icon: <SquarePlay className="size-6 shrink-0 p-0.5" aria-hidden="true" />,
+  },
+] as const satisfies ReadonlyArray<{
+  id: ExampleId;
+  title: string;
+  description: string;
+  icon: ReactNode;
+}>;
+
+const exampleTypes = [
+  { value: 'cards', label: 'Cards' },
+  { value: 'navigation', label: 'Navigate' },
+];
+
+export function ExamplesPage({
+  showNavigation,
+  onReadInBible,
+}: {
+  showNavigation: boolean;
+  onReadInBible: (command: ReaderCommand) => void;
+}) {
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-6 p-6 md:p-12">
-      <h1 className="text-2xl font-semibold">Examples</h1>
-      <ul className="overflow-hidden rounded-lg border bg-card">
-        {exampleLinks.map((example) => (
-          <li key={example.id} className="border-b last:border-b-0">
-            <a
-              href={formatHash({ destination: 'examples', exampleId: example.id })}
-              className="flex w-full ps-4 pe-4 py-3 text-sm hover:bg-accent"
-            >
-              {example.label}
-            </a>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <DestinationPage title="Examples" wide>
+      <SegmentedControl
+        aria-label="Example type"
+        className="demo-example-segments"
+        items={exampleTypes}
+        value={showNavigation ? 'navigation' : 'cards'}
+        onValueChange={(value) => {
+          window.location.hash = formatHash({
+            destination: 'examples',
+            exampleId: value === 'navigation' ? 'navigation' : null,
+          });
+        }}
+      />
+      {showNavigation ? (
+        <NavigationDemoPage onReadInBible={onReadInBible} />
+      ) : (
+        <ul className="grid gap-1 lg:grid-cols-3 lg:gap-6">
+          {cards.map(({ id, title, description, icon }) => (
+            <li key={id}>
+              <a
+                href={formatHash({ destination: 'examples', exampleId: id })}
+                className="group flex min-h-12 items-center gap-2 rounded-xl px-2 py-1 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring lg:flex-col lg:items-start lg:gap-4 lg:rounded-3xl lg:bg-muted lg:p-6 lg:hover:bg-accent"
+              >
+                <span className="shrink-0 lg:grid lg:size-12 lg:place-items-center lg:rounded-full lg:bg-background">
+                  {icon}
+                </span>
+                <span className="flex-1">
+                  <span className="block text-base/5 lg:text-xl/6 lg:font-semibold">{title}</span>
+                  <span className="block text-xs/4 text-muted-foreground lg:mt-1 lg:text-sm/5">
+                    {description}
+                  </span>
+                </span>
+                <span className="flex items-center gap-1 text-xs">
+                  <span className="hidden lg:inline">Open example</span>
+                  <ChevronRight className="size-4 shrink-0 rtl:rotate-180" aria-hidden="true" />
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </DestinationPage>
   );
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  exampleLinks,
+  exampleIds,
   formatHash,
   parseFragment,
   readAppRoute,
@@ -26,10 +26,14 @@ describe('hash routes', () => {
     const routes = [
       { destination: 'bible' },
       { destination: 'profile' },
-      { destination: 'content', imageId: null },
-      { destination: 'content', imageId: 'img/a b?#%' },
+      { destination: 'content', view: { kind: 'videos' } },
+      { destination: 'content', view: { kind: 'collection', playlistId: 42 } },
+      { destination: 'content', view: { kind: 'video', videoId: 'v/a b?#%', playlistId: null } },
+      { destination: 'content', view: { kind: 'video', videoId: 'v1', playlistId: 7 } },
+      { destination: 'content', view: { kind: 'images', imageId: null } },
+      { destination: 'content', view: { kind: 'images', imageId: 'img/a b?#%' } },
       { destination: 'examples', exampleId: null },
-      ...exampleLinks.map((link) => ({ destination: 'examples' as const, exampleId: link.id })),
+      ...exampleIds.map((exampleId) => ({ destination: 'examples' as const, exampleId })),
     ];
     for (const route of routes) {
       assert.deepEqual(parseFragment(formatHash(route).slice(1)), route);
@@ -52,25 +56,75 @@ describe('hash routes', () => {
       exampleId: null,
     });
     assert.deepEqual(parseFragment('examples/%'), { destination: 'examples', exampleId: null });
-    assert.deepEqual(parseFragment('content'), { destination: 'content', imageId: null });
-    assert.deepEqual(parseFragment('content/image'), { destination: 'content', imageId: null });
-    assert.deepEqual(parseFragment('content/image/'), { destination: 'content', imageId: null });
-    assert.deepEqual(parseFragment('content/image/%20'), { destination: 'content', imageId: null });
+    assert.deepEqual(parseFragment('content'), {
+      destination: 'content',
+      view: { kind: 'videos' },
+    });
+    assert.deepEqual(parseFragment('content/image'), {
+      destination: 'content',
+      view: { kind: 'images', imageId: null },
+    });
+    assert.deepEqual(parseFragment('content/image/'), {
+      destination: 'content',
+      view: { kind: 'images', imageId: null },
+    });
+    assert.deepEqual(parseFragment('content/image/%20'), {
+      destination: 'content',
+      view: { kind: 'images', imageId: null },
+    });
     assert.deepEqual(parseFragment('content/image/%E0%A4%A'), {
       destination: 'content',
-      imageId: null,
+      view: { kind: 'images', imageId: null },
     });
-    assert.deepEqual(parseFragment('content/image/a/b'), { destination: 'content', imageId: null });
-    assert.deepEqual(parseFragment('content?image=abc'), { destination: 'content', imageId: null });
+    assert.deepEqual(parseFragment('content/image/a/b'), {
+      destination: 'content',
+      view: { kind: 'videos' },
+    });
+    assert.deepEqual(parseFragment('content?image=abc'), {
+      destination: 'content',
+      view: { kind: 'videos' },
+    });
+    assert.deepEqual(parseFragment('content/images'), {
+      destination: 'content',
+      view: { kind: 'images', imageId: null },
+    });
+    assert.deepEqual(parseFragment('content/collection/abc'), {
+      destination: 'content',
+      view: { kind: 'videos' },
+    });
+    assert.deepEqual(parseFragment('content/collection/1.5'), {
+      destination: 'content',
+      view: { kind: 'videos' },
+    });
+    assert.deepEqual(parseFragment('content/video/%20'), {
+      destination: 'content',
+      view: { kind: 'videos' },
+    });
+    assert.deepEqual(parseFragment('content/collection/3/image/x'), {
+      destination: 'content',
+      view: { kind: 'videos' },
+    });
+    assert.deepEqual(parseFragment('content/collection/x/video/v1'), {
+      destination: 'content',
+      view: { kind: 'videos' },
+    });
   });
 
   it('decodes one image segment and keeps example children as their own screens', () => {
     assert.deepEqual(parseFragment('content/image/img%2Fa%20b'), {
       destination: 'content',
-      imageId: 'img/a b',
+      view: { kind: 'images', imageId: 'img/a b' },
     });
-    assert.equal(screenIdFor({ destination: 'content', imageId: 'img/a b' }), 'content');
-    assert.equal(screenIdFor({ destination: 'examples', exampleId: 'search' }), 'search');
+    assert.deepEqual(parseFragment('content/collection/7/video/v%2F1'), {
+      destination: 'content',
+      view: { kind: 'video', videoId: 'v/1', playlistId: 7 },
+    });
+    assert.equal(
+      screenIdFor({ destination: 'content', view: { kind: 'images', imageId: 'img/a b' } }),
+      'content',
+    );
+    assert.equal(screenIdFor({ destination: 'examples', exampleId: 'votd' }), 'votd');
     assert.equal(screenIdFor({ destination: 'examples', exampleId: null }), 'examples');
+    assert.equal(screenIdFor({ destination: 'examples', exampleId: 'navigation' }), 'examples');
   });
 });
