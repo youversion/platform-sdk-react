@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { BookOpen, ChevronLeft, CircleHelp, Play, Share2, SquarePlay } from 'lucide-react';
 import { parseUsfmReference, type ContentLibraryVideo } from '@youversion/platform-react-ui';
@@ -215,9 +215,17 @@ function CollectionDetail({ catalog, playlistId }: { catalog: VideoCatalog; play
                   <a
                     href={videoHash(first.id, playlist.id)}
                     aria-label={`Play ${first.title ?? 'the first video'}`}
+                    data-morph-origin="collection-art"
                     className="group rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
                   >
-                    <Thumbnail video={first} runtime shareName={`collection-${playlist.id}`} />
+                    {/* Morphs in from the collections grid, and out into the player when it is
+                        the artwork clicked, rather than the first episode's card below. */}
+                    <Thumbnail
+                      video={first}
+                      runtime
+                      shareName={`collection-${playlist.id}`}
+                      playerShare={{ name: videoShareName(first.id), origin: 'collection-art' }}
+                    />
                   </a>
                 ) : null}
                 <div className="flex flex-col gap-4">
@@ -432,7 +440,7 @@ function VideoDetail({
 }
 
 function Player({ video }: { video: ContentLibraryVideo }) {
-  const shareName = useSharedName(videoShareName(video.id));
+  const shareName = useSharedName(videoShareName(video.id), 'any');
   // Stream HLS through hls.js wherever Media Source works. Chrome now reports native HLS
   // support too, but its native playback can sit at 0:00 while "playing", so the browser's own
   // HLS is the fallback for browsers without Media Source, such as older iPhones.
@@ -445,6 +453,33 @@ function Player({ video }: { video: ContentLibraryVideo }) {
     (source) => source.format === 'mp4' || source.format === 'webm',
   );
   const hls = video.playback_sources.find((source) => source.format === 'hls');
+  // Everywhere but the native-HLS fallback, stream HLS through hls.js. The callback only changes
+  // with the stream URL, so rerenders (such as a theme change) keep the stream and its position.
+  const streamUrl = files.length === 0 && !nativeHls ? hls?.url : undefined;
+  const attachStream = useCallback(
+    (element: HTMLVideoElement | null) => {
+      if (!element || streamUrl === undefined) return;
+      let stream: { destroy(): void } | null = null;
+      let detached = false;
+      void import('hls.js').then(({ default: Hls }) => {
+        if (detached) return;
+        if (!Hls.isSupported()) {
+          // Leave it to the browser rather than show a dead player.
+          element.src = streamUrl;
+          return;
+        }
+        const player = new Hls();
+        player.loadSource(streamUrl);
+        player.attachMedia(element);
+        stream = player;
+      });
+      return () => {
+        detached = true;
+        stream?.destroy();
+      };
+    },
+    [streamUrl],
+  );
   if (files.length === 0 && hls === undefined) {
     return (
       <div className="relative">
@@ -459,28 +494,7 @@ function Player({ video }: { video: ContentLibraryVideo }) {
     <video
       key={video.id}
       style={shareName === undefined ? undefined : { viewTransitionName: shareName }}
-      ref={(element) => {
-        // Everywhere but the native-HLS fallback, stream HLS through hls.js.
-        if (!element || files.length > 0 || nativeHls || hls === undefined) return;
-        let stream: { destroy(): void } | null = null;
-        let detached = false;
-        void import('hls.js').then(({ default: Hls }) => {
-          if (detached) return;
-          if (!Hls.isSupported()) {
-            // Leave it to the browser rather than show a dead player.
-            element.src = hls.url;
-            return;
-          }
-          const player = new Hls();
-          player.loadSource(hls.url);
-          player.attachMedia(element);
-          stream = player;
-        });
-        return () => {
-          detached = true;
-          stream?.destroy();
-        };
-      }}
+      ref={attachStream}
       controls
       playsInline
       poster={video.thumbnail?.url ?? undefined}
@@ -503,6 +517,7 @@ export function Thumbnail({
   stacked = false,
   small = false,
   shareName,
+  playerShare,
 }: {
   video: ContentLibraryVideo | undefined;
   runtime?: boolean;
@@ -510,8 +525,12 @@ export function Thumbnail({
   small?: boolean;
   /** `view-transition-name` it takes while it is the artwork that morphs (see `MorphFocus`). */
   shareName?: string;
+  /** A second share name, used only when the morph starts from the link marked `origin`. */
+  playerShare?: { name: string; origin: string };
 }) {
-  const sharedName = useSharedName(shareName);
+  const ownName = useSharedName(shareName);
+  const playerName = useSharedName(playerShare?.name, playerShare?.origin);
+  const sharedName = ownName ?? playerName;
   const duration = runtime ? formatRuntime(video?.runtime) : '';
   return (
     <div className={stacked ? 'relative pt-2.5' : 'relative'}>

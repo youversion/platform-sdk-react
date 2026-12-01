@@ -42,9 +42,18 @@ export function UnderlineTabs<Id extends string>({
       const selected = list.current?.querySelector<HTMLElement>('[data-selected]');
       // A hidden screen measures 0px; wait until it is shown.
       if (!selected || selected.offsetWidth === 0) return;
-      const slide = shownValue.current !== null && shownValue.current !== value;
+      const changed = shownValue.current !== null && shownValue.current !== value;
       shownValue.current = value;
-      setUnderline({ x: selected.offsetLeft, width: selected.offsetWidth, slide });
+      const x = selected.offsetLeft;
+      const width = selected.offsetWidth;
+      // A repeat measurement at the same spot (such as the observer's first callback) keeps a
+      // slide that is under way; only a real move without a new selection lands without motion.
+      setUnderline((previous) => ({
+        x,
+        width,
+        slide:
+          changed || (previous?.slide === true && previous.x === x && previous.width === width),
+      }));
     };
     measure();
     // A hidden screen measures 0px; observing the list re-measures once it is shown again,

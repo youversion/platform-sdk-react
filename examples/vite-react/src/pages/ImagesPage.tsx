@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Dialog } from 'radix-ui';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
   CircleX,
@@ -95,14 +96,25 @@ export function ImagesPage({
   const opener = useRef<HTMLAnchorElement | null>(null);
   const searchInput = useRef<HTMLInputElement | null>(null);
 
+  // List pages and image details go through the shared query cache, so revisiting a search or
+  // reopening an image doesn't request it again.
+  const queryClient = useQueryClient();
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setListError('');
-    if (request.token === null) setItems([]);
+    if (request.token === null) {
+      setItems([]);
+      // A new search or language starts over; the old cursor belongs to the previous results.
+      setNextToken(null);
+    }
     void (async () => {
       try {
-        const page = await loadImages(request.query, request.token, request.language);
+        const page = await queryClient.fetchQuery({
+          queryKey: ['images', request.language.tag, request.query, request.token],
+          queryFn: () => loadImages(request.query, request.token, request.language),
+        });
         if (cancelled) return;
         setItems((previous) => {
           const combined = request.token === null ? page.data : [...previous, ...page.data];
@@ -119,7 +131,7 @@ export function ImagesPage({
     return () => {
       cancelled = true;
     };
-  }, [request]);
+  }, [request, queryClient]);
 
   useEffect(() => {
     let cancelled = false;
@@ -131,7 +143,10 @@ export function ImagesPage({
     setDetail({ kind: 'loading', imageId });
     void (async () => {
       try {
-        const image = await new ImagesClient(createApiClient()).getImage(imageId);
+        const image = await queryClient.fetchQuery({
+          queryKey: ['image', imageId],
+          queryFn: () => new ImagesClient(createApiClient()).getImage(imageId),
+        });
         if (!cancelled) setDetail({ kind: 'ready', imageId, image });
       } catch (error) {
         if (!cancelled) {
@@ -142,7 +157,7 @@ export function ImagesPage({
     return () => {
       cancelled = true;
     };
-  }, [imageId, detailAttempt]);
+  }, [imageId, detailAttempt, queryClient]);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -311,7 +326,7 @@ export function ImagesPage({
         >
           <LoaderCircle className="size-6 animate-spin text-muted-foreground" aria-hidden="true" />
         </div>
-      ) : !listError && nextToken ? (
+      ) : !loading && !listError && nextToken ? (
         <Button
           variant="outline"
           className="self-center rounded-full"

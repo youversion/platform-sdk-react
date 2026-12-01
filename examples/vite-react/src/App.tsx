@@ -10,7 +10,7 @@ import { ProfilePage } from '@/pages/ProfilePage';
 import { VideoCardsPage } from '@/pages/VideoCardsPage';
 import { VideosPage } from '@/pages/VideosPage';
 import { VotdPage } from '@/pages/VotdPage';
-import { MorphFocus, morphFocusFor } from '@/morph-focus';
+import { MorphFocus, morphFocusFor, nextMorph, noteMorphClick, type Morph } from '@/morph-focus';
 import { applyReaderCommand, SAMPLE_BIBLE_VERSION_ID, type ReaderCommand } from '@/reader-command';
 import {
   formatHash,
@@ -50,7 +50,7 @@ function App() {
   const [videoView, setVideoView] = useState<VideoView>({ kind: 'videos' });
   const [imagesVisited, setImagesVisited] = useState(false);
   const pendingRead = useRef<ReaderCommand | null>(null);
-  const [morphFocus, setMorphFocus] = useState<string | null>(null);
+  const [morphFocus, setMorphFocus] = useState<Morph>({ name: null, origin: null });
   const previousScreen = useRef(activeScreen);
   const currentRoute = useRef(route);
   useEffect(() => {
@@ -86,7 +86,10 @@ function App() {
       const morphs = morphsContent(current, next);
       // Name only the artwork that morphs before the old page is captured. This render resets
       // currentRoute, so the route is recorded after it.
-      if (morphs) flushSync(() => setMorphFocus(morphFocusFor(current, next)));
+      if (morphs)
+        flushSync(() =>
+          setMorphFocus((previous) => nextMorph(morphFocusFor(current, next), previous)),
+        );
       // hashchange and popstate both fire for one navigation; the second must see this route.
       currentRoute.current = next;
       if (morphs) {
@@ -96,9 +99,13 @@ function App() {
       }
     };
     sync();
+    // Links run their click handlers before the hash changes, so the origin is known in sync.
+    const noteClick = (event: MouseEvent) => noteMorphClick(event.target);
+    document.addEventListener('click', noteClick, true);
     window.addEventListener('hashchange', sync);
     window.addEventListener('popstate', sync);
     return () => {
+      document.removeEventListener('click', noteClick, true);
       window.removeEventListener('hashchange', sync);
       window.removeEventListener('popstate', sync);
     };
@@ -218,8 +225,17 @@ function KeptScreen({
   scroll: boolean;
   children: ReactNode;
 }) {
+  const screen = useRef<HTMLDivElement | null>(null);
+  // Screens stay mounted while hidden, so stop any video or audio playing on one when it is left.
+  useEffect(() => {
+    if (active) return;
+    for (const media of screen.current?.querySelectorAll('video, audio') ?? []) {
+      if (media instanceof HTMLMediaElement) media.pause();
+    }
+  }, [active]);
   return (
     <div
+      ref={screen}
       data-active-screen={active ? 'true' : undefined}
       hidden={active ? undefined : true}
       inert={active ? undefined : true}

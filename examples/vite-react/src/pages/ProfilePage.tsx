@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { YouVersionAuthButton, useYVAuth } from '@youversion/platform-react-ui';
-import { ChevronRight, UserRound } from 'lucide-react';
+import { ChevronRight, LoaderCircle, UserRound } from 'lucide-react';
 import { DestinationPage } from '@/components/destination-page';
 import { ModeToggle } from '@/components/mode-toggle';
 import { useTheme } from '@/components/use-theme';
@@ -61,7 +61,13 @@ export function ProfilePage() {
           </section>
         </div>
       ) : auth.isLoading ? (
-        <p className="text-sm text-muted-foreground">Checking sign-in…</p>
+        <div
+          role="status"
+          aria-label="Checking sign-in"
+          className="flex flex-1 justify-center py-16"
+        >
+          <LoaderCircle className="size-6 animate-spin text-muted-foreground" aria-hidden="true" />
+        </div>
       ) : (
         <>
           <div className="flex flex-1 items-center justify-center py-8">

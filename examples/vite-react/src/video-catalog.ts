@@ -29,6 +29,9 @@ export interface VideoCatalog {
   search(query: string): Promise<readonly ContentLibraryVideo[]>;
 }
 
+/** Most search pages one Video Cards query reads. */
+const SEARCH_PAGE_LIMIT = 4;
+
 export function createVideoCatalog(): VideoCatalog {
   const organizationId =
     import.meta.env.VITE_YVP_VIDEO_ORGANIZATION_ID?.trim() || DEFAULT_ORGANIZATION_ID;
@@ -47,17 +50,26 @@ export function createVideoCatalog(): VideoCatalog {
     async search(query) {
       const parsed = tryParsePassage(query);
       const reference = parsed.ok ? parsed.value : null;
-      const page = await searchVideos(
-        createApiClient(),
-        reference ? OSIS_BOOK_NAMES[reference.start.book] : query,
-        { organizationIds: [organizationId], pageSize: reference ? 50 : 12 },
-      );
-      if (!reference) return page.videos;
-      return page.videos.filter((video) =>
+      const matches = (video: ContentLibraryVideo) =>
+        reference === null ||
         [video.passage_id, ...(video.passage_ids ?? [])].some(
           (passageId) => passageId != null && overlaps(reference, passageId),
-        ),
-      );
+        );
+      // Pages can be empty and still continue, and a verse's videos can sit past the first page
+      // of its book's results, so follow continuation tokens up to a few pages.
+      const found: ContentLibraryVideo[] = [];
+      let pageToken: string | null = null;
+      for (let page = 0; page < SEARCH_PAGE_LIMIT; page++) {
+        const result = await searchVideos(
+          createApiClient(),
+          reference ? OSIS_BOOK_NAMES[reference.start.book] : query,
+          { organizationIds: [organizationId], pageSize: reference ? 50 : 12, pageToken },
+        );
+        found.push(...result.videos.filter(matches));
+        pageToken = result.nextPageToken;
+        if (pageToken === null || (reference === null && found.length >= 12)) break;
+      }
+      return found;
     },
   };
 }
