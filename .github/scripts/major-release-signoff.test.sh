@@ -99,6 +99,7 @@ if [[ "$2" == *"/pulls/"* ]]; then
   cat "$MOCK_PR_FILE"
 elif [[ "$2" == *"/statuses/"* ]]; then
   echo "$*" >> "${MOCK_STATUS_CALLS:-/dev/null}"
+  exit "${MOCK_STATUS_ERROR:-0}"
 elif [[ "$2" == *"/compare/"* ]]; then
   echo called >> "$MOCK_COMPARE_CALLS"
   if [ "${MOCK_COMPARE_ERROR:-0}" = "1" ]; then exit 1; fi
@@ -245,11 +246,12 @@ run_context_retry_case() {
 # which is the one outcome this job exists to prevent.
 run_unresolved_case() {
   local name="$1" payload_sha="$2" lsremote_error="$3" expected_sha="$4"
+  local resolved_sha="${5:-}"
   local statuses="$TMP/status-calls" call result=0
   : > "$statuses"
   : > "$TMP/lsremote-calls"
   env PATH="$TMP/bin:$PATH" \
-    EVENT_ISSUE_NUMBER=400 PAYLOAD_HEAD_SHA="$payload_sha" \
+    EVENT_ISSUE_NUMBER=400 PAYLOAD_HEAD_SHA="$payload_sha" RESOLVED_HEAD_SHA="$resolved_sha" \
     REPOSITORY=youversion/platform-sdk-react STATUS_CONTEXT=major-release-signoff \
     RUN_URL=https://example.invalid/run GH_TOKEN=token \
     MOCK_STATUS_CALLS="$statuses" MOCK_LSREMOTE_SHA="$RECOVERED_SHA" \
@@ -272,7 +274,7 @@ run_unresolved_case() {
   [[ "$call" == *"state=failure"* ]] || problem="${problem:-status was not failure}"
   [[ "$call" == *"context=major-release-signoff"* ]] || problem="${problem:-wrong context}"
   [[ "$call" == *"target_url=https://example.invalid/run"* ]] || problem="${problem:-no target_url}"
-  [[ "$call" == *"Could not resolve PR context"* ]] || problem="${problem:-no description}"
+  [[ "$call" == *"Could not initialize PR evaluation"* ]] || problem="${problem:-no description}"
   # The job exits nonzero so the check is red in the PR UI, not merely recorded.
   [ "$result" -ne 0 ] || problem="${problem:-job exited 0}"
 
@@ -422,6 +424,55 @@ run_decision_case "ordinary major previews still require signoff" \
   'is_major=1' false false skipped '' success 1
 run_decision_case "failed ordinary previews remain blocked, not major" \
   'blocked=release preview did not succeed (failure)' false false skipped '' failure ''
+
+# A partial retry can inherit cancelled dependencies without itself being cancelled.
+GATE_CONDITION=$(awk '/^  gate:/{found=1} found && /^    if:/{sub(/^    if: /, ""); print; exit}' "$WORKFLOW")
+if [[ "$GATE_CONDITION" == *"!cancelled()"* ]] &&
+  [[ "$GATE_CONDITION" == *"needs.context.result == 'success'"* ]] &&
+  [[ "$GATE_CONDITION" == *"!contains(needs.*.result, 'cancelled')"* ]] &&
+  [[ "$GATE_CONDITION" != *"success()"* ]]; then
+  pass "cancelled evaluations and inherited cancellations cannot publish gate results"
+else
+  fail "cancelled evaluations and inherited cancellations cannot publish gate results" \
+    "gate must exclude workflow/dependency cancellation while retaining failed and skipped dependencies"
+fi
+
+if awk '/^  gate:/{found=1} found && /if: always\(\)/{bad=1} END {exit bad}' "$WORKFLOW"; then
+  pass "terminal gate steps do not outlive cancellation"
+else
+  fail "terminal gate steps do not outlive cancellation" "a terminal step still uses always()"
+fi
+
+extract_step "Invalidate the previous signoff result" > "$TMP/pending.sh"
+PENDING_CALLS="$TMP/pending-calls"
+# Start with an old success, as when an approver revokes signoff on the same SHA.
+printf 'old state=success\n' > "$PENDING_CALLS"
+if [ -s "$TMP/pending.sh" ] &&
+  PATH="$TMP/bin:$PATH" GH_TOKEN=test HEAD_SHA="$HEAD_SHA" \
+    REPOSITORY=youversion/platform-sdk-react STATUS_CONTEXT=major-release-signoff \
+    RUN_URL=https://example.test/run MOCK_STATUS_CALLS="$PENDING_CALLS" \
+    bash "$TMP/pending.sh" >/dev/null 2>&1 &&
+  [ "$(wc -l < "$PENDING_CALLS")" -eq 2 ] &&
+  tail -1 "$PENDING_CALLS" | grep -Fq "statuses/$HEAD_SHA -f state=pending -f context=major-release-signoff" &&
+  awk '/^  context:/{found=1; next} found && /^  [[:alnum:]_]+:/{exit} found {print}' "$WORKFLOW" |
+    grep -Fq 'name: Invalidate the previous signoff result'; then
+  pass "context invalidates prior success before cancellable preview work can start"
+else
+  fail "context invalidates prior success before cancellable preview work can start" \
+    "context must post pending on the resolved head before dependent jobs start"
+fi
+
+run_unresolved_case "failed invalidation targets the resolved head rather than a stale event head" \
+  "$BASE_SHA" 1 "$HEAD_SHA" "$HEAD_SHA"
+
+if PATH="$TMP/bin:$PATH" GH_TOKEN=test HEAD_SHA="$HEAD_SHA" \
+  REPOSITORY=youversion/platform-sdk-react STATUS_CONTEXT=major-release-signoff \
+  RUN_URL=https://example.test/run MOCK_STATUS_ERROR=1 \
+  bash "$TMP/pending.sh" >/dev/null 2>&1; then
+  fail "failed pending publication prevents context success" "the status API failure was ignored"
+else
+  pass "failed pending publication prevents context success"
+fi
 
 extract_step "Restore release tooling from the base branch" > "$TMP/restore.sh"
 PREVIEW_REPO="$TMP/restore-preview-repo"

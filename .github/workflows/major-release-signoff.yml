@@ -39,6 +39,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      statuses: write
     outputs:
       base_sha: ${{ steps.pr.outputs.base_sha }}
       generated_candidate: ${{ steps.pr.outputs.generated_candidate }}
@@ -147,16 +148,31 @@ jobs:
           echo "generated_candidate=$GENERATED_CANDIDATE" >> "$GITHUB_OUTPUT"
           echo "generated_release_pr=$GENERATED_RELEASE_PR" >> "$GITHUB_OUTPUT"
 
+      - name: Invalidate the previous signoff result
+        # Context must not succeed until old approval is invalidated. Cancelling
+        # preview or the gate then leaves pending, including after signoff revocation.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPOSITORY/statuses/$HEAD_SHA" \
+            -f state=pending \
+            -f context="$STATUS_CONTEXT" \
+            -f description="Evaluating release impact and signoff." \
+            -f target_url="$RUN_URL" > /dev/null
+
 
   # `context` is what resolves the head SHA, so when it fails the gate below is skipped
   # and whatever status was last written to that SHA stands -- including a `success` whose
   # signoff comment has since been edited or deleted. Write a failing status so a revocation
   # can never leave a stale green on a major release.
   #
-  # The head SHA has to come from somewhere other than the API call that just failed.
-  # `pull_request` payloads carry it; `issue_comment` payloads do not, so read
-  # `refs/pull/N/head` over git, which is a different backend from the REST call in
-  # `context` and needs no scope beyond `contents: read`.
+  # Prefer the resolved head if pending publication failed. If resolution itself
+  # failed, use the PR payload or recover `refs/pull/N/head` over git for comments,
+  # which have no head SHA. Git is a different backend from the REST lookup.
   #
   # `failure`, not `!= 'success'`: a cancelled run has been superseded by a newer one, and
   # painting the PR red for that is the noise #404 removed.
@@ -174,11 +190,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EVENT_ISSUE_NUMBER: ${{ github.event.issue.number }}
           PAYLOAD_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RESOLVED_HEAD_SHA: ${{ needs.context.outputs.head_sha }}
           REPOSITORY: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          HEAD_SHA="$PAYLOAD_HEAD_SHA"
+          # Pending publication can fail after resolving a newer head on a rerun.
+          # Fail that head, not the older SHA recorded in the original event.
+          HEAD_SHA="$RESOLVED_HEAD_SHA"
+          if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            HEAD_SHA="$PAYLOAD_HEAD_SHA"
+          fi
           if [ -z "$HEAD_SHA" ]; then
             HEAD_SHA=$(git ls-remote \
               "https://x-access-token:$GH_TOKEN@github.com/$REPOSITORY" \
@@ -191,9 +213,9 @@ jobs:
           gh api "repos/$REPOSITORY/statuses/$HEAD_SHA" \
             -f state=failure \
             -f context="$STATUS_CONTEXT" \
-            -f description="Could not resolve PR context; release impact is unknown." \
+            -f description="Could not initialize PR evaluation; release impact is unknown." \
             -f target_url="$RUN_URL" > /dev/null
-          echo "Posted a failing status: PR context could not be resolved."
+          echo "Posted a failing status: PR evaluation could not be initialized."
           exit 1
 
   generated_release:
@@ -365,8 +387,9 @@ jobs:
 
 
   gate:
-    # `always()`: `preview` is skipped for forks and the gate still has to post a status.
-    if: always() && needs.context.result == 'success'
+    # Failed or expected-skipped dependencies still need a decision, but cancelled
+    # evaluations must not publish. A partial retry can reuse a cancelled dependency.
+    if: "!cancelled() && needs.context.result == 'success' && !contains(needs.*.result, 'cancelled')"
     name: Evaluate release signoff
     needs: [context, generated_release, preview]
     runs-on: ubuntu-latest
@@ -627,7 +650,7 @@ jobs:
             -f target_url="$RUN_URL"
 
       - name: Upsert blocking comment when signoff missing
-        if: always() && steps.decision.outputs.blocked == '' && steps.decision.outputs.is_major == '1' && steps.signoff.outputs.signed_off != '1' && github.event_name == 'pull_request'
+        if: "!cancelled() && steps.decision.outputs.blocked == '' && steps.decision.outputs.is_major == '1' && steps.signoff.outputs.signed_off != '1' && github.event_name == 'pull_request'"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ needs.context.outputs.pr_number }}
@@ -679,7 +702,7 @@ jobs:
           fi
 
       - name: Post failure status when signoff missing
-        if: always() && steps.decision.outputs.blocked == '' && steps.decision.outputs.is_major == '1' && steps.signoff.outputs.signed_off != '1'
+        if: "!cancelled() && steps.decision.outputs.blocked == '' && steps.decision.outputs.is_major == '1' && steps.signoff.outputs.signed_off != '1'"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ needs.context.outputs.head_sha }}
@@ -694,7 +717,7 @@ jobs:
             -f target_url="$RUN_URL"
 
       - name: Fail the job so the gate is loud in the PR UI
-        if: always() && ((steps.decision.outputs.blocked != '') || (steps.decision.outputs.is_major == '1' && steps.signoff.outputs.signed_off != '1'))
+        if: "!cancelled() && ((steps.decision.outputs.blocked != '') || (steps.decision.outputs.is_major == '1' && steps.signoff.outputs.signed_off != '1'))"
         env:
           BLOCKED: ${{ steps.decision.outputs.blocked }}
         run: |
