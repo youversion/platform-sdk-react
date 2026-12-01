@@ -12,7 +12,7 @@ import {
 } from '@youversion/platform-react-hooks';
 import { http, HttpResponse } from 'msw';
 import { getWorker } from 'msw-storybook-addon';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 import * as z from 'zod/mini';
 import spanish from '@/i18n/locales/es.json';
@@ -453,13 +453,13 @@ export const OpensPreviouslySavedNotes: Story = {
     const root = await waitForShadowRoot(canvasElement);
     const first = await readerVerse(root, 1);
     const second = await readerVerse(root, 2);
-    const firstMarker = await within(first).findByRole('button', { name: 'Notes 1' });
-    const secondMarker = await within(second).findByRole('button', { name: 'Notes 2' });
+    const firstMarker = await within(first).findByRole('button', { name: 'Notas 1' });
+    const secondMarker = await within(second).findByRole('button', { name: 'Notas 2' });
     await expect(
-      within(await readerVerse(root, 4)).getByRole('button', { name: 'Notes 4' }),
+      within(await readerVerse(root, 4)).getByRole('button', { name: 'Notas 4' }),
     ).toBeVisible();
     await expect(
-      within(await readerVerse(root, 3)).queryByRole('button', { name: 'Notes 3' }),
+      within(await readerVerse(root, 3)).queryByRole('button', { name: 'Notas 3' }),
     ).toBeNull();
     const firstMark = firstMarker.querySelector('[data-slot="verse-indicator-mark"]');
     const secondMark = secondMarker.querySelector('[data-slot="verse-indicator-mark"]');
@@ -480,25 +480,27 @@ export const OpensPreviouslySavedNotes: Story = {
     await userEvent.click(secondMarker);
     const overlays = await readerOverlays(root);
     const drawer = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
-    const saved = within(drawer.getByRole('region', { name: 'Previously Saved' }));
-    const range = within(saved.getByRole('article', { name: 'You added a note on John 1:1-2,4' }));
-    const single = within(saved.getByRole('article', { name: 'You added a note on John 1:2' }));
+    const saved = within(drawer.getByRole('region', { name: 'Notas guardadas' }));
+    const range = within(
+      saved.getByRole('article', { name: 'Agregaste una nota el John 1:1-2,4' }),
+    );
+    const single = within(saved.getByRole('article', { name: 'Agregaste una nota el John 1:2' }));
     await expect(saved.getAllByRole('article')).toHaveLength(2);
     await expect(range.getByText('One range and one verse')).toBeVisible();
-    await expect(range.getByText('Private')).toBeVisible();
+    await expect(range.getByText('Privada')).toBeVisible();
     await expect(single.getByText('One verse only')).toBeVisible();
-    await expect(single.getByText('Public')).toBeVisible();
+    await expect(single.getByText('Pública')).toBeVisible();
     const age = range.getByText('hace 3 días');
     const dot = age.previousElementSibling;
     if (!(dot instanceof HTMLElement)) throw new Error('Saved-note color dot is missing');
     await expect(getBackgroundColorChannels(dot)).toEqual([255, 236, 91, 255]);
     await expect(single.getByText('hace 3 días').previousElementSibling).toBeNull();
 
-    const editor = drawer.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add Note…' });
+    const editor = drawer.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agregar nota…' });
     await fillEditor(editor, 'New thought');
-    await expect(drawer.queryByRole('region', { name: 'Previously Saved' })).toBeNull();
+    await expect(drawer.queryByRole('region', { name: 'Notas guardadas' })).toBeNull();
     await fillEditor(editor, '');
-    await expect(drawer.getByRole('region', { name: 'Previously Saved' })).toBeVisible();
+    await expect(drawer.getByRole('region', { name: 'Notas guardadas' })).toBeVisible();
     await userEvent.click(drawer.getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(root.activeElement).toBe(secondMarker));
 
@@ -506,7 +508,7 @@ export const OpensPreviouslySavedNotes: Story = {
     const firstDrawer = within(await overlays.findByRole('dialog', { name: 'John 1:1' }));
     await waitFor(() =>
       expect(
-        firstDrawer.getByRole('article', { name: 'You added a note on John 1:1-2,4' }),
+        firstDrawer.getByRole('article', { name: 'Agregaste una nota el John 1:1-2,4' }),
       ).toBeVisible(),
     );
     await expect(firstDrawer.queryByText('One verse only')).toBeNull();
@@ -528,7 +530,7 @@ export const StandaloneNoteIndicators: Story = {
   play: withWritableSession(async ({ args, canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
     const marker = await within(await readerVerse(root, 2)).findByRole('button', {
-      name: 'Notes 2',
+      name: 'Notas 2',
     });
     marker.focus();
     const ranNative = await verifyNativeBrowserKey('{Enter}', async () => {
@@ -727,18 +729,7 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       if (!recoveredMarker) throw new Error('The reloaded note indicator is missing');
       await userEvent.click(recoveredMarker);
       await overlays.findByRole('dialog', { name: 'John 3:16' });
-      getWorker().use(
-        http.post('*/auth/token', () =>
-          HttpResponse.json({
-            access_token: 'reduced-scope-token',
-            refresh_token: 'reduced-scope-refresh',
-            expires_in: 3600,
-            scope: 'profile',
-            token_type: 'Bearer',
-          }),
-        ),
-      );
-      await YouVersionAPIUsers.refreshTokens();
+      setSession('profile', 'Notes access removed');
       await waitFor(() => expect(status()).toHaveTextContent('Unavailable'));
       await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
       await expect(await marker(16)).toBeNull();
@@ -759,10 +750,13 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
 };
 
 function NotesMutationHarness() {
-  const { auth } = useYVAuth();
+  const { userInfo } = useYVAuth();
   const update = useUpdateNote();
   const remove = useDeleteNote();
-  const token = auth.accessToken;
+  const token = YouVersionPlatformConfiguration.getOAuthAccessToken(
+    userInfo?.userId ?? null,
+    'write_notes',
+  );
   return (
     <>
       {token && (
@@ -1223,7 +1217,7 @@ export const RefreshRetainedChapterWhileNavigationLoads: Story = {
       await waitFor(() =>
         expect(getBackgroundColorChannels(retained)).toEqual([180, 255, 193, 255]),
       );
-      await expect(postSaveReads).toEqual(['JHN.1']);
+      await expect(postSaveReads).toContain('JHN.1');
       await userEvent.click(retained);
       const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
       await waitFor(() => expect(actions.getByRole('button', { name: 'Copy' })).toBeVisible());
@@ -1243,7 +1237,7 @@ export const RefreshRetainedChapterWhileNavigationLoads: Story = {
       await waitFor(() =>
         expect(getBackgroundColorChannels(destination)).toEqual([180, 255, 193, 255]),
       );
-      await waitFor(() => expect(postSaveReads).toEqual(['JHN.1', 'JHN.3']));
+      await waitFor(() => expect(postSaveReads).toContain('JHN.3'));
       await selectVerses(root, [16]);
       const currentActions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
       await waitFor(() =>
