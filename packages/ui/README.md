@@ -54,7 +54,7 @@ Optional `locale` sets bundled UI copy (Verse of the Day heading, buttons, etc.)
 ### Customize verse actions and indicators
 
 Pass `verseActionItems` to `BibleReader.Root` to choose the order of
-`'highlights'`, `'save'`, `'copy'`, `'share'`, and custom actions. The default
+`'highlights'`, `'copy'`, `'share'`, and custom actions. The default
 order is highlights, Save, copy, then share. Each custom item supplies an `id`, a localized
 `label`, a decorative `icon`, and an `onSelect` callback. Its callback receives
 the current `BibleReaderVerseSelection` before the reader clears the selection.
@@ -73,9 +73,9 @@ Passage-only saves send empty note text, but the production API currently reject
 that request with HTTP 400. This flow remains blocked until the API fix is
 deployed and verified; adding note text allows a save.
 
-When upgrading from 3.1.0, include `'save'` in exhaustive `BuiltInVerseAction`
-maps and string-action guards. The Save action is available by default; hosts
-can omit it through `verseActionItems`.
+Save is available in the default action list. Supplying `verseActionItems` keeps
+that custom list exactly as configured, without adding Save. Existing action
+types, exhaustive maps, and string-action guards remain compatible.
 
 For a signed-in account with `read_notes`, BibleReader marks verses with saved
 notes. Activate a marker to open the matching saved notes in the Notes drawer.

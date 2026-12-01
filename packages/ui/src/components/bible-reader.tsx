@@ -1,7 +1,6 @@
 'use client';
 
 import { isBuiltInVerseAction } from './verse-action-popover';
-
 import i18n from '@/i18n';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { useInterfaceDirection } from '@/lib/direction';
@@ -675,7 +674,7 @@ function Content() {
 
   const notes = useBibleReaderNote({
     reader: scrollContainerRef,
-    enabled: verseActions !== 'none' && (!verseActionItems || verseActionItems.includes('save')),
+    enabled: verseActions !== 'none' && !verseActionItems,
     hostOwnsSignIn: !!onSignInPress,
     onSaved: clearNoteSelection,
     onInvalidated: clearNoteSelection,

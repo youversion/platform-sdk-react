@@ -201,8 +201,8 @@ export const SavePassage: Story = {
     );
     const { composer } = await openComposer(root, 'John 1:1,3-4');
     await expect(composer.getByRole('textbox', { name: 'Add Note…' })).toHaveValue('');
-    await expect(composer.getByRole('radio', { name: 'Private' })).toBeChecked();
-    await expect(composer.getByRole('radio', { name: 'Public' })).not.toBeChecked();
+    await expect(composer.getByRole('combobox')).toHaveValue('private');
+    await expect(composer.getByRole('combobox').querySelectorAll('option')).toHaveLength(2);
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await expect(await saved.promise).toEqual({
       authorization: 'Bearer notes-story-token',
@@ -245,7 +245,7 @@ export const EditAndRetry: Story = {
           if (!stored) return new HttpResponse(null, { status: 404 });
           const update = await request.json();
           updates.push(update);
-          stored = { ...stored, ...update };
+          stored = { ...stored, ...update, content: update.content.trim() };
           return updates.length === 1 ? HttpResponse.error() : noteResponse(stored);
         },
       ),
@@ -282,10 +282,10 @@ export const EditAndRetry: Story = {
       );
     }
 
-    await fillEditor(editor, 'First thought');
+    await fillEditor(editor, 'First thought ');
     editor.focus();
     await verifyNativeBrowserKey('{Shift>}{Tab}{/Shift}', async () => {
-      await expect(root.activeElement).toBe(composer.getByRole('button', { name: 'Save' }));
+      await expect(root.activeElement).toBe(composer.getByRole('combobox'));
     });
     await verifyNativeBrowserKey('{Tab}', async () => {
       await expect(root.activeElement).toBe(editor);
@@ -307,13 +307,21 @@ export const EditAndRetry: Story = {
       });
     });
     if (!nativeKeys) await confirmDirty();
-    await expect(editor).toHaveValue('First thought');
+    await expect(editor).toHaveValue('First thought ');
     await fillEditor(editor, '');
 
-    await userEvent.click(composer.getByRole('radio', { name: 'Public' }));
+    await userEvent.selectOptions(composer.getByRole('combobox'), 'public');
     await confirmDirty();
-    await expect(composer.getByRole('radio', { name: 'Public' })).toBeChecked();
-    await userEvent.click(composer.getByRole('radio', { name: 'Private' }));
+    await expect(composer.getByRole('combobox')).toHaveValue('public');
+    const privacy = composer.getByRole('combobox');
+    privacy.focus();
+    await verifyNativeBrowserKey('{Escape}', async () => {
+      await overlays.findByRole('dialog', { name: 'Discard note?' });
+      await verifyNativeBrowserKey('{Escape}', async () => {
+        await waitFor(() => expect(root.activeElement).toBe(privacy));
+      });
+    });
+    await userEvent.selectOptions(composer.getByRole('combobox'), 'private');
 
     await userEvent.click(selected);
     await confirmDirty();
@@ -325,11 +333,11 @@ export const EditAndRetry: Story = {
     );
 
     await fillEditor(editor, 'Rejected thought');
-    await userEvent.click(composer.getByRole('radio', { name: 'Public' }));
+    await userEvent.selectOptions(composer.getByRole('combobox'), 'public');
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await expect(await composer.findByRole('alert')).toBeVisible();
 
-    await fillEditor(editor, 'First thought');
+    await fillEditor(editor, 'First thought ');
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(requests.map(({ content }) => content)).toEqual([
@@ -344,15 +352,15 @@ export const EditAndRetry: Story = {
       expect(requests.map(({ content }) => content)).toEqual([
         'Rejected thought',
         'Rejected thought',
-        'First thought',
+        'First thought ',
       ]),
     );
     await expect(await composer.findByRole('alert')).toBeVisible();
-    await expect(editor).toHaveValue('First thought');
+    await expect(editor).toHaveValue('First thought ');
     await expect(selected).toHaveAttribute('aria-pressed', 'true');
-    await expect(composer.getByRole('radio', { name: 'Public' })).toBeChecked();
+    await expect(composer.getByRole('combobox')).toHaveValue('public');
     await fillEditor(editor, 'Edited thought');
-    await userEvent.click(composer.getByRole('radio', { name: 'Private' }));
+    await userEvent.selectOptions(composer.getByRole('combobox'), 'private');
     await userEvent.click(selected);
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
@@ -360,7 +368,7 @@ export const EditAndRetry: Story = {
     );
     await waitFor(() => expect(composer.getByRole('alert')).toBeVisible());
     await expect(editor).toHaveValue('Edited thought');
-    await expect(composer.getByRole('radio', { name: 'Private' })).toBeChecked();
+    await expect(composer.getByRole('combobox')).toHaveValue('private');
     await expect(selected).toHaveAttribute('aria-pressed', 'false');
 
     // PATCH cannot clear already saved text. The empty draft remains editable.
@@ -369,10 +377,10 @@ export const EditAndRetry: Story = {
     await waitFor(() => expect(composer.getByRole('alert')).toBeVisible());
     await expect(editor).toHaveValue('');
 
-    // The lost update may have reached the server. Restoring the original fields
-    // still needs an update to that same note.
-    await fillEditor(editor, 'First thought');
-    await userEvent.click(composer.getByRole('radio', { name: 'Public' }));
+    // The lost update may have reached the server. Restore the original fields;
+    // a successful PATCH may trim the replacement text.
+    await fillEditor(editor, 'First thought ');
+    await userEvent.selectOptions(composer.getByRole('combobox'), 'public');
     await userEvent.click(selected);
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
@@ -387,15 +395,15 @@ export const EditAndRetry: Story = {
     await expect(requests).toEqual([
       { ...common, content: 'Rejected thought' },
       { ...common, content: 'Rejected thought' },
-      { ...common, content: 'First thought' },
-      { ...common, content: 'First thought' },
+      { ...common, content: 'First thought ' },
+      { ...common, content: 'First thought ' },
     ]);
     await expect(new Set(requests.map(({ request_id }) => request_id)).size).toBe(1);
     await expect(updates).toEqual([
       { content: 'Edited thought', status: 'private', color: null },
-      { content: 'First thought', status: 'public', color: 'ffdca7' },
+      { content: 'First thought ', status: 'public', color: 'ffdca7' },
     ]);
-    await expect(stored).toEqual(requests[2]);
+    await expect(stored).toEqual({ ...requests[2], content: 'First thought' });
   }),
 };
 
@@ -1230,7 +1238,6 @@ export const RefreshDisplayedChapterAfterNavigation: Story = {
         defaultChapter="1"
         defaultVersionId={111}
         navigation={storyNavigation.parse(loaded.hostNavigation)}
-        verseActionItems={['copy', 'save', 'share', 'highlights']}
       >
         <BibleReader.Content />
       </BibleReader.Root>
@@ -1339,7 +1346,7 @@ export const CancelRetainsDraftAcrossNavigation: Story = {
     const { composer: reopened } = await openComposer(root, 'John 1:1,4');
     const editor = reopened.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add Note…' });
     await expect(editor).toHaveValue('');
-    await userEvent.click(reopened.getByRole('radio', { name: 'Public' }));
+    await userEvent.selectOptions(reopened.getByRole('combobox'), 'public');
     await fillEditor(editor, 'Rejected text update');
     await userEvent.click(reopened.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(reopened.getByRole('alert')).toBeVisible());
@@ -1388,8 +1395,9 @@ export const RefreshRetainedChapterWhileNavigationLoads: Story = {
         noteSent.resolve();
         await releaseNote.promise;
         noteSaved = true;
-        return noteResponse(body);
+        return noteResponse({ ...body, content: body.content.trim().replace(/\n/g, '\r\n') });
       }),
+      http.patch('*/v1/notes/saved-note', () => new HttpResponse(null, { status: 400 })),
       http.get('*/v1/bibles/111/passages/JHN.3', async () => {
         chapterRequested.resolve();
         await releaseChapter.promise;
@@ -1411,6 +1419,7 @@ export const RefreshRetainedChapterWhileNavigationLoads: Story = {
     await selectVerses(root, [2]);
     const { overlays, composer } = await openComposer(root, 'John 1:2');
     try {
+      await fillEditor(composer.getByRole('textbox'), 'Amen \nThanks ');
       await userEvent.click(composer.getByRole('button', { name: 'Save' }));
       await noteSent.promise;
       storyNavigation.parse(loaded.hostNavigation).request({ versionId: 111, passageId: 'JHN.3' });

@@ -19,7 +19,6 @@ import {
   YouVersionAPIUsers,
   YouVersionPlatformConfiguration as config,
   type CreateNote,
-  type Note,
   type UpdateNote,
 } from '@youversion/platform-core';
 import {
@@ -149,14 +148,6 @@ function consumeNoteHandoff(
 
 function writerToken(account: string | null) {
   return account ? config.getOAuthAccessToken(account, 'write_notes') : null;
-}
-
-function noteMatchesDraft(note: Note, draft: NoteDraftFields) {
-  return (
-    note.content === draft.text &&
-    note.status === draft.visibility &&
-    (note.color?.toLowerCase() ?? null) === draft.color
-  );
 }
 
 function matchesDraftOwner(
@@ -521,7 +512,13 @@ export function useBibleReaderNote({
         if (submitted.color) request.color = submitted.color;
         const note = await createNote(request, token);
         if (!isCurrent()) return;
-        if (!noteMatchesDraft(note, draft)) {
+        // Only edits made after an uncertain create need reconciliation. A
+        // successful response may normalize the submitted fields.
+        if (
+          submitted.text !== text ||
+          submitted.visibility !== visibility ||
+          submitted.color !== color
+        ) {
           savedNote = { id: note.id, contentMayExist: note.content.length > 0 };
         }
       }
@@ -535,8 +532,8 @@ export function useBibleReaderNote({
         const update: UpdateNote = { status: visibility, color };
         if (text) update.content = text;
         const note = await updateNote(savedNote.id, update, patchToken);
-        if (note.id !== savedNote.id || !noteMatchesDraft(note, draft)) {
-          throw new Error('The updated note does not match the draft');
+        if (note.id !== savedNote.id) {
+          throw new Error('The updated note ID does not match the saved note');
         }
       }
     } catch (error) {

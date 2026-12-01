@@ -2180,7 +2180,7 @@ export const ClipboardFailureAfterScrolling: Story = {
         await waitFor(() => expect(status).not.toBeEmptyDOMElement());
         await expect(status).toHaveAttribute('aria-live', 'polite');
         await expect(verse).toHaveClass('yv-v-selected');
-        await expect(overlay.getByRole('button', { name: 'Copy' })).toBeVisible();
+        await waitFor(() => expect(overlay.getByRole('button', { name: 'Copy' })).toBeVisible());
 
         const expectWarningInView = () => {
           const warningBounds = status.getBoundingClientRect();

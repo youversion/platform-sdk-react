@@ -17,7 +17,7 @@ import i18n from '@/i18n';
 import { cn } from '../lib/utils';
 import { BoxStackIcon } from './icons/box-stack';
 import { Share } from './icons/share';
-import { BookOpenIcon } from './icons/book-open';
+import { BookmarkIcon } from './icons/bookmark';
 import { HighlightColorCircle } from './highlight-color-circle';
 import { useShadowPortalState } from './ui/use-shadow-portal-state';
 import { buildVerseActionSwatches } from '@/lib/highlight-colors';
@@ -120,10 +120,8 @@ function isDurableFocusRestoreTarget(
   );
 }
 
-const BUILT_IN_ACTION_IDS = ['highlights', 'save', 'copy', 'share'] as const;
-
-/** The SDK-provided actions for highlighting, saving, copying, and sharing a verse selection. */
-export type BuiltInVerseAction = (typeof BUILT_IN_ACTION_IDS)[number];
+/** The configurable built-in actions supported by the published action-item types. */
+export type BuiltInVerseAction = 'highlights' | 'copy' | 'share';
 
 /** A built-in or host-provided action for a standalone {@link VerseActionPopover}. */
 export type VerseActionPopoverItem =
@@ -139,16 +137,19 @@ export type VerseActionPopoverItem =
       onSelect: () => void;
     };
 
-type VerseActionIdentity = BuiltInVerseAction | { readonly id: string };
-
-const BUILT_IN_ACTIONS: ReadonlySet<VerseActionIdentity> = new Set(BUILT_IN_ACTION_IDS);
-
-/** Narrow an action by its supported built-in ID. */
-export function isBuiltInVerseAction(item: VerseActionIdentity): item is BuiltInVerseAction {
-  return BUILT_IN_ACTIONS.has(item);
+/** Narrow a configured action to one of the published built-in IDs. */
+export function isBuiltInVerseAction(
+  item: BuiltInVerseAction | { readonly id: string },
+): item is BuiltInVerseAction {
+  return item === 'highlights' || item === 'copy' || item === 'share';
 }
 
-const DEFAULT_ACTION_ITEMS: readonly BuiltInVerseAction[] = BUILT_IN_ACTION_IDS;
+const DEFAULT_ACTION_ITEMS: readonly (BuiltInVerseAction | 'save')[] = [
+  'highlights',
+  'save',
+  'copy',
+  'share',
+];
 
 type VerseActionPopoverProps = {
   open: boolean;
@@ -217,7 +218,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
   anchorElement,
   scrollRoot,
   highlightsEnabled = true,
-  actionItems = DEFAULT_ACTION_ITEMS,
+  actionItems,
   onHighlight,
   onClearHighlight,
   onSave,
@@ -227,7 +228,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
 }) => {
   const { t } = useTranslation(undefined, { i18n });
   const direction = useInterfaceDirection();
-  const visibleActionItems = actionItems.filter(
+  const visibleActionItems = (actionItems ?? DEFAULT_ACTION_ITEMS).filter(
     (item) => (item !== 'highlights' || highlightsEnabled) && (item !== 'save' || onSave),
   );
   const open = requestedOpen && visibleActionItems.length > 0;
@@ -353,7 +354,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
     showCaret: !docked,
     colorCircles,
     actionItems: visibleActionItems,
-    scrollAllActions: actionItems !== DEFAULT_ACTION_ITEMS,
+    scrollAllActions: actionItems !== undefined,
   };
   const frozenView = useRef(live);
   if (open) frozenView.current = live;
@@ -598,7 +599,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                     return (
                       <ActionButton
                         key={item}
-                        icon={<BookOpenIcon className="yv:size-5" />}
+                        icon={<BookmarkIcon className="yv:size-5" />}
                         label={t('notesSave')}
                         onClick={() => onSave?.(focusRestoreTargetRef.current)}
                         onClickCapture={markOverlayAction}

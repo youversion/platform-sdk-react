@@ -10,52 +10,54 @@ export function BibleReaderPage() {
   const defaultLanguageId = import.meta.env.VITE_YVP_DEFAULT_LANGUAGE_ID?.trim() || undefined;
   const [markers, setMarkers] = useState(() => new Set(['3034:JHN.1.3']));
   const [openedMarker, setOpenedMarker] = useState<string>();
-  const [showCustomMarkers, setShowCustomMarkers] = useState(false);
+  const [customActions, setCustomActions] = useState(false);
 
   return (
     <div className="flex h-[calc(100vh-3.5rem)] flex-col">
       <p role="status" className="px-4 py-1 text-sm text-muted-foreground">
         {openedMarker
           ? `Opened marker for ${openedMarker}.`
-          : 'Select verses and choose Save to add a note or Mark verses to add a marker.'}
+          : customActions
+            ? 'Select verses and choose Mark verses to add a marker.'
+            : 'Select verses and choose Save to add a note.'}
       </p>
-      <label className="flex items-center gap-2 px-4 py-1 text-sm">
-        <input
-          type="checkbox"
-          checked={showCustomMarkers}
-          onChange={(event) => setShowCustomMarkers(event.currentTarget.checked)}
-        />
-        Show custom markers instead of note indicators
-      </label>
+      <button
+        type="button"
+        className="self-start px-4 py-1 text-sm underline"
+        onClick={() => setCustomActions(!customActions)}
+      >
+        {customActions ? 'Use default actions' : 'Show custom actions'}
+      </button>
       <div className="min-h-0 flex-1">
         <BibleReader.Root
           defaultBook="JHN"
           defaultChapter="1"
           defaultVersionId={3034}
           defaultLanguageId={defaultLanguageId}
-          verseActionItems={[
-            'highlights',
-            'save',
-            {
-              id: 'mark',
-              label: 'Mark verses',
-              icon: <BookmarkPlus size={20} />,
-              onSelect: ({ versionId, passageIds }) => {
-                setShowCustomMarkers(true);
-                setMarkers(
-                  (existing) =>
-                    new Set([
-                      ...existing,
-                      ...passageIds.map((passageId) => markerKey({ versionId, passageId })),
-                    ]),
-                );
-              },
-            },
-            'copy',
-            'share',
-          ]}
+          verseActionItems={
+            customActions
+              ? [
+                  'highlights',
+                  {
+                    id: 'mark',
+                    label: 'Mark verses',
+                    icon: <BookmarkPlus size={20} />,
+                    onSelect: ({ versionId, passageIds }) =>
+                      setMarkers(
+                        (existing) =>
+                          new Set([
+                            ...existing,
+                            ...passageIds.map((passageId) => markerKey({ versionId, passageId })),
+                          ]),
+                      ),
+                  },
+                  'copy',
+                  'share',
+                ]
+              : undefined
+          }
           getVerseIndicator={
-            showCustomMarkers
+            customActions
               ? (reference) =>
                   markers.has(markerKey(reference))
                     ? {
@@ -66,7 +68,7 @@ export function BibleReaderPage() {
               : undefined
           }
           onVerseIndicatorPress={
-            showCustomMarkers ? ({ passageId }) => setOpenedMarker(passageId) : undefined
+            customActions ? ({ passageId }) => setOpenedMarker(passageId) : undefined
           }
         >
           <BibleReader.Content />
