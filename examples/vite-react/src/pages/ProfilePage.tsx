@@ -126,11 +126,11 @@ function SettingsRow({ label, children }: { label: string; children: ReactNode }
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((value) => !value)}
-        className="flex h-12 w-full items-center px-6 text-left text-base outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className="flex h-12 w-full items-center px-6 text-start text-base outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <span className="flex-1">{label}</span>
         <ChevronRight
-          className={`size-6 transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}
+          className={`size-6 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}
           aria-hidden="true"
         />
       </button>

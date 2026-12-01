@@ -268,9 +268,9 @@ function morphsContent(from: AppRoute, to: AppRoute): boolean {
   if (from.destination !== 'content' || to.destination !== 'content') return false;
   const kinds = new Set([from.view.kind, to.view.kind]);
   // Moving between the Videos grid, a collection, and a video morphs their shared artwork.
-  const videoFlow = !kinds.has('images') && formatHash(from) !== formatHash(to);
+  // (Navigations to the same route never get here; sync returns first.)
   return (
-    videoFlow &&
+    !kinds.has('images') &&
     'startViewTransition' in document &&
     !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );

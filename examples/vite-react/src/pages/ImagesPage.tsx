@@ -102,13 +102,20 @@ export function ImagesPage({
     ).values(),
   ];
   const loading = list.isFetching;
-  const listFailed = list.isError && !list.isFetching;
+  // A first page that fails replaces the gallery; a later page that fails offers Try again in
+  // the Load more slot, where the reader is looking.
+  const listFailed = list.isError && !list.isFetching && !list.isFetchNextPageError;
+  // The last image opened stays in the viewer while it closes, so the exit animation shows it
+  // rather than the loading placeholder.
+  const [lastImageId, setLastImageId] = useState(imageId);
+  if (imageId !== null && imageId !== lastImageId) setLastImageId(imageId);
+  const shownId = imageId ?? lastImageId;
   const detail = useQuery({
-    queryKey: ['image', imageId],
-    queryFn: () => new ImagesClient(createApiClient()).getImage(imageId ?? ''),
-    enabled: imageId !== null,
+    queryKey: ['image', shownId],
+    queryFn: () => new ImagesClient(createApiClient()).getImage(shownId ?? ''),
+    enabled: shownId !== null,
   });
-  const actionMessage = action?.imageId === imageId ? action.message : '';
+  const actionMessage = action?.imageId === shownId ? action.message : '';
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -139,7 +146,7 @@ export function ImagesPage({
 
   // An image opened from the gallery shows at once from the list, so it can morph into the viewer.
   const selected =
-    (imageId === null ? null : detail.data) ?? items.find((image) => image.id === imageId) ?? null;
+    (shownId === null ? null : detail.data) ?? items.find((image) => image.id === shownId) ?? null;
   const viewerOpen = active && imageId !== null;
 
   return (
@@ -197,7 +204,7 @@ export function ImagesPage({
         <ErrorState
           subject="images"
           offlineHint="browse verse images"
-          retry={() => void (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())}
+          retry={() => void list.refetch()}
         />
       ) : null}
       {loading && items.length === 0 ? (
@@ -284,7 +291,7 @@ export function ImagesPage({
           className="self-center rounded-full"
           onClick={() => void list.fetchNextPage()}
         >
-          Load more images
+          {list.isFetchNextPageError ? "Couldn't load more. Try again" : 'Load more images'}
         </Button>
       ) : null}
       <Dialog.Root

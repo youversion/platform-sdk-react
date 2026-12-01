@@ -1,5 +1,5 @@
 import type { ReactNode, SyntheticEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type QueryKey, type UseQueryOptions } from '@tanstack/react-query';
 import { getHttpStatus } from '@youversion/platform-react-ui';
 import { ErrorState } from '@/components/empty-state';
 
@@ -9,11 +9,12 @@ export type Load<T> =
   | { status: 'error'; notFound: boolean };
 
 /**
- * Loads `load()` for `key` through the app's TanStack Query cache. Returning to a key that
- * already loaded shows its data at once, without a request; `null` waits without loading.
+ * Loads a query through the app's TanStack Query cache, as a `Load` for `LoadState`. Returning
+ * to a query that already loaded shows its data at once, without a request. Build the options
+ * with `queryOptions` when another screen reads the same data from the cache.
  */
-export function useLoad<T>(key: string | null, load: () => Promise<T>) {
-  const query = useQuery({ queryKey: [key], queryFn: load, enabled: key !== null });
+export function useLoad<T, Key extends QueryKey>(options: UseQueryOptions<T, Error, T, Key>) {
+  const query = useQuery(options);
   const value: Load<T> =
     query.status === 'success'
       ? { status: 'ready', data: query.data }

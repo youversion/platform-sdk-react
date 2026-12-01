@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, ChevronLeft, CircleHelp, Play, Share2, SquarePlay } from 'lucide-react';
 import { parseUsfmReference, type ContentLibraryVideo } from '@youversion/platform-react-ui';
 import { ContentTabs } from '@/components/content-tabs';
@@ -35,6 +35,23 @@ async function withVideos(
   return { playlist, videos: await Promise.all(ids.map((id) => catalog.getVideo(id))) };
 }
 
+/** The Videos grid: every collection with its first video. */
+const collectionsQuery = (catalog: VideoCatalog) =>
+  queryOptions({
+    queryKey: ['collections'],
+    queryFn: async () => {
+      const playlists = await catalog.getPlaylists();
+      return Promise.all(playlists.map((playlist) => withVideos(catalog, playlist, 1)));
+    },
+  });
+
+/** One collection with all of its videos. */
+const collectionQuery = (catalog: VideoCatalog, playlistId: number) =>
+  queryOptions({
+    queryKey: ['collection', playlistId],
+    queryFn: async () => withVideos(catalog, await catalog.getPlaylist(playlistId)),
+  });
+
 const videoHash = (videoId: string, playlistId: number | null) =>
   formatHash({ destination: 'content', view: { kind: 'video', videoId, playlistId } });
 const collectionHash = (playlistId: number) =>
@@ -67,10 +84,7 @@ export function VideosPage({
 }
 
 function Collections({ catalog }: { catalog: VideoCatalog }) {
-  const [state, retry] = useLoad('collections', async () => {
-    const playlists = await catalog.getPlaylists();
-    return Promise.all(playlists.map((playlist) => withVideos(catalog, playlist, 1)));
-  });
+  const [state, retry] = useLoad(collectionsQuery(catalog));
   return (
     <>
       <ContentTabs current="videos" />
@@ -164,11 +178,9 @@ function CollectionDetail({ catalog, playlistId }: { catalog: VideoCatalog; play
   // Start from what the Videos screen already loaded (the playlist and its first video), so
   // the hero is on screen when the shared-element transition captures the new page.
   const fromGrid = useQueryClient()
-    .getQueryData<PlaylistWithVideos[]>(['collections'])
+    .getQueryData(collectionsQuery(catalog).queryKey)
     ?.find(({ playlist }) => playlist.id === playlistId);
-  const [loaded, retry] = useLoad(`collection:${playlistId}`, async () =>
-    withVideos(catalog, await catalog.getPlaylist(playlistId)),
-  );
+  const [loaded, retry] = useLoad(collectionQuery(catalog, playlistId));
   const partial = loaded.status === 'loading' && fromGrid !== undefined;
   const state: Load<PlaylistWithVideos> = partial ? { status: 'ready', data: fromGrid } : loaded;
   return (
@@ -238,7 +250,7 @@ function CollectionDetail({ catalog, playlistId }: { catalog: VideoCatalog; play
                   <dl className="grid grid-cols-3 gap-3">
                     {[
                       ['Videos', String(playlist.total)],
-                      ['Duration', formatRuntime(runtime) || '—'],
+                      ['Duration', runtime > 0 ? formatRuntime(runtime) : '—'],
                       ['Language', languageName(first?.language_tag)],
                     ].map(([term, value]) => (
                       <div key={term} className="rounded-xl bg-muted px-4 py-3">
@@ -315,18 +327,23 @@ function VideoDetail({
 }) {
   // Start from the collection the previous screen already loaded, so the player is on screen
   // when the shared-element transition captures the new page.
-  const cached = useQueryClient().getQueryData<PlaylistWithVideos>([`collection:${playlistId}`]);
+  const queryClient = useQueryClient();
+  const cached =
+    playlistId === null
+      ? undefined
+      : queryClient.getQueryData(collectionQuery(catalog, playlistId).queryKey);
   const cachedVideo = cached?.videos.find((item) => item.id === videoId);
-  const [loaded, retry] = useLoad(`video:${playlistId}:${videoId}`, async () => {
-    // The collection already fetched this video in full; don't request it all again.
-    if (cached && cachedVideo) return { video: cachedVideo, collection: cached };
-    const [video, collection] = await Promise.all([
-      catalog.getVideo(videoId),
-      playlistId === null
-        ? null
-        : catalog.getPlaylist(playlistId).then((playlist) => withVideos(catalog, playlist)),
-    ]);
-    return { video, collection };
+  const [loaded, retry] = useLoad({
+    queryKey: ['video', playlistId, videoId],
+    queryFn: async () => {
+      // The collection already fetched this video in full; don't request it all again.
+      if (cached && cachedVideo) return { video: cachedVideo, collection: cached };
+      const [video, collection] = await Promise.all([
+        catalog.getVideo(videoId),
+        playlistId === null ? null : queryClient.fetchQuery(collectionQuery(catalog, playlistId)),
+      ]);
+      return { video, collection };
+    },
   });
   const state: Load<{ video: ContentLibraryVideo; collection: PlaylistWithVideos | null }> =
     loaded.status === 'loading' && cached && cachedVideo
@@ -372,7 +389,9 @@ function VideoDetail({
             formatRuntime(video.runtime),
           ].filter(Boolean);
           return (
-            <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
+            // Keyed by video: a related video from the same cached collection starts fresh,
+            // without the last one's player error, share message, or expanded description.
+            <div key={video.id} className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
               <article className="flex min-w-0 flex-col gap-4">
                 <Player video={video} />
                 <div className="flex flex-wrap items-start justify-between gap-4">
@@ -589,12 +608,12 @@ export function Thumbnail({
           />
         ) : null}
         {!small ? (
-          <span className="absolute bottom-2 left-2 grid size-8 place-items-center rounded-full bg-black/80 text-white">
+          <span className="absolute start-2 bottom-2 grid size-8 place-items-center rounded-full bg-black/80 text-white">
             <Play className="size-4 fill-current" aria-hidden="true" />
           </span>
         ) : null}
         {duration ? (
-          <span className="absolute right-2 bottom-2 rounded-full bg-black/80 px-2 py-0.5 text-[11px] text-white">
+          <span className="absolute end-2 bottom-2 rounded-full bg-black/80 px-2 py-0.5 text-[11px] text-white">
             {duration}
           </span>
         ) : null}

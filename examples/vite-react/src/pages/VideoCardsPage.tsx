@@ -18,10 +18,10 @@ import {
 const videoHash = (videoId: string) =>
   formatHash({ destination: 'content', view: { kind: 'video', videoId, playlistId: null } });
 
-/** Video Cards example: find videos for a verse reference and preview one as a card. */
 /** One-tap searches for the empty state: a chapter, a verse, and a book. */
 const suggestions = ['Luke 15', 'John 3:16', 'Jeremiah'];
 
+/** Video Cards example: find videos for a verse reference and preview one as a card. */
 export function VideoCardsPage() {
   const [catalog] = useState(createVideoCatalog);
   const [input, setInput] = useState('');
@@ -209,7 +209,7 @@ export function VideoCardsPage() {
                           type="button"
                           aria-pressed={video.id === selected.id}
                           onClick={() => setSelectedId(video.id)}
-                          className="grid w-full grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 rounded-xl p-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-muted"
+                          className="grid w-full grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 rounded-xl p-2 text-start hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-muted"
                         >
                           <Thumbnail video={video} small />
                           <span>

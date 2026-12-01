@@ -67,13 +67,15 @@ export function VotdPage() {
   const day = dayOfYear(date);
   // The card looks up the day's verse without a language filter, so the label does too: both
   // name the same passage, and the label doesn't wait on (or fail with) the artwork.
-  const [votd, retryVotd] = useLoad(`votd:${day}`, () =>
-    new BibleClient(createApiClient()).getVOTD(day),
-  );
+  const [votd, retryVotd] = useLoad({
+    queryKey: ['votd', day],
+    queryFn: () => new BibleClient(createApiClient()).getVOTD(day),
+  });
   const passageId = votd.status === 'ready' ? votd.data.passage_id : null;
-  const [state, retry] = useLoad(
-    passageId === null ? null : `votd-art:${day}:${language}:${passageId}`,
-    async () => {
+  const [state, retry] = useLoad({
+    queryKey: ['votd-art', day, language, passageId],
+    enabled: passageId !== null,
+    queryFn: async () => {
       if (passageId === null) return [];
       const api = createApiClient();
       const languageRanges = [language];
@@ -100,7 +102,7 @@ export function VotdPage() {
       }
       return images.slice(0, STACK_SIZE);
     },
-  );
+  });
   const artwork = votd.status === 'error' ? votd : state;
   const retryArtwork = votd.status === 'error' ? retryVotd : retry;
 
@@ -196,7 +198,8 @@ export function VotdPage() {
               <ChevronLeft className="size-5 rtl:rotate-180" aria-hidden="true" />
             </DateButton>
             <p aria-live="polite" className="text-base font-medium">
-              <time dateTime={date.toISOString().slice(0, 10)}>
+              {/* The local calendar date (YYYY-MM-DD); toISOString would give the UTC one. */}
+              <time dateTime={date.toLocaleDateString('sv-SE')}>
                 {date.toLocaleDateString(language, { month: 'short', day: 'numeric' })}
               </time>
             </p>
