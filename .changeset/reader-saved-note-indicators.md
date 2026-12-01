@@ -15,3 +15,7 @@ highlights in the same provider, preserving settled data during refresh.
 
 `NotesClient.isListAccessDenied` identifies 401 and 403 responses from the
 Notes collection so a Bible version refusal only clears Notes for its own query.
+`YouVersionPlatformConfiguration.subscribeToAuthSessionChanges` lets consumers
+re-read the verified session after same-document SDK credential or profile writes.
+Chapter Notes revalidate on credential rotation and discard pending results when
+the account loses Notes read access.

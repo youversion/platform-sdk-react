@@ -18,6 +18,12 @@ import {
   AUTH_SCOPE_KEY,
 } from './auth-storage-keys';
 
+const AUTH_SESSION_CHANGED_EVENT = 'youversion:auth-session-changed';
+
+function notifyAuthSessionChanged(): void {
+  globalThis.window?.dispatchEvent?.(new Event(AUTH_SESSION_CHANGED_EVENT));
+}
+
 function parseStoredUserInfo(raw: string | null | undefined): YouVersionUserInfoJSON | null {
   if (!raw) return null;
   try {
@@ -129,6 +135,7 @@ export class YouVersionPlatformConfiguration {
     }
 
     if (persisted) invalidateAuthorization(storage, previousState);
+    notifyAuthSessionChanged();
     return persisted;
   }
 
@@ -148,11 +155,13 @@ export class YouVersionPlatformConfiguration {
     if (userInfo === null) {
       removeStorageItem(storage, AUTH_USER_INFO_KEY);
       if (!storage?.getItem(AUTH_USER_INFO_KEY)) invalidateAuthorization(storage, previousState);
+      notifyAuthSessionChanged();
       return true;
     }
 
     const persisted = setStorageItem(storage, AUTH_USER_INFO_KEY, JSON.stringify(userInfo));
     if (persisted) invalidateAuthorization(storage, previousState);
+    notifyAuthSessionChanged();
     return persisted;
   }
 
@@ -205,6 +214,17 @@ export class YouVersionPlatformConfiguration {
           AUTH_SCOPE_KEY,
         ]).has(event.key))
     );
+  }
+
+  /**
+   * Subscribes to same-document SDK credential or profile writes, including token refresh.
+   * Re-read the current session in the callback. The event carries no credentials.
+   * Returns an unsubscribe function. Other documents receive browser storage events.
+   */
+  public static subscribeToAuthSessionChanges(listener: () => void): () => void {
+    const browser = globalThis.window;
+    browser?.addEventListener?.(AUTH_SESSION_CHANGED_EVENT, listener);
+    return () => browser?.removeEventListener?.(AUTH_SESSION_CHANGED_EVENT, listener);
   }
 
   /** @internal A legacy rotation completed after this account's scoped binding was written. */
