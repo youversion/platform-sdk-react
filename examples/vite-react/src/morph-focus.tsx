@@ -18,30 +18,30 @@ export function useSharedName(name: string | undefined): string | undefined {
   return useContext(MorphFocus) === name ? name : undefined;
 }
 
+/** `view-transition-name` of the Content tab underline while it slides between pages. */
+export const TAB_UNDERLINE = 'content-tab-underline';
+
 /** Going deeper morphs the item opened; going back morphs the item being left. */
 export function morphFocusFor(from: AppRoute, to: AppRoute): string | null {
+  // Switching Videos and Images morphs only the tab underline.
+  if (from.destination === 'content' && to.destination === 'content') {
+    const fromImages = from.view.kind === 'images';
+    if (fromImages !== (to.view.kind === 'images')) return TAB_UNDERLINE;
+  }
   const focus = depth(to) >= depth(from) ? to : from;
   if (focus.destination !== 'content') return null;
   const view = focus.view;
   if (view.kind === 'collection') return `collection-${view.playlistId}`;
   if (view.kind === 'video') return videoShareName(view.videoId);
-  if (view.kind === 'images' && view.imageId !== null) return imageShareName(view.imageId);
   return null;
 }
 
 function depth(route: AppRoute): number {
   if (route.destination !== 'content') return 0;
-  const view = route.view;
-  if (view.kind === 'images') return view.imageId === null ? 0 : 1;
-  return view.kind === 'video' ? 2 : view.kind === 'collection' ? 1 : 0;
+  return route.view.kind === 'video' ? 2 : route.view.kind === 'collection' ? 1 : 0;
 }
 
 /** A video's `view-transition-name`; its ID can hold characters a CSS name can't. */
 export function videoShareName(videoId: string): string {
   return `video-${videoId.replace(/[^\w-]/g, '_')}`;
-}
-
-/** A verse image's `view-transition-name`, shared by its gallery tile and the viewer. */
-export function imageShareName(imageId: string): string {
-  return `image-${imageId.replace(/[^\w-]/g, '_')}`;
 }

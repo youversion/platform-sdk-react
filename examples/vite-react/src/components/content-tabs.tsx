@@ -1,4 +1,5 @@
 import { UnderlineTabs } from '@/components/underline-tabs';
+import { TAB_UNDERLINE, useMorphFocus } from '@/morph-focus';
 import { formatHash } from '@/routes';
 
 const tabs = [
@@ -15,12 +16,15 @@ const tabs = [
 ] as const;
 
 export function ContentTabs({ current }: { current: (typeof tabs)[number]['id'] }) {
+  // The underline joins view transitions only while switching tabs, so it doesn't rise above
+  // the image viewer or other morphs.
+  const focus = useMorphFocus();
   return (
     <UnderlineTabs
       label="Content type"
       tabs={tabs}
       value={current}
-      transitionName="content-tab-underline"
+      transitionName={focus === TAB_UNDERLINE ? TAB_UNDERLINE : undefined}
     />
   );
 }

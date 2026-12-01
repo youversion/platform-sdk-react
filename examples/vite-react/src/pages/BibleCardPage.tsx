@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react';
-import { SegmentedControl } from '@onlymoein/liquidglass';
 import { BibleCard } from '@youversion/platform-react-ui';
 import { ExampleHeader, ExamplePage } from '@/components/example-header';
 import { readableReference } from '@/components/passage-label';
 import { SAMPLE_BIBLE_VERSION_ID } from '@/reader-command';
+import { SegmentedControl } from '@/components/segmented-control';
 
 const passages = ['JHN.3.16', 'PSA.23.1-3', 'ROM.8.28'] as const;
 
@@ -56,7 +56,7 @@ export function BibleCardPage() {
           <Option label="Passage">
             <SegmentedControl
               aria-label="Passage"
-              className="demo-example-segments w-full"
+              className="w-full"
               items={passages.map((id) => ({ value: id, label: readableReference(id) }))}
               value={passage}
               onValueChange={(value) => {
@@ -68,7 +68,7 @@ export function BibleCardPage() {
           <Option label="Size">
             <SegmentedControl
               aria-label="Card size"
-              className="demo-example-segments w-full"
+              className="w-full"
               items={sizes.map(({ value, label }) => ({ value, label }))}
               value={size.value}
               onValueChange={(value) => {
@@ -80,7 +80,7 @@ export function BibleCardPage() {
           <Option label="Background">
             <SegmentedControl
               aria-label="Card background"
-              className="demo-example-segments w-full"
+              className="w-full"
               items={[...backgrounds]}
               value={background}
               onValueChange={(value) => {
@@ -92,7 +92,7 @@ export function BibleCardPage() {
           <Option label="Version picker">
             <SegmentedControl
               aria-label="Version picker"
-              className="demo-example-segments w-full"
+              className="w-full"
               items={[...pickerChoices]}
               value={showVersionPicker ? 'shown' : 'hidden'}
               onValueChange={(value) => setShowVersionPicker(value === 'shown')}

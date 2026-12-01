@@ -19,7 +19,6 @@ import { LanguageMenu } from '@/components/language-menu';
 import { readableReference } from '@/components/passage-label';
 import { Button } from '@/components/ui/button';
 import { languages, versionForLanguage, type Language } from '@/languages';
-import { imageShareName, useMorphFocus } from '@/morph-focus';
 import { formatHash } from '@/routes';
 
 const LIST_PAGE_SIZE = 12;
@@ -169,9 +168,6 @@ export function ImagesPage({
     items.find((image) => image.id === imageId) ??
     null;
   const viewerOpen = active && imageId !== null;
-  const morphFocus = useMorphFocus();
-  // Only the image being opened or closed carries a share name, so only it morphs.
-  const sharedName = (id: string) => (morphFocus === imageShareName(id) ? morphFocus : undefined);
 
   return (
     <DestinationPage title="Content" wide>
@@ -185,7 +181,7 @@ export function ImagesPage({
           <form
             role="search"
             onSubmit={search}
-            className="flex h-12 w-full items-center gap-2 rounded-full border px-3 focus-within:ring-2 focus-within:ring-ring sm:max-w-90"
+            className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-full border px-3 focus-within:ring-2 focus-within:ring-ring sm:w-90 sm:flex-none"
           >
             <Button
               type="submit"
@@ -270,10 +266,9 @@ export function ImagesPage({
                 <img
                   {...revealImage}
                   src={imageUrl(image, 'card')}
-                  style={{ viewTransitionName: viewerOpen ? undefined : sharedName(image.id) }}
                   alt=""
                   loading="lazy"
-                  className={`reveal-image aspect-square w-full rounded-lg border object-contain group-hover:brightness-90 ${sharedName(image.id) ? 'shared-art' : ''}`}
+                  className="reveal-image aspect-square w-full rounded-lg border object-contain group-hover:brightness-90"
                 />
               </span>
               <span className="flex items-center gap-1.5 text-xs font-medium">
@@ -319,12 +314,17 @@ export function ImagesPage({
             }}
           >
             {selected ? (
-              <img
-                src={imageUrl(selected, 'full')}
-                style={{ viewTransitionName: viewerOpen ? sharedName(selected.id) : undefined }}
-                alt={`Verse artwork for ${readableReference(selected.passage_id)}`}
-                className="shared-art aspect-square w-full rounded-xl bg-muted object-contain"
-              />
+              // A square frame keeps the layout steady; the artwork sits inside it at its own
+              // proportions, with its own rounded corners.
+              <div className="relative aspect-square w-full rounded-xl bg-muted">
+                <img
+                  src={imageUrl(selected, 'full')}
+                  alt={`Verse artwork for ${readableReference(selected.passage_id)}`}
+                  width={selected.width}
+                  height={selected.height}
+                  className="absolute inset-0 m-auto h-auto max-h-full w-auto max-w-full rounded-xl"
+                />
+              </div>
             ) : (
               <Bone className="aspect-square rounded-xl" />
             )}
@@ -333,7 +333,7 @@ export function ImagesPage({
                 <div>
                   <Dialog.Title className="text-xl font-semibold">Verse image</Dialog.Title>
                   <Dialog.Description className="mt-1 text-sm text-muted-foreground">
-                    {selected ? readableReference(selected.passage_id) : 'Image details'}
+                    {selected?.attribution ? `Artwork ${selected.attribution}` : 'Image details'}
                   </Dialog.Description>
                 </div>
                 <Dialog.Close asChild>
@@ -388,29 +388,24 @@ export function ImagesPage({
               ) : null}
               {selected ? (
                 <>
-                  <div className="space-y-3">
-                    <h3 className="text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
-                      Verses in this image
-                    </h3>
-                    <span className="inline-block rounded-full bg-muted px-4 py-2 text-sm font-semibold">
-                      {readableReference(selected.passage_id)}
-                    </span>
-                  </div>
+                  <h3 className="-mb-2 text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
+                    Verses in this image
+                  </h3>
                   {parseUsfmReference(selected.passage_id) !== null ? (
                     // Starts in the image's own language when the demo has a Bible in it;
-                    // the version picker lets the reader switch.
-                    <BibleCard
-                      key={selected.id}
-                      reference={selected.passage_id}
-                      versionId={
-                        versionForLanguage(selected.language_tag) ?? request.language.versionId
-                      }
-                      showVersionPicker
-                      maxWidth="100%"
-                    />
-                  ) : null}
-                  {selected.attribution ? (
-                    <p className="text-xs text-muted-foreground">Artwork {selected.attribution}</p>
+                    // the version picker lets the reader switch. The wrapper keeps the card
+                    // at its content height instead of growing to fill the column.
+                    <div>
+                      <BibleCard
+                        key={selected.id}
+                        reference={selected.passage_id}
+                        versionId={
+                          versionForLanguage(selected.language_tag) ?? request.language.versionId
+                        }
+                        showVersionPicker
+                        maxWidth="100%"
+                      />
+                    </div>
                   ) : null}
                   <div className="mt-auto flex flex-wrap gap-3 pt-4">
                     <Button

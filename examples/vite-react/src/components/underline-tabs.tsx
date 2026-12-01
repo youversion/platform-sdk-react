@@ -31,17 +31,20 @@ export function UnderlineTabs<Id extends string>({
   transitionName?: string;
 }) {
   const list = useRef<HTMLDivElement | null>(null);
-  // Left edge and width of the selected tab; null until measured on screen, so it doesn't slide
-  // in from 0. It then draws out from the tab's start, unless a view transition is already
-  // morphing it in from the other Content page.
-  const [underline, setUnderline] = useState<{ x: number; width: number } | null>(null);
-  const [drawIn] = useState(() => !document.activeViewTransition);
+  // Left edge and width of the selected tab; null until measured on screen. It slides only when
+  // the selection changes; first paint, resizes, and late font loads place it without motion.
+  const [underline, setUnderline] = useState<{ x: number; width: number; slide: boolean } | null>(
+    null,
+  );
+  const shownValue = useRef<Id | null>(null);
   useLayoutEffect(() => {
     const measure = () => {
       const selected = list.current?.querySelector<HTMLElement>('[data-selected]');
       // A hidden screen measures 0px; wait until it is shown.
-      if (selected && selected.offsetWidth > 0)
-        setUnderline({ x: selected.offsetLeft, width: selected.offsetWidth });
+      if (!selected || selected.offsetWidth === 0) return;
+      const slide = shownValue.current !== null && shownValue.current !== value;
+      shownValue.current = value;
+      setUnderline({ x: selected.offsetLeft, width: selected.offsetWidth, slide });
     };
     measure();
     // A hidden screen measures 0px; observing the list re-measures once it is shown again,
@@ -92,7 +95,7 @@ export function UnderlineTabs<Id extends string>({
         <span
           aria-hidden="true"
           style={underlineStyle(underline, transitionName)}
-          className={`tab-underline pointer-events-none absolute left-0 bottom-0 h-0.5 w-px origin-left bg-[#ff3d4d] ${drawIn ? 'draw-in' : ''}`}
+          className={`tab-underline pointer-events-none absolute left-0 bottom-0 h-0.5 w-px origin-left bg-[#ff3d4d] ${underline.slide ? 'slide' : ''}`}
         />
       )}
     </div>

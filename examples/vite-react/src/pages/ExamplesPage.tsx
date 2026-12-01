@@ -1,11 +1,11 @@
 import { ChevronRight, SquarePlay } from 'lucide-react';
-import { SegmentedControl } from '@onlymoein/liquidglass';
 import type { ReactNode } from 'react';
 import { DestinationPage } from '@/components/destination-page';
 import { BibleCardIcon, VerseOfTheDayIcon } from '@/components/example-card-icons';
 import { NavigationDemoPage } from '@/pages/NavigationDemoPage';
 import type { ReaderCommand } from '@/reader-command';
 import { formatHash, type ExampleId } from '@/routes';
+import { SegmentedControl } from '@/components/segmented-control';
 
 const cards = [
   {
@@ -49,7 +49,7 @@ export function ExamplesPage({
     <DestinationPage title="Examples" wide>
       <SegmentedControl
         aria-label="Example type"
-        className="demo-example-segments"
+        className="self-start"
         items={exampleTypes}
         value={showNavigation ? 'navigation' : 'cards'}
         onValueChange={(value) => {

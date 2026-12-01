@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import { SegmentedControl } from '@onlymoein/liquidglass';
 import { ChevronLeft, ChevronRight, ImageOff } from 'lucide-react';
 import {
   BibleClient,
@@ -16,6 +15,7 @@ import { LanguageMenu } from '@/components/language-menu';
 import { languages, type Language } from '@/languages';
 import { PassageLabel, readableReference, ReferenceSpinner } from '@/components/passage-label';
 import { UnderlineTabs } from '@/components/underline-tabs';
+import { SegmentedControl } from '@/components/segmented-control';
 
 /** Number of dates in the carousel, starting today. */
 const DAYS = 5;
@@ -146,7 +146,7 @@ export function VotdPage() {
           {tab === 'card' ? (
             <SegmentedControl
               aria-label="Card size"
-              className="demo-example-segments self-start"
+              className="self-start"
               items={[...cardSizes]}
               value={cardSize}
               onValueChange={(value) => {

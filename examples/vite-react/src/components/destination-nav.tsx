@@ -1,5 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { TabBar } from '@onlymoein/liquidglass';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import {
   DropdownMenu,
@@ -84,24 +83,44 @@ function AppearanceRailItem() {
   );
 }
 
+/**
+ * Narrow-screen tab bar from the Figma "Sample App / Tab Bar" (5458:10819): a frosted pill of
+ * four tabs, with a gray selection that slides to the active one.
+ */
 export function MobileDestinationNav({ route }: { route: AppRoute }) {
-  const items = destinations.map(({ id, label }) => ({
-    value: id,
-    label,
-    href: formatHash(rootRoute(id)),
-    icon: destinationIcon(id, route.destination === id),
-  }));
-
+  const activeIndex = destinations.findIndex(({ id }) => id === route.destination);
   return (
-    <footer className="flex shrink-0 justify-center px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
-      <TabBar
+    <footer className="flex shrink-0 justify-center px-8 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
+      <nav
         aria-label="Primary"
-        className="demo-mobile-tabs"
-        items={items}
-        value={route.destination}
-      />
+        className="relative flex w-full max-w-[24rem] rounded-full bg-[rgba(247,247,247,0.8)] p-1 shadow-[0_8px_40px_rgba(0,0,0,0.08)] backdrop-blur-xl dark:bg-[rgba(38,38,38,0.8)]"
+      >
+        <span
+          aria-hidden="true"
+          style={selectionStyle(activeIndex)}
+          className="tab-bar-selection pointer-events-none absolute inset-y-1 start-1 w-[calc((100%-0.5rem)/4)] rounded-full bg-[rgba(60,60,60,0.1)] dark:bg-white/15"
+        />
+        {destinations.map(({ id, label }) => {
+          const active = route.destination === id;
+          return (
+            <a
+              key={id}
+              href={formatHash(rootRoute(id))}
+              aria-current={active ? 'page' : undefined}
+              className="relative flex h-[3.375rem] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full pt-px text-[10px]/3 font-medium tracking-[0.01em] text-foreground focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-6"
+            >
+              {destinationIcon(id, active)}
+              <span className="max-w-full truncate">{label}</span>
+            </a>
+          );
+        })}
+      </nav>
     </footer>
   );
+}
+
+function selectionStyle(index: number): CSSProperties & Record<'--segment', number> {
+  return { '--segment': Math.max(0, index) };
 }
 
 function destinationIcon(id: Destination, active: boolean) {

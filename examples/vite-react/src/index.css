@@ -123,41 +123,15 @@
   }
 }
 
-/* Four tabs share the viewport minus the footer's gutters and the glass bar's padding. */
-.demo-mobile-tabs.lg-tab-bar[data-icons] {
-  --lg-tab-width: min(86px, calc((100vw - 49px) / 4));
-  --lg-tab-accent: var(--foreground);
+/* Segmented control and mobile tab bar: the selection slides to the chosen option. */
+.segment-thumb,
+.tab-bar-selection {
+  translate: calc(var(--segment) * 100%) 0;
+  transition: translate 260ms cubic-bezier(0.77, 0, 0.175, 1);
 }
 
-.demo-example-segments.lg-segmented {
-  height: 2.25rem;
-  border-radius: 9999px;
-  background: var(--muted);
-  font-weight: 600;
-}
-
-.demo-example-segments .lg-segmented-thumb {
-  /* The library insets the thumb 2px at the sides; match the 4px top and bottom inset so the
-     end tabs aren't cramped. It positions the thumb with physical left, so this does too. */
-  inset-block: 4px;
-  left: 4px;
-  width: calc(100% / var(--lg-segments) - 8px);
-  border-radius: 9999px;
-  box-shadow: none;
-  opacity: 1 !important;
-}
-
-/* Keep the sliding thumb and real labels instead of swapping them for the refracted copies. */
-.demo-example-segments .lg-segmented-lens {
-  visibility: hidden !important;
-}
-
-.demo-example-segments .lg-segment-face {
-  clip-path: none !important;
-}
-
-.demo-example-segments .lg-segment[aria-checked='true'] {
-  font-weight: 700;
+[dir='rtl'] :is(.segment-thumb, .tab-bar-selection) {
+  translate: calc(var(--segment) * -100%) 0;
 }
 
 /* Verse image deck: cards settle into their depth with a strong ease-out. */
@@ -188,22 +162,20 @@
   }
 
   .rail-indicator,
-  .tab-underline {
+  .tab-underline,
+  .segment-thumb,
+  .tab-bar-selection {
     transition: none;
   }
 }
 
-/* Text tabs: the underline slides to the selected tab and the new panel fades in. On a page's
-   first load it draws out from the selected tab's start edge. */
+/* Text tabs: the underline slides to the selected tab and the new panel fades in. */
 .tab-underline {
   transform: translateX(var(--underline-x)) scaleX(var(--underline-width));
-  transition: transform 260ms cubic-bezier(0.77, 0, 0.175, 1);
 }
 
-.tab-underline.draw-in {
-  @starting-style {
-    transform: translateX(var(--underline-x)) scaleX(0);
-  }
+.tab-underline.slide {
+  transition: transform 260ms cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 .tab-panel:not([hidden]) {
@@ -295,11 +267,6 @@
   .viewer-dialog[data-state='closed'] {
     animation-name: fade-out;
   }
-}
-
-/* While a gallery image morphs into the viewer, the page crossfade brings in the dialog. */
-:root:active-view-transition :is(.viewer-dialog, .viewer-overlay) {
-  animation: none;
 }
 
 /* Shared artwork morphs between screens: a collection into its page, an episode into the player. */

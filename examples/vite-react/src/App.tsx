@@ -239,13 +239,8 @@ function morphsContent(from: AppRoute, to: AppRoute): boolean {
   const tabSwitch = (from.view.kind === 'images') !== (to.view.kind === 'images');
   // Moving between the Videos grid, a collection, and a video morphs their shared artwork.
   const videoFlow = !kinds.has('images') && formatHash(from) !== formatHash(to);
-  // Opening or closing a verse image morphs its gallery tile into the viewer.
-  const imageFlow =
-    from.view.kind === 'images' &&
-    to.view.kind === 'images' &&
-    (from.view.imageId === null) !== (to.view.imageId === null);
   return (
-    (tabSwitch || videoFlow || imageFlow) &&
+    (tabSwitch || videoFlow) &&
     'startViewTransition' in document &&
     !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );

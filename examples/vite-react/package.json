@@ -11,7 +11,6 @@
     "test": "node --test test/routes.test.ts"
   },
   "dependencies": {
-    "@onlymoein/liquidglass": "0.18.2",
     "@tanstack/react-query": "5.101.4",
     "@youversion/platform-react-ui": "workspace:*",
     "class-variance-authority": "0.7.1",
