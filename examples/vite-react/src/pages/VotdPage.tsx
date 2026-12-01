@@ -47,7 +47,7 @@ export function dayOfYear(date: Date): number {
 export function VotdPage() {
   const [today] = useState(() => new Date());
   const [index, setIndex] = useState(0);
-  const [tab, setTab] = useState<Tab>('image');
+  const [tab, setTab] = useState<Tab>('card');
   const [cardSize, setCardSize] = useState<CardSize>('lg');
   const [selectedLanguage, setLanguage] = useState<Language>(languages[0]);
   const { tag: language, versionId } = selectedLanguage;

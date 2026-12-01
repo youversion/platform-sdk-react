@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Dialog } from 'radix-ui';
-import { BookOpen, ImageOff, LoaderCircle, Search, SearchX, Share2, X } from 'lucide-react';
+import {
+  BookOpen,
+  CircleX,
+  ImageOff,
+  LoaderCircle,
+  Search,
+  SearchX,
+  Share2,
+  X,
+} from 'lucide-react';
 import {
   BibleCard,
   ImagesClient,
@@ -200,6 +209,20 @@ export function ImagesPage({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
+            {query ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                onClick={() => {
+                  setQuery('');
+                  if (request.query) setRequest({ ...request, query: '', token: null });
+                  searchInput.current?.focus();
+                }}
+              >
+                <CircleX className="size-5" aria-hidden="true" />
+              </button>
+            ) : null}
           </form>
         </div>
       </div>

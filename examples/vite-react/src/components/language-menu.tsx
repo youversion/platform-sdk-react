@@ -22,9 +22,9 @@ export function LanguageMenu({
         <button
           type="button"
           aria-label={`Language: ${languageName(value.tag)}`}
-          className="flex h-12 shrink-0 items-center gap-1 rounded-full border ps-4 pe-6 text-base font-bold hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+          className="flex h-10 shrink-0 items-center gap-1 rounded-full border ps-3 pe-4 text-sm font-bold hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring sm:h-12 sm:ps-4 sm:pe-6 sm:text-base"
         >
-          <Globe className="size-6" aria-hidden="true" />
+          <Globe className="size-5 sm:size-6" aria-hidden="true" />
           {languageName(value.tag)}
         </button>
       </DropdownMenuTrigger>

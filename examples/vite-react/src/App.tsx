@@ -137,7 +137,9 @@ function App() {
   }
 
   return (
-    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground md:flex-row">
+    // On narrow screens the tab bar floats over the content; --tab-bar-space is its height, so
+    // screens can scroll their last item clear of it.
+    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground [--tab-bar-space:calc(4.625rem+max(0.75rem,env(safe-area-inset-bottom)))] md:flex-row md:[--tab-bar-space:0px]">
       <DesktopDestinationNav route={route} />
       <main className="relative min-h-0 min-w-0 flex-1">
         <MorphFocus value={morphFocus}>
@@ -224,8 +226,8 @@ function KeptScreen({
       tabIndex={active ? -1 : undefined}
       className={
         scroll
-          ? 'absolute inset-0 overflow-auto outline-none'
-          : 'absolute inset-0 overflow-hidden outline-none'
+          ? 'absolute inset-0 overflow-auto pb-(--tab-bar-space) outline-none'
+          : 'absolute inset-x-0 top-0 bottom-(--tab-bar-space) overflow-hidden outline-none'
       }
     >
       {children}

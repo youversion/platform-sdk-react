@@ -136,8 +136,12 @@
 
 /* Verse image deck: cards settle into their depth with a strong ease-out. */
 .stack-card {
+  /* Width and height ease too: a card coming to the top grows from the deck's frame to its own
+     proportions. Only the few deck cards ever resize. */
   transition:
     transform 240ms cubic-bezier(0.23, 1, 0.32, 1),
+    width 240ms cubic-bezier(0.23, 1, 0.32, 1),
+    height 240ms cubic-bezier(0.23, 1, 0.32, 1),
     opacity 200ms ease-out;
   will-change: transform;
 }

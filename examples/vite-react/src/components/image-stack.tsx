@@ -89,9 +89,12 @@ export function ImageStack({ images, alt }: { images: readonly VerseImage[]; alt
           const image = byId.get(id);
           if (!image) return null;
           const isLeaving = leaving?.id === id;
-          const ratio = image.width && image.height ? image.width / image.height : 1;
+          // The top card keeps its image's proportions. Cards behind it take the same frame,
+          // cropped, so their tilted edges always show around it, even a tall wallpaper behind a
+          // square card.
+          const framed = depth === 0 || isLeaving ? image : (byId.get(topId ?? '') ?? image);
+          const ratio = framed.width && framed.height ? framed.width / framed.height : 1;
           const style: CSSProperties = {
-            // Fit the card inside the deck at the image's own proportions.
             width: `min(100cqw, calc(100cqh * ${ratio}))`,
             height: `min(100cqh, calc(100cqw / ${ratio}))`,
             zIndex: isLeaving ? order.length + 1 : order.length - depth,

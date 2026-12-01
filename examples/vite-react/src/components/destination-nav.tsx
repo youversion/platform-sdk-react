@@ -85,15 +85,16 @@ function AppearanceRailItem() {
 
 /**
  * Narrow-screen tab bar from the Figma "Sample App / Tab Bar" (5458:10819): a frosted pill of
- * four tabs, with a gray selection that slides to the active one.
+ * four tabs, with a gray selection that slides to the active one. It floats over the content,
+ * which scrolls underneath it.
  */
 export function MobileDestinationNav({ route }: { route: AppRoute }) {
   const activeIndex = destinations.findIndex(({ id }) => id === route.destination);
   return (
-    <footer className="flex shrink-0 justify-center px-8 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
+    <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-8 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
       <nav
         aria-label="Primary"
-        className="relative flex w-full max-w-[24rem] rounded-full bg-[rgba(247,247,247,0.8)] p-1 shadow-[0_8px_40px_rgba(0,0,0,0.08)] backdrop-blur-xl dark:bg-[rgba(38,38,38,0.8)]"
+        className="pointer-events-auto relative flex w-full max-w-[24rem] rounded-full bg-[rgba(247,247,247,0.8)] p-1 shadow-[0_8px_40px_rgba(0,0,0,0.08)] backdrop-blur-xl dark:bg-[rgba(38,38,38,0.8)]"
       >
         <span
           aria-hidden="true"

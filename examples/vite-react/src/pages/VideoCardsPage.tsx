@@ -13,6 +13,9 @@ const videoHash = (videoId: string) =>
   formatHash({ destination: 'content', view: { kind: 'video', videoId, playlistId: null } });
 
 /** Video Cards example: find videos for a verse reference and preview one as a card. */
+/** One-tap searches for the empty state: a chapter, a verse, and a book. */
+const suggestions = ['Luke 15', 'John 3:16', 'Jeremiah'];
+
 export function VideoCardsPage() {
   const [catalog] = useState(createVideoCatalog);
   const [input, setInput] = useState('');
@@ -22,12 +25,15 @@ export function VideoCardsPage() {
     query === null ? Promise.resolve([]) : catalog.search(query),
   );
 
+  function run(next: string) {
+    setSelectedId(null);
+    setQuery(next);
+  }
+
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const next = input.trim();
-    if (!next) return;
-    setSelectedId(null);
-    setQuery(next);
+    if (next) run(next);
   }
 
   return (
@@ -62,7 +68,24 @@ export function VideoCardsPage() {
           className="flex-1"
           icon={<SquarePlay aria-hidden="true" />}
           title="Find videos for a verse or topic"
-          description="Try Luke 15, JHN.3.16, or a topic like creation to preview videos as cards."
+          description="Search a passage or a topic, or start with one of these."
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              {suggestions.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  className={outlinePill}
+                  onClick={() => {
+                    setInput(suggestion);
+                    run(suggestion);
+                  }}
+                >
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+          }
         />
       ) : (
         <LoadState

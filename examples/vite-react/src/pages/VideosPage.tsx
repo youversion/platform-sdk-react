@@ -100,7 +100,7 @@ function Collections({ catalog }: { catalog: VideoCatalog }) {
             <>
               <section
                 aria-labelledby="featured-collection"
-                className="grid items-center gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-10"
+                className="grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-10"
               >
                 <a href={collectionHash(featured.playlist.id)} tabIndex={-1} aria-hidden="true">
                   <Thumbnail
@@ -210,7 +210,7 @@ function CollectionDetail({ catalog, playlistId }: { catalog: VideoCatalog; play
             : videos.reduce((total, video) => total + (video.runtime ?? 0), 0);
           return (
             <>
-              <section className="grid items-center gap-6 md:grid-cols-[minmax(0,560px)_minmax(0,1fr)] md:gap-10">
+              <section className="grid items-start gap-6 md:grid-cols-[minmax(0,560px)_minmax(0,1fr)] md:gap-10">
                 {first ? (
                   <a
                     href={videoHash(first.id, playlist.id)}
@@ -433,8 +433,14 @@ function VideoDetail({
 
 function Player({ video }: { video: ContentLibraryVideo }) {
   const shareName = useSharedName(videoShareName(video.id));
-  const [probe] = useState(() => document.createElement('video'));
-  const nativeHls = probe.canPlayType('application/vnd.apple.mpegurl') !== '';
+  // Stream HLS through hls.js wherever Media Source works. Chrome now reports native HLS
+  // support too, but its native playback can sit at 0:00 while "playing", so the browser's own
+  // HLS is the fallback for browsers without Media Source, such as older iPhones.
+  const [nativeHls] = useState(
+    () =>
+      !('MediaSource' in window || 'ManagedMediaSource' in window) &&
+      document.createElement('video').canPlayType('application/vnd.apple.mpegurl') !== '',
+  );
   const files = video.playback_sources.filter(
     (source) => source.format === 'mp4' || source.format === 'webm',
   );
@@ -454,12 +460,17 @@ function Player({ video }: { video: ContentLibraryVideo }) {
       key={video.id}
       style={shareName === undefined ? undefined : { viewTransitionName: shareName }}
       ref={(element) => {
-        // Browsers without native HLS (Chrome, Firefox) stream it through hls.js.
+        // Everywhere but the native-HLS fallback, stream HLS through hls.js.
         if (!element || files.length > 0 || nativeHls || hls === undefined) return;
         let stream: { destroy(): void } | null = null;
         let detached = false;
         void import('hls.js').then(({ default: Hls }) => {
-          if (detached || !Hls.isSupported()) return;
+          if (detached) return;
+          if (!Hls.isSupported()) {
+            // Leave it to the browser rather than show a dead player.
+            element.src = hls.url;
+            return;
+          }
           const player = new Hls();
           player.loadSource(hls.url);
           player.attachMedia(element);
@@ -621,7 +632,7 @@ function NotFound({
 function CollectionsSkeleton({ detail = false }: { detail?: boolean }) {
   return (
     <>
-      <div className="grid items-center gap-6 md:grid-cols-2 md:gap-10">
+      <div className="grid items-start gap-6 md:grid-cols-2 md:gap-10">
         <Bone className="aspect-video w-full" />
         <div className="flex flex-col gap-3">
           {detail ? null : <Bone className="h-3 w-32" />}
