@@ -28,7 +28,8 @@ pnpm dev:web
 
 Select verses and choose **Save** to open the Notes composer. Sign in from the
 Reader when prompted, then save the passage with optional note text, visibility,
-and color. The demo also exposes **Mark verses** for its local verse markers.
+and color. Choose **Show custom actions** to access **Mark verses** for local
+verse markers; choose **Use default actions** to return to Notes.
 
 Run the repeatable browser smoke with a mocked YouVersion API. The script
 checks the Navbar and Reader OAuth scopes, declined authorization, exact
@@ -55,13 +56,14 @@ With the server running, execute `node examples/vite-react/scripts/smoke-reader-
 1. Open the browser developer tools' **Network** panel, enable **Preserve log**,
    clear the log, and filter for `/notes`.
 2. Reload the demo with Network recording enabled and open **Bible Reader** at
-   John 1. Click the purple marker beside verse 3 and check that the status reads
-   “Opened marker for JHN.1.3.”
+   John 1. Check that no markers are preloaded, then choose **Show custom actions**.
 3. Tap the text of verses 1 and 4, then choose **Mark verses** in the verse
    action popover. Check that the popover closes and markers appear on verses
    1 and 4 while verse 2 stays unmarked.
-4. Tab to a marker and press Enter. Check that the status shows its passage ID
+4. Click the purple marker beside verse 1. Check that the status reads
+   “Opened marker for JHN.1.1.” and the verse action popover stays closed.
+5. Tab to a marker and press Enter. Check that the status shows its passage ID
    and the verse action popover stays closed.
-5. Verify that the Network panel recorded zero requests to Notes API routes.
+6. Verify that the Network panel recorded zero requests to Notes API routes.
 
 The demo keeps markers in memory for the current page session.
