@@ -51,7 +51,7 @@ export function useBibleNoteIndicators({
 
   const getVerseIndicator: NonNullable<VerseIndicatorProps['getVerseIndicator']> = (reference) => {
     const verse = getIndicatorVerse(reference);
-    if (!markedVerses.has(verse)) return undefined;
+    if (verse === null || !markedVerses.has(verse)) return undefined;
     return {
       label: t('notesVerseIndicatorAccessibilityLabel', { verse }),
       style: {
@@ -69,6 +69,7 @@ export function useBibleNoteIndicators({
   };
 }
 
-export function getIndicatorVerse(reference: BibleReaderReference): number {
-  return Number(reference.passageId.split('.').pop());
+export function getIndicatorVerse(reference: BibleReaderReference): number | null {
+  const parsed = parseUsfmReference(reference.passageId);
+  return parsed?.verses.length === 1 ? (parsed.verses[0] ?? null) : null;
 }

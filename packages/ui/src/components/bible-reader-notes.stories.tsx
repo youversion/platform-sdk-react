@@ -616,15 +616,29 @@ export const OpensPreviouslySavedNotes: Story = {
 export const StandaloneNoteIndicators: Story = {
   ...OpensPreviouslySavedNotes,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
-  args: { onNoteIndicatorPress: fn(), onVerseSelect: fn() },
-  render: (args) => (
-    <BibleTextView
-      versionId={111}
-      reference="JHN.1"
-      onNoteIndicatorPress={args.onNoteIndicatorPress}
-      onVerseSelect={args.onVerseSelect}
-    />
-  ),
+  args: { onNoteIndicatorPress: fn(), onVerseSelect: fn(), onVerseIndicatorPress: fn() },
+  render: function StandaloneNotes(args) {
+    const [custom, setCustom] = useState(false);
+    return (
+      <>
+        <button
+          type="button"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setCustom(!custom)}
+        >
+          Toggle custom marker
+        </button>
+        <BibleTextView
+          versionId={111}
+          reference="JHN.1"
+          onNoteIndicatorPress={args.onNoteIndicatorPress}
+          onVerseSelect={args.onVerseSelect}
+          getVerseIndicator={custom ? () => ({ label: 'Custom marker' }) : undefined}
+          onVerseIndicatorPress={args.onVerseIndicatorPress}
+        />
+      </>
+    );
+  },
   play: withWritableSession(async ({ args, canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
     const marker = await within(await readerVerse(root, 2)).findByRole('button', {
@@ -642,6 +656,31 @@ export const StandaloneNoteIndicators: Story = {
     );
     await expect(args.onVerseSelect).not.toHaveBeenCalled();
     await expect(root.querySelector('[role="dialog"]')).toBeNull();
+
+    const page = within(canvasElement);
+    const passageElement = root.querySelector('[data-slot="yv-bible-renderer"]');
+    await userEvent.click(page.getByRole('button', { name: 'Toggle custom marker' }));
+    const custom = await within(await readerVerse(root, 2)).findByRole('button', {
+      name: 'Custom marker',
+    });
+    await expect(custom).toBe(marker);
+    await expect(root.activeElement).toBe(marker);
+    await userEvent.click(custom);
+    await expect(args.onVerseIndicatorPress).toHaveBeenCalledWith({
+      versionId: 111,
+      passageId: 'JHN.1.2',
+    });
+    await expect(args.onNoteIndicatorPress).toHaveBeenCalledOnce();
+    await expect(root.querySelector('[data-slot="yv-bible-renderer"]')).toBe(passageElement);
+    await userEvent.click(page.getByRole('button', { name: 'Toggle custom marker' }));
+    const restored = await within(await readerVerse(root, 2)).findByRole('button', {
+      name: 'Notas 2',
+    });
+    await expect(restored).toBe(marker);
+    await expect(root.activeElement).toBe(marker);
+    await userEvent.click(restored);
+    await expect(args.onNoteIndicatorPress).toHaveBeenCalledTimes(2);
+    await expect(root.querySelector('[data-slot="yv-bible-renderer"]')).toBe(passageElement);
   }),
 };
 
@@ -803,32 +842,32 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
     const otherAccount = [1, 'JHN.3', 'second-account-token'] satisfies [number, string, string];
     const siblingScope = [1, 'JHN.1', 'second-account-token'] satisfies [number, string, string];
     const renewedGrant = [1, 'JHN.3', 'notes-renewed-token'] satisfies [number, string, string];
-    const reads = [
-      stageNotesRead(new HttpResponse(null, { status: 503 }), beforeNavigation),
-      stageNotesRead(notePage(4, '1'), beforeNavigation),
-      stageNotesRead(notePage(16, '3'), afterChapter),
-      stageNotesRead(notePage(1, '3', 1), afterVersion),
-      stageNotesRead(notePage(2, '3', 1), otherAccount),
-      stageNotesRead(notePage(4, '1', 1), siblingScope),
-      stageNotesRead(new HttpResponse(null, { status: 403 }), otherAccount),
-      stageNotesRead(new HttpResponse(null, { status: 503 }), otherAccount),
-      stageNotesRead(notePage(16, '3', 1), otherAccount),
-      stageNotesRead(new HttpResponse(null, { status: 401 }), otherAccount),
-      stageNotesRead(
+    const reads = {
+      failed: stageNotesRead(new HttpResponse(null, { status: 503 }), beforeNavigation),
+      oldChapter: stageNotesRead(notePage(4, '1'), beforeNavigation),
+      oldVersion: stageNotesRead(notePage(16, '3'), afterChapter),
+      oldAccount: stageNotesRead(notePage(1, '3', 1), afterVersion),
+      fresh: stageNotesRead(notePage(2, '3', 1), otherAccount),
+      sibling: stageNotesRead(notePage(4, '1', 1), siblingScope),
+      denied: stageNotesRead(new HttpResponse(null, { status: 403 }), otherAccount),
+      failedAfterDenial: stageNotesRead(new HttpResponse(null, { status: 503 }), otherAccount),
+      recovered: stageNotesRead(notePage(16, '3', 1), otherAccount),
+      oldGrantDenied: stageNotesRead(new HttpResponse(null, { status: 401 }), otherAccount),
+      renewed: stageNotesRead(
         HttpResponse.json({ data: [{ ...chapterNote(16, '3', 1), id: 'renewed-note' }] }),
         renewedGrant,
       ),
-      stageNotesRead(notePage(2, '3', 1), otherAccount),
-      stageNotesRead(new HttpResponse(null, { status: 503 }), otherAccount),
-      stageNotesRead(notePage(16, '3', 1), otherAccount),
-    ] as const;
+      regranted: stageNotesRead(notePage(2, '3', 1), otherAccount),
+      failedRemount: stageNotesRead(new HttpResponse(null, { status: 503 }), otherAccount),
+      hostPrivateRead: stageNotesRead(notePage(16, '3', 1), otherAccount),
+    };
     await waitFor(async () => expect(await marker(2)).toBeVisible());
     await userEvent.click(page.getByRole('button', { name: 'Read excluded version' }));
     await waitFor(() =>
       expect(page.getByLabelText('Excluded version Notes status')).toHaveTextContent('403'),
     );
     await expect(await marker(2)).toBeVisible();
-    const queue = reads.slice();
+    const queue = Object.values(reads);
     const observedNotes = spyOn(NotesClient.prototype, 'getNotes');
     const matchedCalls = new Set<number>();
     getWorker().use(
@@ -840,7 +879,7 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
         return next.response;
       }),
     );
-    async function expectRead(read: (typeof reads)[number]) {
+    async function expectRead(read: (typeof reads)[keyof typeof reads]) {
       const request = await read.request.promise;
       const params = new URL(request.url).searchParams;
       const [version, passage, token] = read.scope;
@@ -860,13 +899,13 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       const finish = () => read.finished.resolve();
       void outcome.value.then(finish, finish);
     }
-    async function releaseObsoleteRead(read: (typeof reads)[number]) {
+    async function releaseObsoleteRead(read: (typeof reads)[keyof typeof reads]) {
       read.release.resolve();
       await read.finished.promise;
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       await expect(ids()).toBeEmptyDOMElement();
     }
-    const [
+    const {
       failed,
       oldChapter,
       oldVersion,
@@ -881,7 +920,7 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       regranted,
       failedRemount,
       hostPrivateRead,
-    ] = reads;
+    } = reads;
     const frame = canvasElement.ownerDocument.createElement('iframe');
     frame.hidden = true;
     canvasElement.append(frame);
@@ -1043,7 +1082,7 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       await expect(await marker(16)).toBeNull();
       await expect(profile).toHaveTextContent('Host Notes profile');
     } finally {
-      for (const read of reads) read.release.resolve();
+      for (const read of Object.values(reads)) read.release.resolve();
       observedNotes.mockRestore();
       frame.remove();
     }

@@ -5,6 +5,7 @@ import { YouVersionPlatformConfiguration } from '@youversion/platform-core';
 import { QueryClientContext } from './QueryClientContext';
 import { useQueryKeyBase } from './useQueryKeyBase';
 import { useUserScope } from './useUserScope';
+import { refreshQueries } from './refreshQueries';
 
 /** Capture the provider and account whose active reads a successful write should refresh. */
 export function useRefreshAfterNoteMutation(): (accessToken: string) => (() => void) | undefined {
@@ -27,14 +28,7 @@ export function useRefreshAfterNoteMutation(): (accessToken: string) => (() => v
         // this account and mark any previously visited scopes stale.
         for (const resource of ['chapterNotes', 'highlights']) {
           const filters = { queryKey: [...keyBase, resource, account] };
-          void queryClient
-            .cancelQueries({
-              ...filters,
-              type: 'active',
-              predicate: (query) =>
-                query.state.fetchStatus === 'fetching' && query.state.data === undefined,
-            })
-            .then(() => queryClient.invalidateQueries(filters));
+          void refreshQueries(queryClient, filters, true);
         }
       };
     },

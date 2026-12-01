@@ -49,7 +49,7 @@ import { getIndicatorVerse, useBibleNoteIndicators } from './use-bible-note-indi
 import { HighlightPermissionDialog } from './highlight-permission-dialog';
 import { SignInDialog } from './sign-in-dialog';
 import {
-  BibleTextView,
+  ReaderBibleTextView,
   getCleanVerseText,
   type FootnoteData,
   type VerseIndicatorProps,
@@ -549,8 +549,8 @@ function Content() {
     return !inChapters && !isIntro;
   }, [bookData, chapter]);
 
-  // Own the passage fetch here (instead of BibleTextView) to control the loading
-  // treatment. Args mirror BibleTextView's internal fetch so the cache key matches.
+  // Own the passage fetch here (instead of ReaderBibleTextView) to control the loading
+  // treatment. Args mirror ReaderBibleTextView's internal fetch so the cache key matches.
   const {
     passage: fetchedPassage,
     loading: fetchingPassage,
@@ -915,6 +915,7 @@ function Content() {
   function handleNoteIndicatorPress(reference: BibleReaderReference) {
     if (!renderedReference || notes.flow) return;
     const verse = getIndicatorVerse(reference);
+    if (verse === null) return;
     if (noteIndicators.getSavedNotes([verse]).length === 0) return;
     const focusTarget =
       readerRef.current?.querySelector<HTMLElement>(
@@ -1166,7 +1167,7 @@ function Content() {
             )}
           >
             <ReuseShadowBoundary>
-              <BibleTextView
+              <ReaderBibleTextView
                 ref={readerRef}
                 reference={usfmReference}
                 versionId={versionId}

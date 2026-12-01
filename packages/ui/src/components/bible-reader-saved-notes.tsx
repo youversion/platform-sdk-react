@@ -6,6 +6,7 @@ import i18n from '@/i18n';
 import { highlightFillColorMix } from '@/lib/highlight-colors';
 import { buildVerseReference } from '@/lib/verse-share';
 import { Button } from './ui/button';
+import { Badge } from './ui/badge';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
 import { EyeIcon } from './icons/eye';
 import { XIcon } from './icons/x';
@@ -72,10 +73,10 @@ function SavedNoteCard({
             }}
           />
         </h3>
-        <span className="yv:inline-flex yv:shrink-0 yv:items-center yv:gap-1 yv:rounded-full yv:border yv:border-input yv:px-2 yv:py-0.5 yv:text-xs yv:font-medium yv:leading-4">
+        <Badge variant="outline" className="yv:border-input yv:leading-4">
           <EyeIcon slashed={note.status !== 'public'} aria-hidden="true" className="yv:size-3" />
           {note.status === 'public' ? t('notesPublic') : t('notesPrivate')}
-        </span>
+        </Badge>
       </div>
       {note.content && (
         <div className="yv:rounded-[8px] yv:bg-(--yv-gray-10) yv:p-4 yv:dark:bg-muted">
