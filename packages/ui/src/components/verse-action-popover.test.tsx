@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
@@ -328,82 +328,78 @@ describe('VerseActionPopover', () => {
     });
   });
 
-  describe('Color-aware swatch labels', () => {
-    const COLOR_NAMES = ['yellow', 'green', 'blue', 'orange', 'pink', 'purple'];
+  const COLOR_NAMES = ['yellow', 'green', 'blue', 'orange', 'pink', 'purple'];
 
-    function swatchLabels(): string[] {
-      // Unnamed lookup: the group's own name is localized in the locale tests.
-      const colorGroup = screen.getByRole('group');
-      return Array.from(colorGroup.querySelectorAll('button')).map(
-        (btn) => btn.getAttribute('aria-label') ?? '',
-      );
-    }
+  function swatchLabels(): string[] {
+    // Unnamed lookup: the group's own name is localized in the locale tests.
+    const colorGroup = screen.getByRole('group');
+    return Array.from(colorGroup.querySelectorAll('button')).map(
+      (btn) => btn.getAttribute('aria-label') ?? '',
+    );
+  }
 
-    function expectNoRawPlaceholders(labels: string[]) {
-      for (const label of labels) expect(label).not.toMatch(/\{\{|\}\}/);
-    }
+  function expectNoRawPlaceholders(labels: string[]) {
+    for (const label of labels) expect(label).not.toMatch(/\{\{|\}\}/);
+  }
 
-    afterEach(async () => {
-      await act(() => i18n.changeLanguage('en'));
-    });
+  it('names every palette color on the add swatches', () => {
+    render(<VerseActionPopover {...createDefaultProps()} selectedVerses={[1]} />);
 
-    it('names every palette color on the add swatches', () => {
-      render(<VerseActionPopover {...createDefaultProps()} selectedVerses={[1]} />);
+    const labels = swatchLabels();
+    expect(labels).toEqual(COLOR_NAMES.map((name) => `Add ${name} highlight`));
+    expectNoRawPlaceholders(labels);
+  });
 
-      const labels = swatchLabels();
-      expect(labels).toEqual(COLOR_NAMES.map((name) => `Add ${name} highlight`));
-      expectNoRawPlaceholders(labels);
-    });
+  it('names every palette color on the remove swatches', () => {
+    const highlightedVerses = Object.fromEntries(
+      HIGHLIGHT_COLORS.map((color, index) => [index + 1, color]),
+    );
 
-    it('names every palette color on the remove swatches', () => {
-      const highlightedVerses = Object.fromEntries(
-        HIGHLIGHT_COLORS.map((color, index) => [index + 1, color]),
-      );
+    render(
+      <VerseActionPopover
+        {...createDefaultProps()}
+        activeHighlights={new Set<string>(HIGHLIGHT_COLORS)}
+        selectedVerses={[1, 2, 3, 4, 5, 6]}
+        highlightedVerses={highlightedVerses}
+      />,
+    );
 
-      render(
-        <VerseActionPopover
-          {...createDefaultProps()}
-          activeHighlights={new Set<string>(HIGHLIGHT_COLORS)}
-          selectedVerses={[1, 2, 3, 4, 5, 6]}
-          highlightedVerses={highlightedVerses}
-        />,
-      );
+    const labels = swatchLabels();
+    expect(labels).toEqual(COLOR_NAMES.map((name) => `Remove ${name} highlight`));
+    expectNoRawPlaceholders(labels);
+  });
 
-      const labels = swatchLabels();
-      expect(labels).toEqual(COLOR_NAMES.map((name) => `Remove ${name} highlight`));
-      expectNoRawPlaceholders(labels);
-    });
+  it('names a saved palette color stored with uppercase hex and a leading #', () => {
+    render(
+      <VerseActionPopover
+        {...createDefaultProps()}
+        activeHighlights={new Set(['#FFEC5B'])}
+        selectedVerses={[1]}
+        highlightedVerses={{ 1: '#FFEC5B' }}
+      />,
+    );
 
-    it('names a saved palette color stored with uppercase hex and a leading #', () => {
-      render(
-        <VerseActionPopover
-          {...createDefaultProps()}
-          activeHighlights={new Set(['#FFEC5B'])}
-          selectedVerses={[1]}
-          highlightedVerses={{ 1: '#FFEC5B' }}
-        />,
-      );
+    expect(swatchLabels()[0]).toBe('Remove yellow highlight');
+  });
 
-      expect(swatchLabels()[0]).toBe('Remove yellow highlight');
-    });
+  it('keeps the generic clear label for a saved non-palette color', () => {
+    render(
+      <VerseActionPopover
+        {...createDefaultProps()}
+        activeHighlights={new Set(['fffe00'])}
+        selectedVerses={[1]}
+        highlightedVerses={{ 1: 'fffe00' }}
+      />,
+    );
 
-    it('keeps the generic clear label for a saved non-palette color', () => {
-      render(
-        <VerseActionPopover
-          {...createDefaultProps()}
-          activeHighlights={new Set(['fffe00'])}
-          selectedVerses={[1]}
-          highlightedVerses={{ 1: 'fffe00' }}
-        />,
-      );
+    const labels = swatchLabels();
+    expect(labels[0]).toBe('Clear highlight');
+    expect(labels.slice(1)).toEqual(COLOR_NAMES.map((name) => `Add ${name} highlight`));
+    expectNoRawPlaceholders(labels);
+  });
 
-      const labels = swatchLabels();
-      expect(labels[0]).toBe('Clear highlight');
-      expect(labels.slice(1)).toEqual(COLOR_NAMES.map((name) => `Add ${name} highlight`));
-      expectNoRawPlaceholders(labels);
-    });
-
-    it('uses the active locale for the template and the color name', async () => {
+  it('uses the active locale for the template and the color name', async () => {
+    try {
       await act(() => i18n.changeLanguage('es'));
       render(
         <VerseActionPopover
@@ -418,11 +414,24 @@ describe('VerseActionPopover', () => {
       expect(labels[0]).toBe('Quitar resaltado amarillo');
       expect(labels[1]).toBe('Agregar resaltado amarillo');
       expectNoRawPlaceholders(labels);
-    });
+    } finally {
+      await act(() => i18n.changeLanguage('en'));
+    }
+  });
 
-    it('keeps the localized generic labels when the locale has no color names', async () => {
-      // German ships apply/clear but not the color-aware strings yet. Falling back
-      // to English "Add yellow highlight" would be worse than the German label.
+  it('keeps the localized generic labels when the locale has no color names', async () => {
+    const previousDe: unknown = i18n.getResourceBundle('de', 'translation');
+    try {
+      i18n.addResourceBundle(
+        'de',
+        'translation',
+        {
+          applyHighlightAriaLabel: 'Hervorhebung anwenden',
+          clearHighlightAriaLabel: 'Hervorhebung entfernen',
+        },
+        false,
+        true,
+      );
       await act(() => i18n.changeLanguage('de'));
       render(
         <VerseActionPopover
@@ -436,7 +445,10 @@ describe('VerseActionPopover', () => {
       const labels = swatchLabels();
       expect(labels[0]).toBe('Hervorhebung entfernen');
       expect(labels.slice(1)).toEqual(Array(6).fill('Hervorhebung anwenden'));
-    });
+    } finally {
+      i18n.addResourceBundle('de', 'translation', previousDe, false, true);
+      await act(() => i18n.changeLanguage('en'));
+    }
   });
 
   describe('Accessibility', () => {
