@@ -191,7 +191,7 @@ export const SavePassage: Story = {
     );
     const { composer } = await openComposer(root, 'John 1:1,3-4');
     await expect(composer.getByRole('textbox', { name: 'Add Note…' })).toHaveValue('');
-    await expect(composer.getByRole('combobox')).toHaveValue('private');
+    await expect(composer.getByRole('combobox', { name: 'Visibility' })).toHaveValue('private');
     await expect(composer.getByRole('combobox').querySelectorAll('option')).toHaveLength(2);
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await expect(await saved.promise).toEqual({
@@ -303,7 +303,7 @@ export const EditAndRetry: Story = {
 
     await userEvent.selectOptions(composer.getByRole('combobox'), 'public');
     await confirmDirty();
-    await expect(composer.getByRole('combobox')).toHaveValue('public');
+    await expect(composer.getByRole('combobox', { name: 'Visibility' })).toHaveValue('public');
     const privacy = composer.getByRole('combobox');
     privacy.focus();
     await verifyNativeBrowserKey('{Escape}', async () => {
