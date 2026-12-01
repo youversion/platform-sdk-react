@@ -8,7 +8,7 @@ function markerKey({ versionId, passageId }: BibleReaderReference): string {
 
 export function BibleReaderPage() {
   const defaultLanguageId = import.meta.env.VITE_YVP_DEFAULT_LANGUAGE_ID?.trim() || undefined;
-  const [markers, setMarkers] = useState(() => new Set(['3034:JHN.1.3']));
+  const [markers, setMarkers] = useState(() => new Set<string>());
   const [openedMarker, setOpenedMarker] = useState<string>();
   const [customActions, setCustomActions] = useState(false);
 
