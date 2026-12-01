@@ -73,10 +73,7 @@ function Collections({ catalog }: { catalog: VideoCatalog }) {
   });
   return (
     <>
-      {/* Same row height as the Images page, where the tabs share a row with the search field. */}
-      <div className="flex sm:min-h-12 sm:items-center">
-        <ContentTabs current="videos" />
-      </div>
+      <ContentTabs current="videos" />
       <LoadState
         state={state}
         retry={retry}

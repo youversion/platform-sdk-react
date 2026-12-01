@@ -197,7 +197,10 @@ export function ImagesPage({
     <DestinationPage title="Content" wide>
       <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
         <ContentTabs current="images" />
-        <div className="flex w-full gap-2 sm:w-auto">
+        {/* The 48px controls hang 9px above and below the 30px tabs, so the row stays the tabs'
+            height: the tabs sit where Videos and Examples put them, and the controls center on
+            them. */}
+        <div className="flex w-full gap-2 sm:-my-[9px] sm:w-auto">
           <LanguageMenu
             value={request.language}
             onChange={(language) => setRequest({ ...request, language, token: null })}
