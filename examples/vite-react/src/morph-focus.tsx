@@ -55,16 +55,8 @@ export function nextMorph(name: string | null, previous: Morph): Morph {
   return { name, origin };
 }
 
-/** `view-transition-name` of the Content tab underline while it slides between pages. */
-export const TAB_UNDERLINE = 'content-tab-underline';
-
 /** Going deeper morphs the item opened; going back morphs the item being left. */
 export function morphFocusFor(from: AppRoute, to: AppRoute): string | null {
-  // Switching Videos and Images morphs only the tab underline.
-  if (from.destination === 'content' && to.destination === 'content') {
-    const fromImages = from.view.kind === 'images';
-    if (fromImages !== (to.view.kind === 'images')) return TAB_UNDERLINE;
-  }
   const focus = depth(to) >= depth(from) ? to : from;
   if (focus.destination !== 'content') return null;
   const view = focus.view;

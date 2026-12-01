@@ -6,6 +6,7 @@ import { NavigationDemoPage } from '@/pages/NavigationDemoPage';
 import type { ReaderCommand } from '@/reader-command';
 import { formatHash, type ExampleId } from '@/routes';
 import { SegmentedControl } from '@/components/segmented-control';
+import { UnderlineTabs } from '@/components/underline-tabs';
 
 const cards = [
   {
@@ -36,7 +37,17 @@ const cards = [
 const exampleTypes = [
   { value: 'cards', label: 'Cards' },
   { value: 'navigation', label: 'Navigate' },
-];
+] as const;
+
+/** The same choice as links for the desktop underline tabs. */
+const exampleTabs = [
+  { id: 'cards', label: 'Cards', href: formatHash({ destination: 'examples', exampleId: null }) },
+  {
+    id: 'navigation',
+    label: 'Navigate',
+    href: formatHash({ destination: 'examples', exampleId: 'navigation' }),
+  },
+] as const;
 
 export function ExamplesPage({
   showNavigation,
@@ -47,9 +58,17 @@ export function ExamplesPage({
 }) {
   return (
     <DestinationPage title="Examples" wide>
+      {/* Underline tabs on wide screens, the segmented pill on phones. */}
+      <div className="hidden md:block">
+        <UnderlineTabs
+          label="Example type"
+          tabs={exampleTabs}
+          value={showNavigation ? 'navigation' : 'cards'}
+        />
+      </div>
       <SegmentedControl
         aria-label="Example type"
-        className="self-start"
+        className="self-start md:hidden"
         items={exampleTypes}
         value={showNavigation ? 'navigation' : 'cards'}
         onValueChange={(value) => {

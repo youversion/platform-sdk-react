@@ -81,8 +81,7 @@ function App() {
       if (canonical !== href) window.history.replaceState(window.history.state, '', canonical);
       const current = currentRoute.current;
       if (sameRoute(current, next)) return;
-      // Switching Videos and Images morphs the tab underline; opening or leaving a collection
-      // morphs its artwork between the grid and the collection page.
+      // Opening or leaving a collection or a video morphs the artwork that was clicked.
       const morphs = morphsContent(current, next);
       // Name only the artwork that morphs before the old page is captured. This render resets
       // currentRoute, so the route is recorded after it.
@@ -179,11 +178,13 @@ function screenBody(
       const showImages = route.destination === 'content' && route.view.kind === 'images';
       return (
         <>
-          <div hidden={showImages} className="tab-panel">
+          {/* No panel fade: the title and tabs sit in the same place on both panels, so only the
+              underline slides (UnderlineTabs' continueFrom) and the content below fades in. */}
+          <div hidden={showImages}>
             <VideosPage view={content.videoView} onReadInBible={readImageInBible} />
           </div>
           {content.imagesVisited ? (
-            <div hidden={!showImages} className="tab-panel">
+            <div hidden={!showImages}>
               <ImagesPage
                 imageId={content.imageId}
                 active={showImages}
@@ -254,11 +255,10 @@ function KeptScreen({
 function morphsContent(from: AppRoute, to: AppRoute): boolean {
   if (from.destination !== 'content' || to.destination !== 'content') return false;
   const kinds = new Set([from.view.kind, to.view.kind]);
-  const tabSwitch = (from.view.kind === 'images') !== (to.view.kind === 'images');
   // Moving between the Videos grid, a collection, and a video morphs their shared artwork.
   const videoFlow = !kinds.has('images') && formatHash(from) !== formatHash(to);
   return (
-    (tabSwitch || videoFlow) &&
+    videoFlow &&
     'startViewTransition' in document &&
     !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );

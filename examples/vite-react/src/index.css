@@ -175,7 +175,7 @@
 
 /* Text tabs: the underline slides to the selected tab and the new panel fades in. */
 .tab-underline {
-  transform: translateX(var(--underline-x)) scaleX(var(--underline-width));
+  transform: translateX(var(--underline-x)) scaleX(var(--underline-scale));
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -218,11 +218,6 @@
 }
 
 /* Content tabs: the underline morphs between the Videos and Images pages (App.tsx). */
-::view-transition-group(content-tab-underline) {
-  animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.77, 0, 0.175, 1);
-}
-
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: 160ms;

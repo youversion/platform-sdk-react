@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Search, SearchX, SquarePlay } from 'lucide-react';
+import { CircleX, Search, SearchX, SquarePlay } from 'lucide-react';
 import type { ContentLibraryVideo } from '@youversion/platform-react-ui';
 import { EmptyState, outlinePill } from '@/components/empty-state';
 import { ExampleHeader, ExamplePage } from '@/components/example-header';
@@ -60,6 +60,21 @@ export function VideoCardsPage() {
               value={input}
               onChange={(event) => setInput(event.target.value)}
             />
+            {input ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                onClick={(event) => {
+                  setInput('');
+                  setQuery(null);
+                  setSelectedId(null);
+                  event.currentTarget.form?.querySelector('input')?.focus();
+                }}
+              >
+                <CircleX className="size-5" aria-hidden="true" />
+              </button>
+            ) : null}
           </form>
         }
       />
