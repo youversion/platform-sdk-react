@@ -541,8 +541,9 @@ export function useBibleReaderNote({
         const status = getHttpStatus(error);
         const deniedToken = status === 401 || status === 403 ? (patchToken ?? token) : undefined;
         const rejected = status !== undefined && NOTE_REJECTION_STATUSES.includes(status);
-        // A 413 on create permits corrected fields under the same request ID.
-        const keepSubmission = !rejected || (recovery !== undefined && status !== 413);
+        // Definitive validation rejections permit corrected fields under the same request ID.
+        const invalidSubmission = status === 400 || status === 413 || status === 422;
+        const keepSubmission = !rejected || (recovery !== undefined && !invalidSubmission);
         // A lost update may already have changed the note. Retry the desired
         // fields against this ID, even if the user restored the create values.
         if (savedNote && patchToken && text && !rejected) {

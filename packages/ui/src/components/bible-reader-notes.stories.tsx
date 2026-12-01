@@ -206,7 +206,7 @@ export const SavePassage: Story = {
     );
     const { composer } = await openComposer(root, 'John 1:1,3-4');
     await expect(composer.getByRole('textbox', { name: 'Add Note…' })).toHaveValue('');
-    await expect(composer.getByRole('combobox')).toHaveValue('private');
+    await expect(composer.getByRole('combobox', { name: 'Visibility' })).toHaveValue('private');
     await expect(composer.getByRole('combobox').querySelectorAll('option')).toHaveLength(2);
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await expect(await saved.promise).toEqual({
@@ -231,15 +231,16 @@ export const EditAndRetry: Story = {
     const requests: NoteRequest[] = [];
     const updates: Pick<NoteRequest, 'content' | 'status' | 'color'>[] = [];
     let stored: NoteRequest | undefined;
+    const validationFailures = [400, 422, 413].flatMap((status) => [
+      HttpResponse.error(),
+      new HttpResponse(null, { status }),
+    ]);
     getWorker().use(
       http.post<never, NoteRequest>('*/v1/notes', async ({ request }) => {
         const body = await request.json();
         requests.push(body);
-        if (body.content === 'Rejected thought') {
-          return requests.length === 1
-            ? HttpResponse.error()
-            : new HttpResponse(null, { status: 413 });
-        }
+        const failure = validationFailures.shift();
+        if (failure) return failure;
         if (stored) return noteResponse(stored);
         stored = body;
         return HttpResponse.error();
@@ -317,7 +318,7 @@ export const EditAndRetry: Story = {
 
     await userEvent.selectOptions(composer.getByRole('combobox'), 'public');
     await confirmDirty();
-    await expect(composer.getByRole('combobox')).toHaveValue('public');
+    await expect(composer.getByRole('combobox', { name: 'Visibility' })).toHaveValue('public');
     const privacy = composer.getByRole('combobox');
     privacy.focus();
     await verifyNativeBrowserKey('{Escape}', async () => {
@@ -337,29 +338,21 @@ export const EditAndRetry: Story = {
       palette.map((color) => `${color === 'orange' ? 'Remove' : 'Add'} ${color} highlight`),
     );
 
-    await fillEditor(editor, 'Rejected thought');
     await userEvent.selectOptions(composer.getByRole('combobox'), 'public');
-    await userEvent.click(composer.getByRole('button', { name: 'Save' }));
-    await expect(await composer.findByRole('alert')).toBeVisible();
+    for (const status of [400, 422, 413]) {
+      const rejectedText = `Rejected thought ${status}`;
+      await fillEditor(editor, rejectedText);
+      await userEvent.click(composer.getByRole('button', { name: 'Save' }));
+      await expect(await composer.findByRole('alert')).toBeVisible();
+      await expect(requests.at(-1)?.content).toBe(rejectedText);
+      await fillEditor(editor, 'First thought ');
+      await userEvent.click(composer.getByRole('button', { name: 'Save' }));
+      await expect(await composer.findByRole('alert')).toBeVisible();
+      await expect(requests.at(-1)?.content).toBe(rejectedText);
+    }
 
-    await fillEditor(editor, 'First thought ');
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
-    await waitFor(() =>
-      expect(requests.map(({ content }) => content)).toEqual([
-        'Rejected thought',
-        'Rejected thought',
-      ]),
-    );
-    await expect(await composer.findByRole('alert')).toBeVisible();
-
-    await userEvent.click(composer.getByRole('button', { name: 'Save' }));
-    await waitFor(() =>
-      expect(requests.map(({ content }) => content)).toEqual([
-        'Rejected thought',
-        'Rejected thought',
-        'First thought ',
-      ]),
-    );
+    await waitFor(() => expect(requests.at(-1)?.content).toBe('First thought '));
     await expect(await composer.findByRole('alert')).toBeVisible();
     await expect(editor).toHaveValue('First thought ');
     await expect(selected).toHaveAttribute('aria-pressed', 'true');
@@ -398,8 +391,10 @@ export const EditAndRetry: Story = {
       passage: { bible_id: 111, passage_id: 'JHN.1.2' },
     };
     await expect(requests).toEqual([
-      { ...common, content: 'Rejected thought' },
-      { ...common, content: 'Rejected thought' },
+      ...[400, 422, 413].flatMap((status) => [
+        { ...common, content: `Rejected thought ${status}` },
+        { ...common, content: `Rejected thought ${status}` },
+      ]),
       { ...common, content: 'First thought ' },
       { ...common, content: 'First thought ' },
     ]);

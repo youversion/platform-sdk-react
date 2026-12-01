@@ -42,9 +42,8 @@ export function BibleReaderNotesComposer({
   bookName,
 }: NotesComposerProps): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
-  const visibilityName = useId();
+  const referenceId = useId();
   const discardDescriptionId = useId();
-  const referenceId = `${visibilityName}-reference`;
   const formRef = useRef<HTMLFormElement>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const stayButtonRef = useRef<HTMLButtonElement>(null);
@@ -147,19 +146,15 @@ export function BibleReaderNotesComposer({
             )}
             <select
               disabled={saving}
-              aria-labelledby={`${visibilityName}-private ${visibilityName}-public`}
+              aria-label={t('notesVisibilityAriaLabel')}
               value={draft.visibility}
               onChange={(event) =>
                 onChange({ visibility: NoteVisibilitySchema.parse(event.currentTarget.value) })
               }
               className="yv:h-7 yv:appearance-none yv:rounded-full yv:border yv:border-input yv:bg-card yv:ps-7 yv:pe-3 yv:text-xs yv:font-medium yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring yv:disabled:opacity-50"
             >
-              <option id={`${visibilityName}-private`} value="private">
-                {t('notesPrivate')}
-              </option>
-              <option id={`${visibilityName}-public`} value="public">
-                {t('notesPublic')}
-              </option>
+              <option value="private">{t('notesPrivate')}</option>
+              <option value="public">{t('notesPublic')}</option>
             </select>
           </div>
         </div>
