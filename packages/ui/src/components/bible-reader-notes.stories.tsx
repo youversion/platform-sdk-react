@@ -20,6 +20,7 @@ import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 import * as z from 'zod/mini';
 import spanish from '@/i18n/locales/es.json';
 import { globalHandlers } from '@/test/mocks/handlers';
+import { YvComponentStyles } from '@/lib/yv-styles-components';
 import mockPassages from '@/test/mock-data/passages.json';
 import {
   getBackgroundColorChannels,
@@ -29,6 +30,7 @@ import {
 } from '@/test/storybook-dom';
 import { BibleReader } from './bible-reader';
 import { BibleReaderNavigation } from './bible-reader-navigation';
+import { BibleReaderSavedNotesDrawer } from './bible-reader-saved-notes';
 import { BibleTextView } from './verse';
 import { YouVersionProvider } from './YouVersionProvider';
 
@@ -426,6 +428,40 @@ const singleNote = {
   content: 'One verse only',
   status: 'public',
   created_dt: rangeNote.created_dt,
+};
+
+export const SavedNoteCards: Story = {
+  render: (_args, { globals }) => (
+    <>
+      <YvComponentStyles />
+      <BibleReaderSavedNotesDrawer
+        reference="John 1:2"
+        theme={globals.theme === 'dark' ? 'dark' : 'light'}
+        restoreFocusTarget={null}
+        onDismiss={fn()}
+        bookName="John"
+        chapter="1"
+        notes={[
+          {
+            note: {
+              ...rangeNote,
+              passage: { version_id: 111, passage_id: rangeNote.passage.passage_id },
+              status: 'private',
+            },
+            verses: [1, 2, 4],
+          },
+          {
+            note: {
+              ...singleNote,
+              passage: { version_id: 111, passage_id: singleNote.passage.passage_id },
+              status: 'public',
+            },
+            verses: [2],
+          },
+        ]}
+      />
+    </>
+  ),
 };
 
 export const OpensPreviouslySavedNotes: Story = {

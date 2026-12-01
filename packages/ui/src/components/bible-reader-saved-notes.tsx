@@ -46,7 +46,7 @@ function SavedNoteCard({
         <h3 id={titleId} dir="auto" className="yv:text-sm yv:font-medium">
           {t('notesAddedNoteOn', { date: passage })}
         </h3>
-        <span className="yv:shrink-0 yv:text-xs yv:text-muted-foreground">
+        <span className="yv:shrink-0 yv:rounded-full yv:border yv:border-input yv:px-2 yv:py-0.5 yv:text-xs yv:font-medium">
           {note.status === 'public' ? t('notesPublic') : t('notesPrivate')}
         </span>
       </div>
