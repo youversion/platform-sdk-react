@@ -1,5 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
-import { flushSync } from 'react-dom';
+import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 
 export interface UnderlineTab<Id extends string> {
   readonly id: Id;
@@ -36,68 +35,48 @@ export function UnderlineTabs<Id extends string>({
   panelId?: string;
 }) {
   const list = useRef<HTMLDivElement | null>(null);
-  // Left edge and width of the selected tab; null until measured on screen. It slides only when
-  // the selection changes or it continues from a twin tab bar; first paint, resizes, and late
-  // font loads place it without motion.
-  const [underline, setUnderline] = useState<Underline | null>(null);
+  // The bar sits inside the selected tab, so CSS keeps it under the text through resizes and
+  // font loads. When the selection changes, or a twin tab bar is just shown, it slides from
+  // where the underline last was (FLIP). First paint and resizes place it without motion.
+  const last = useRef<Spot | null>(null);
   const shownValue = useRef<Id | null>(null);
   const hidden = useRef(true);
-  // Target of a slide-in from a twin tab bar that is about to start.
-  const slideTarget = useRef<{ x: number; width: number } | null>(null);
   useLayoutEffect(() => {
-    let frame = 0;
-    const measure = (update: (apply: () => void) => void) => {
-      const selected = list.current?.querySelector<HTMLElement>('[data-selected]');
-      // A hidden screen measures 0px; remember it, and wait until it is shown again.
-      if (!selected || selected.offsetWidth === 0) {
+    const place = () => {
+      const tab = list.current?.querySelector<HTMLElement>('[data-selected]');
+      const bar = tab?.querySelector<HTMLElement>('.tab-underline');
+      // A hidden screen measures 0px; remember it, and slide in from the twin once shown.
+      if (!tab || !bar || tab.offsetWidth === 0) {
         hidden.current = true;
         return;
       }
+      const to = { x: tab.offsetLeft, width: tab.offsetWidth };
       const changed = shownValue.current !== null && shownValue.current !== value;
+      const from = changed
+        ? last.current
+        : hidden.current && continueFrom !== undefined
+          ? lastSpot.get(continueFrom)
+          : undefined;
+      last.current = to;
       shownValue.current = value;
-      const x = selected.offsetLeft;
-      const width = selected.getBoundingClientRect().width;
-      const shown = hidden.current;
       hidden.current = false;
-      const twin = continueFrom === undefined ? undefined : lastUnderline.get(continueFrom);
-      if (continueFrom !== undefined) lastUnderline.set(continueFrom, { x, width });
-      if (shown && twin && (twin.x !== x || twin.width !== width)) {
-        // Just shown: paint at the twin's spot, then slide from there on the next frame.
-        slideTarget.current = { x, width };
-        update(() => setUnderline({ ...twin, slide: false }));
-        cancelAnimationFrame(frame);
-        frame = requestAnimationFrame(() => {
-          frame = requestAnimationFrame(() => {
-            slideTarget.current = null;
-            setUnderline({ x, width, slide: true });
-          });
-        });
-        return;
-      }
-      // The same spot as a slide-in about to start (the observer's first callback): leave it.
-      const pending = slideTarget.current;
-      if (pending && pending.x === x && pending.width === width) return;
-      // A repeat measurement at the same spot keeps a slide that is under way; only a real move
-      // without a new selection lands without motion.
-      update(() =>
-        setUnderline((previous) => ({
-          x,
-          width,
-          slide:
-            changed || (previous?.slide === true && previous.x === x && previous.width === width),
-        })),
+      if (continueFrom !== undefined) lastSpot.set(continueFrom, to);
+      if (!from || (from.x === to.x && from.width === to.width)) return;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      bar.animate(
+        [
+          { transform: `translateX(${from.x - to.x}px) scaleX(${from.width / to.width})` },
+          { transform: 'none' },
+        ],
+        { duration: 260, easing: 'cubic-bezier(0.77, 0, 0.175, 1)' },
       );
     };
-    measure((apply) => apply());
-    // A hidden screen measures 0px; observing the list re-measures once it is shown again,
-    // and on any resize, even one that happened while this screen was hidden. The observer runs
-    // after layout and before paint, so its update renders at once rather than a frame late.
-    const observer = new ResizeObserver(() => measure(flushSync));
+    place();
+    // Re-place when a hidden screen is shown again; the observer runs after layout and before
+    // paint, so the slide starts on the first frame.
+    const observer = new ResizeObserver(place);
     if (list.current) observer.observe(list.current);
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-    };
+    return () => observer.disconnect();
   }, [value, continueFrom]);
 
   const links = tabs.some((tab) => tab.href !== undefined);
@@ -136,8 +115,15 @@ export function UnderlineTabs<Id extends string>({
         const selected = tab.id === value;
         const common = {
           'data-selected': selected ? '' : undefined,
-          className: `pb-0.5 hover:text-foreground ${selected ? 'font-semibold' : 'text-foreground/80'}`,
+          className: `relative pb-0.5 hover:text-foreground ${selected ? 'font-semibold' : 'text-foreground/80'}`,
         };
+        // Spans the tab's own width; -bottom-1 puts it on the list's bottom edge, under pb-1.
+        const bar = selected ? (
+          <span
+            aria-hidden="true"
+            className="tab-underline pointer-events-none absolute inset-x-0 -bottom-1 h-0.5 origin-left bg-[#ff3d4d]"
+          />
+        ) : null;
         return tab.href !== undefined ? (
           <a
             key={tab.id}
@@ -147,6 +133,7 @@ export function UnderlineTabs<Id extends string>({
             {...common}
           >
             {tab.label}
+            {bar}
           </a>
         ) : (
           <button
@@ -160,36 +147,18 @@ export function UnderlineTabs<Id extends string>({
             {...common}
           >
             {tab.label}
+            {bar}
           </button>
         );
       })}
-      {underline === null ? null : (
-        <span
-          aria-hidden="true"
-          style={underlineStyle(underline)}
-          className={`tab-underline pointer-events-none absolute bottom-0 left-0 h-0.5 w-[100px] origin-left bg-[#ff3d4d] ${underline.slide ? 'slide' : ''}`}
-        />
-      )}
     </div>
   );
 }
 
-interface Underline {
+interface Spot {
   readonly x: number;
   readonly width: number;
-  readonly slide: boolean;
 }
 
 /** Last underline spot of each `continueFrom` key, so a twin tab bar can slide on from it. */
-const lastUnderline = new Map<string, { x: number; width: number }>();
-
-/**
- * A 100px bar scaled to the tab's width. Scaling a 1px bar instead lets browsers round that 1px
- * to whole device pixels first (Safari, zoomed pages), which made the line overshoot the text.
- */
-function underlineStyle({
-  x,
-  width,
-}: Underline): CSSProperties & Record<'--underline-x' | '--underline-scale', string> {
-  return { '--underline-x': `${x}px`, '--underline-scale': `${width / 100}` };
-}
+const lastSpot = new Map<string, Spot>();

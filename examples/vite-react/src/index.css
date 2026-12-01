@@ -163,21 +163,9 @@
   }
 
   .rail-indicator,
-  .tab-underline,
   .segment-thumb,
   .tab-bar-selection {
     transition: none;
-  }
-}
-
-/* Text tabs: the underline slides to the selected tab and the new panel fades in. */
-.tab-underline {
-  transform: translateX(var(--underline-x)) scaleX(var(--underline-scale));
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .tab-underline.slide {
-    transition: transform 260ms cubic-bezier(0.77, 0, 0.175, 1);
   }
 }
 
