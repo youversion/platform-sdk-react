@@ -554,7 +554,6 @@ export const RefreshDisplayedChapterAfterNavigation: Story = {
         defaultChapter="1"
         defaultVersionId={111}
         navigation={storyNavigation.parse(loaded.hostNavigation)}
-        verseActionItems={['copy', 'save', 'share', 'highlights']}
       >
         <BibleReader.Content />
       </BibleReader.Root>
