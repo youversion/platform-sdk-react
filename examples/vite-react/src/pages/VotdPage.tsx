@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, ImageOff } from 'lucide-react';
 import {
   BibleClient,
@@ -31,6 +31,12 @@ const tabs = [
 
 type Tab = (typeof tabs)[number]['id'];
 
+interface TabPanel {
+  readonly id: string;
+  readonly role: 'tabpanel';
+  readonly 'aria-label': string | undefined;
+}
+
 const cardSizes = [
   { value: 'default', label: 'Small' },
   { value: 'lg', label: 'Large' },
@@ -48,31 +54,55 @@ export function VotdPage() {
   const [today] = useState(() => new Date());
   const [index, setIndex] = useState(0);
   const [tab, setTab] = useState<Tab>('card');
+  const panelId = useId();
+  const panel: TabPanel = {
+    id: panelId,
+    role: 'tabpanel',
+    'aria-label': tabs.find(({ id }) => id === tab)?.label,
+  };
   const [cardSize, setCardSize] = useState<CardSize>('lg');
   const [selectedLanguage, setLanguage] = useState<Language>(languages[0]);
   const { tag: language, versionId } = selectedLanguage;
   const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + index);
   const day = dayOfYear(date);
-  const [state, retry] = useLoad(`votd:${day}:${language}`, async () => {
-    const api = createApiClient();
-    const languageRanges = [language];
-    const votd = await new BibleClient(api).getVOTD(day, { language_ranges: languageRanges });
-    const client = new ImagesClient(api);
-    // The day's curated image leads the stack, followed by other verse art for its passage.
-    const [curated, related] = await Promise.all([
-      votd.image_id ? client.getImage(votd.image_id) : null,
-      client.getImages({
-        passage_id: votd.passage_id,
-        language_ranges: languageRanges,
-        page_size: STACK_SIZE,
-      }),
-    ]);
-    const images: VerseImage[] = [];
-    for (const image of [curated, ...related.data]) {
-      if (image && !images.some(({ id }) => id === image.id)) images.push(image);
-    }
-    return { passageId: votd.passage_id, images: images.slice(0, STACK_SIZE) };
-  });
+  // The card looks up the day's verse without a language filter, so the label does too: both
+  // name the same passage, and the label doesn't wait on (or fail with) the artwork.
+  const [votd, retryVotd] = useLoad(`votd:${day}`, () =>
+    new BibleClient(createApiClient()).getVOTD(day),
+  );
+  const passageId = votd.status === 'ready' ? votd.data.passage_id : null;
+  const [state, retry] = useLoad(
+    passageId === null ? null : `votd-art:${day}:${language}:${passageId}`,
+    async () => {
+      if (passageId === null) return [];
+      const api = createApiClient();
+      const languageRanges = [language];
+      const client = new ImagesClient(api);
+      // The day's curated image in this language leads the stack, when it shows the same
+      // passage, followed by other verse art for the passage.
+      const [curated, related] = await Promise.all([
+        new BibleClient(api)
+          .getVOTD(day, { language_ranges: languageRanges })
+          .then((localized) =>
+            localized.image_id && localized.passage_id === passageId
+              ? client.getImage(localized.image_id)
+              : null,
+          ),
+        client.getImages({
+          passage_id: passageId,
+          language_ranges: languageRanges,
+          page_size: STACK_SIZE,
+        }),
+      ]);
+      const images: VerseImage[] = [];
+      for (const image of [curated, ...related.data]) {
+        if (image && !images.some(({ id }) => id === image.id)) images.push(image);
+      }
+      return images.slice(0, STACK_SIZE);
+    },
+  );
+  const artwork = votd.status === 'error' ? votd : state;
+  const retryArtwork = votd.status === 'error' ? retryVotd : retry;
 
   return (
     <ExamplePage>
@@ -85,6 +115,7 @@ export function VotdPage() {
           tabs={tabs}
           value={tab}
           onSelect={setTab}
+          panelId={panelId}
           className="gap-6 text-[15px]"
         />
       </ExampleHeader>
@@ -92,26 +123,27 @@ export function VotdPage() {
         {tab === 'card' ? (
           <div
             key="card"
+            {...panel}
             className={`tab-panel flex w-full items-center ${cardSize === 'lg' ? 'max-w-[30rem]' : 'max-w-[22rem]'}`}
           >
             <VerseOfTheDay dayOfYear={day} versionId={versionId} size={cardSize} />
           </div>
         ) : (
-          <CardStack key="image">
-            {state.status === 'loading' ? (
+          <CardStack key="image" panel={panel}>
+            {artwork.status === 'loading' ? (
               <div
                 role="status"
                 aria-label="Loading images"
                 className="size-full animate-pulse rounded-[1.25rem] bg-muted"
               />
-            ) : state.status === 'error' ? (
+            ) : artwork.status === 'error' ? (
               <ErrorState
                 subject="the artwork"
                 offlineHint="load verse art"
-                retry={retry}
+                retry={retryArtwork}
                 className={stackCardFrame}
               />
-            ) : state.data.images.length === 0 ? (
+            ) : artwork.data.length === 0 ? (
               <EmptyState
                 className={stackCardFrame}
                 icon={<ImageOff aria-hidden="true" />}
@@ -121,8 +153,8 @@ export function VotdPage() {
             ) : (
               <ImageStack
                 key={`${day}:${language}`}
-                images={state.data.images}
-                alt={`Verse of the day artwork for ${readableReference(state.data.passageId)}`}
+                images={artwork.data}
+                alt={`Verse of the day artwork for ${readableReference(passageId ?? '')}`}
               />
             )}
           </CardStack>
@@ -136,9 +168,9 @@ export function VotdPage() {
               Verse of the day
             </p>
             <h2 className="min-h-[1.5625rem] text-[1.5625rem]/none font-bold tracking-tight">
-              {state.status === 'ready' ? (
-                <PassageLabel passageId={state.data.passageId} versionId={versionId} spinner />
-              ) : state.status === 'loading' ? (
+              {passageId !== null ? (
+                <PassageLabel passageId={passageId} versionId={versionId} spinner />
+              ) : votd.status === 'loading' ? (
                 <ReferenceSpinner />
               ) : null}
             </h2>
@@ -196,9 +228,11 @@ export function VotdPage() {
 }
 
 /** The area the image deck sits in: tall enough for 9:16 wallpapers, with room for controls. */
-function CardStack({ children }: { children: ReactNode }) {
+function CardStack({ panel, children }: { panel: TabPanel; children: ReactNode }) {
   return (
-    <div className="tab-panel mb-10 h-[min(40rem,72dvh)] w-full max-w-[30rem] p-5">{children}</div>
+    <div {...panel} className="tab-panel mb-10 h-[min(40rem,72dvh)] w-full max-w-[30rem] p-5">
+      {children}
+    </div>
   );
 }
 

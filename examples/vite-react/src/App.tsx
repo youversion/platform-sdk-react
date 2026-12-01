@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { BibleReaderNavigation } from '@youversion/platform-react-ui';
 import { DesktopDestinationNav, MobileDestinationNav } from '@/components/destination-nav';
@@ -10,7 +10,7 @@ import { ProfilePage } from '@/pages/ProfilePage';
 import { VideoCardsPage } from '@/pages/VideoCardsPage';
 import { VideosPage } from '@/pages/VideosPage';
 import { VotdPage } from '@/pages/VotdPage';
-import { MorphFocus, morphFocusFor, nextMorph, noteMorphClick, type Morph } from '@/morph-focus';
+import { MorphFocus, nextMorph, noteMorphClick, type Morph } from '@/morph-focus';
 import { applyReaderCommand, SAMPLE_BIBLE_VERSION_ID, type ReaderCommand } from '@/reader-command';
 import {
   formatHash,
@@ -85,10 +85,7 @@ function App() {
       const morphs = morphsContent(current, next);
       // Name only the artwork that morphs before the old page is captured. This render resets
       // currentRoute, so the route is recorded after it.
-      if (morphs)
-        flushSync(() =>
-          setMorphFocus((previous) => nextMorph(morphFocusFor(current, next), previous)),
-        );
+      if (morphs) flushSync(() => setMorphFocus((previous) => nextMorph(current, next, previous)));
       // hashchange and popstate both fire for one navigation; the second must see this route.
       currentRoute.current = next;
       if (morphs) {
@@ -180,9 +177,9 @@ function screenBody(
         <>
           {/* No panel fade: the title and tabs sit in the same place on both panels, so only the
               underline slides (UnderlineTabs' continueFrom) and the content below fades in. */}
-          <div hidden={showImages}>
+          <PausedWhenHidden hidden={showImages}>
             <VideosPage view={content.videoView} onReadInBible={readImageInBible} />
-          </div>
+          </PausedWhenHidden>
           {content.imagesVisited ? (
             <div hidden={!showImages}>
               <ImagesPage
@@ -227,13 +224,7 @@ function KeptScreen({
   children: ReactNode;
 }) {
   const screen = useRef<HTMLDivElement | null>(null);
-  // Screens stay mounted while hidden, so stop any video or audio playing on one when it is left.
-  useEffect(() => {
-    if (active) return;
-    for (const media of screen.current?.querySelectorAll('video, audio') ?? []) {
-      if (media instanceof HTMLMediaElement) media.pause();
-    }
-  }, [active]);
+  usePauseWhenHidden(screen, !active);
   return (
     <div
       ref={screen}
@@ -250,6 +241,27 @@ function KeptScreen({
       {children}
     </div>
   );
+}
+
+/** A pane that stays mounted while hidden, such as Videos behind Images. */
+function PausedWhenHidden({ hidden, children }: { hidden: boolean; children: ReactNode }) {
+  const pane = useRef<HTMLDivElement | null>(null);
+  usePauseWhenHidden(pane, hidden);
+  return (
+    <div ref={pane} hidden={hidden}>
+      {children}
+    </div>
+  );
+}
+
+/** Hidden screens and panes stay mounted, so stop any video or audio playing in one when it hides. */
+function usePauseWhenHidden(element: RefObject<HTMLElement | null>, hidden: boolean) {
+  useEffect(() => {
+    if (!hidden) return;
+    for (const media of element.current?.querySelectorAll('video, audio') ?? []) {
+      if (media instanceof HTMLMediaElement) media.pause();
+    }
+  }, [element, hidden]);
 }
 
 function morphsContent(from: AppRoute, to: AppRoute): boolean {

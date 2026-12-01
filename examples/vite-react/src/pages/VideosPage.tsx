@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { BookOpen, ChevronLeft, CircleHelp, Play, Share2, SquarePlay } from 'lucide-react';
 import { parseUsfmReference, type ContentLibraryVideo } from '@youversion/platform-react-ui';
 import { ContentTabs } from '@/components/content-tabs';
-import { EmptyState, outlinePill } from '@/components/empty-state';
+import { EmptyState, ErrorState, outlinePill } from '@/components/empty-state';
 import { ClampedText } from '@/components/clamped-text';
 import { Bone, LoadState, revealImage, useLoad, type Load } from '@/components/load-state';
 import { DestinationPage } from '@/components/destination-page';
@@ -453,28 +453,40 @@ function Player({ video }: { video: ContentLibraryVideo }) {
   // Everywhere but the native-HLS fallback, stream HLS through hls.js. The callback only changes
   // with the stream URL, so rerenders (such as a theme change) keep the stream and its position.
   const streamUrl = files.length === 0 && !nativeHls ? hls?.url : undefined;
+  // A failed stream shows the error panel; Try again mounts a fresh player for another attempt.
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
   const attachStream = useCallback(
     (element: HTMLVideoElement | null) => {
       if (!element || streamUrl === undefined) return;
       let stream: { destroy(): void } | null = null;
       let detached = false;
-      void import('hls.js').then(({ default: Hls }) => {
-        if (detached) return;
-        if (!Hls.isSupported()) {
-          // Leave it to the browser rather than show a dead player.
-          element.src = streamUrl;
-          return;
-        }
-        const player = new Hls();
-        player.loadSource(streamUrl);
-        player.attachMedia(element);
-        stream = player;
-      });
+      import('hls.js').then(
+        ({ default: Hls }) => {
+          if (detached) return;
+          if (!Hls.isSupported()) {
+            // Leave it to the browser rather than show a dead player.
+            element.src = streamUrl;
+            return;
+          }
+          const player = new Hls();
+          player.on(Hls.Events.ERROR, (_event, data) => {
+            if (data.fatal && !detached) setFailed(true);
+          });
+          player.loadSource(streamUrl);
+          player.attachMedia(element);
+          stream = player;
+        },
+        () => {
+          if (!detached) setFailed(true);
+        },
+      );
       return () => {
         detached = true;
         stream?.destroy();
       };
     },
+    // Try again remounts the <video> (its key holds `attempt`), which attaches a new stream.
     [streamUrl],
   );
   if (files.length === 0 && hls === undefined) {
@@ -487,22 +499,48 @@ function Player({ video }: { video: ContentLibraryVideo }) {
       </div>
     );
   }
+  if (failed) {
+    return (
+      <ErrorState
+        subject="this video"
+        offlineHint="watch this video"
+        retry={() => {
+          setFailed(false);
+          setAttempt((count) => count + 1);
+        }}
+        className="aspect-video w-full rounded-2xl border"
+      />
+    );
+  }
+  const lastSource = hls !== undefined && nativeHls ? hls.url : files.at(-1)?.url;
   return (
     <video
-      key={video.id}
+      key={`${video.id}:${attempt}`}
       style={shareName === undefined ? undefined : { viewTransitionName: shareName }}
       ref={attachStream}
+      // A broken `src` set by the fallback above fails on the element itself.
+      onError={() => setFailed(true)}
       controls
       playsInline
       poster={video.thumbnail?.url ?? undefined}
       aria-label={`Play ${video.title ?? 'video'}`}
       className="aspect-video w-full rounded-2xl bg-black"
     >
+      {/* Sources fail one by one; the player is dead only once the last one fails. */}
       {files.map((source) => (
-        <source key={source.url} src={source.url} type={`video/${source.format}`} />
+        <source
+          key={source.url}
+          src={source.url}
+          type={`video/${source.format}`}
+          onError={source.url === lastSource ? () => setFailed(true) : undefined}
+        />
       ))}
       {hls !== undefined && nativeHls ? (
-        <source src={hls.url} type="application/vnd.apple.mpegurl" />
+        <source
+          src={hls.url}
+          type="application/vnd.apple.mpegurl"
+          onError={() => setFailed(true)}
+        />
       ) : null}
     </video>
   );

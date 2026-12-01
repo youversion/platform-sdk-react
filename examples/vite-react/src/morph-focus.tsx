@@ -47,16 +47,26 @@ export function noteMorphClick(target: EventTarget | null) {
   if (link) clickedOrigin = link.getAttribute('data-morph-origin');
 }
 
-/** The origin for the navigation about to morph; `previous` is the focus it replaces. */
-export function nextMorph(name: string | null, previous: Morph): Morph {
+/**
+ * The morph for navigating `from` → `to`; `previous` is the focus it replaces. Going deeper takes
+ * the clicked link's origin. Going back, by Back or by an in-app back link, morphs into the
+ * element it came from, so it keeps the previous origin.
+ */
+export function nextMorph(from: AppRoute, to: AppRoute, previous: Morph): Morph {
+  const name = morphFocusFor(from, to);
+  const forward = depth(to) >= depth(from);
   const origin =
-    clickedOrigin !== undefined ? clickedOrigin : previous.name === name ? previous.origin : null;
+    forward && clickedOrigin !== undefined
+      ? clickedOrigin
+      : previous.name === name
+        ? previous.origin
+        : null;
   clickedOrigin = undefined;
   return { name, origin };
 }
 
 /** Going deeper morphs the item opened; going back morphs the item being left. */
-export function morphFocusFor(from: AppRoute, to: AppRoute): string | null {
+function morphFocusFor(from: AppRoute, to: AppRoute): string | null {
   const focus = depth(to) >= depth(from) ? to : from;
   if (focus.destination !== 'content') return null;
   const view = focus.view;

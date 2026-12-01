@@ -92,6 +92,9 @@ export function ImagesPage({
   const [listError, setListError] = useState('');
   const [detail, setDetail] = useState<DetailState>({ kind: 'idle' });
   const [detailAttempt, setDetailAttempt] = useState(0);
+  // The full-size artwork can fail on its own after the details load; Try again reloads it.
+  const [brokenArtwork, setBrokenArtwork] = useState<string | null>(null);
+  const [artworkAttempt, setArtworkAttempt] = useState(0);
   const [actionMessage, setActionMessage] = useState('');
   const opener = useRef<HTMLAnchorElement | null>(null);
   const searchInput = useRef<HTMLInputElement | null>(null);
@@ -357,15 +360,29 @@ export function ImagesPage({
             {selected ? (
               // A square frame keeps the layout steady; the artwork sits inside it at its own
               // proportions, with its own rounded corners.
-              <div className="relative aspect-square w-full rounded-xl bg-muted">
-                <img
-                  src={imageUrl(selected, 'full')}
-                  alt={`Verse artwork for ${readableReference(selected.passage_id)}`}
-                  width={selected.width}
-                  height={selected.height}
-                  className="absolute inset-0 m-auto h-auto max-h-full w-auto max-w-full rounded-xl"
+              brokenArtwork === selected.id ? (
+                <ErrorState
+                  subject="the artwork"
+                  offlineHint="view this artwork"
+                  retry={() => {
+                    setBrokenArtwork(null);
+                    setArtworkAttempt((count) => count + 1);
+                  }}
+                  className="aspect-square w-full rounded-xl border"
                 />
-              </div>
+              ) : (
+                <div className="relative aspect-square w-full rounded-xl bg-muted">
+                  <img
+                    key={`${selected.id}:${artworkAttempt}`}
+                    onError={() => setBrokenArtwork(selected.id)}
+                    src={imageUrl(selected, 'full')}
+                    alt={`Verse artwork for ${readableReference(selected.passage_id)}`}
+                    width={selected.width}
+                    height={selected.height}
+                    className="absolute inset-0 m-auto h-auto max-h-full w-auto max-w-full rounded-xl"
+                  />
+                </div>
+              )
             ) : (
               <Bone className="aspect-square rounded-xl" />
             )}

@@ -180,7 +180,8 @@ function parseContent(segments: readonly string[]): Extract<AppRoute, { destinat
     case 'video':
       return content({ kind: 'video', videoId: id, playlistId: null });
     case 'collection':
-      return /^\d{1,9}$/.test(id)
+      // Playlist IDs are positive 32-bit integers, as Core's videos client accepts.
+      return /^\d{1,10}$/.test(id) && Number(id) <= 2_147_483_647
         ? content({ kind: 'collection', playlistId: Number(id) })
         : videos;
     default:

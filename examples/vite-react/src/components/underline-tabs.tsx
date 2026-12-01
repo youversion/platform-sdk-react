@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 
 export interface UnderlineTab<Id extends string> {
@@ -20,6 +20,7 @@ export function UnderlineTabs<Id extends string>({
   onSelect,
   className = 'gap-6 text-base',
   continueFrom,
+  panelId,
 }: {
   label: string;
   tabs: readonly UnderlineTab<Id>[];
@@ -31,6 +32,8 @@ export function UnderlineTabs<Id extends string>({
    * When one is shown, its underline starts where the other's was and slides to its own tab.
    */
   continueFrom?: string;
+  /** ID of the `tabpanel` showing the selected tab (button tabs only). */
+  panelId?: string;
 }) {
   const list = useRef<HTMLDivElement | null>(null);
   // Left edge and width of the selected tab; null until measured on screen. It slides only when
@@ -98,11 +101,35 @@ export function UnderlineTabs<Id extends string>({
   }, [value, continueFrom]);
 
   const links = tabs.some((tab) => tab.href !== undefined);
+  // Button tabs follow the ARIA tabs pattern: one Tab stop, and the arrow keys, Home, and End
+  // select and focus a neighboring tab.
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (links) return;
+    const index = tabs.findIndex((tab) => tab.id === value);
+    const forward = getComputedStyle(event.currentTarget).direction === 'rtl' ? -1 : 1;
+    const target =
+      event.key === 'ArrowRight'
+        ? index + forward
+        : event.key === 'ArrowLeft'
+          ? index - forward
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? tabs.length - 1
+              : null;
+    if (target === null) return;
+    event.preventDefault();
+    const next = tabs[(target + tabs.length) % tabs.length];
+    if (!next) return;
+    onSelect?.(next.id);
+    event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[tabs.indexOf(next)]?.focus();
+  }
   return (
     <div
       ref={list}
       role={links ? 'navigation' : 'tablist'}
       aria-label={label}
+      onKeyDown={onKeyDown}
       className={`relative flex pb-1 ${className}`}
     >
       {tabs.map((tab) => {
@@ -127,6 +154,8 @@ export function UnderlineTabs<Id extends string>({
             type="button"
             role="tab"
             aria-selected={selected}
+            aria-controls={selected ? panelId : undefined}
+            tabIndex={selected ? 0 : -1}
             onClick={() => onSelect?.(tab.id)}
             {...common}
           >

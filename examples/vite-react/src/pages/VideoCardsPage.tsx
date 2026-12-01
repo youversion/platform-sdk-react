@@ -1,13 +1,19 @@
 import { useState, type FormEvent } from 'react';
-import { CircleX, Search, SearchX, SquarePlay } from 'lucide-react';
-import type { ContentLibraryVideo } from '@youversion/platform-react-ui';
+import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query';
+import { CircleX, LoaderCircle, Search, SearchX, SquarePlay } from 'lucide-react';
+import { getHttpStatus, type ContentLibraryVideo } from '@youversion/platform-react-ui';
 import { EmptyState, outlinePill } from '@/components/empty-state';
 import { ExampleHeader, ExamplePage } from '@/components/example-header';
-import { Bone, LoadState, useLoad } from '@/components/load-state';
+import { Bone, LoadState, type Load } from '@/components/load-state';
 import { PassageLabel } from '@/components/passage-label';
 import { Thumbnail } from '@/pages/VideosPage';
 import { formatHash } from '@/routes';
-import { createVideoCatalog, formatRuntime, primaryPassage } from '@/video-catalog';
+import {
+  createVideoCatalog,
+  formatRuntime,
+  primaryPassage,
+  type VideoSearchPage,
+} from '@/video-catalog';
 
 const videoHash = (videoId: string) =>
   formatHash({ destination: 'content', view: { kind: 'video', videoId, playlistId: null } });
@@ -21,9 +27,46 @@ export function VideoCardsPage() {
   const [input, setInput] = useState('');
   const [query, setQuery] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [state, retry] = useLoad(query === null ? null : `video-cards:${query}`, () =>
-    query === null ? Promise.resolve([]) : catalog.search(query),
-  );
+  // Each page reads a few API pages; Load more continues from the cursor until it runs out.
+  const results = useInfiniteQuery<
+    VideoSearchPage,
+    Error,
+    InfiniteData<VideoSearchPage, string | null>,
+    readonly unknown[],
+    string | null
+  >({
+    queryKey: ['video-cards', query],
+    queryFn: ({ pageParam }) => catalog.search(query ?? '', pageParam),
+    initialPageParam: null,
+    getNextPageParam: (last) => last.nextPageToken,
+    enabled: query !== null,
+  });
+  const state: Load<readonly ContentLibraryVideo[]> = results.data
+    ? { status: 'ready', data: results.data.pages.flatMap((page) => page.videos) }
+    : results.status === 'error' && results.fetchStatus === 'idle'
+      ? { status: 'error', notFound: getHttpStatus(results.error) === 404 }
+      : { status: 'loading' };
+  const retry = () => void results.refetch();
+  const loadMore = results.hasNextPage ? (
+    results.isFetchingNextPage ? (
+      // Same height as the button, so the list doesn't jump while the next page loads.
+      <div
+        role="status"
+        aria-label="Finding more videos"
+        className="flex h-9 items-center justify-center"
+      >
+        <LoaderCircle className="size-6 animate-spin text-muted-foreground" aria-hidden="true" />
+      </div>
+    ) : (
+      <button
+        type="button"
+        className={`${outlinePill} self-center`}
+        onClick={() => void results.fetchNextPage()}
+      >
+        {results.isFetchNextPageError ? 'Try again' : 'Load more videos'}
+      </button>
+    )
+  ) : null;
 
   function run(next: string) {
     setSelectedId(null);
@@ -128,18 +171,26 @@ export function VideoCardsPage() {
                 <EmptyState
                   icon={<SearchX aria-hidden="true" />}
                   title={`No videos for “${query}”`}
-                  description="Try a whole chapter, such as Luke 15, or a topic like creation."
+                  description={
+                    results.hasNextPage
+                      ? 'None in the first results yet. There are more to look through.'
+                      : 'Try a whole chapter, such as Luke 15, or a topic like creation.'
+                  }
                   action={
-                    <button
-                      type="button"
-                      className={outlinePill}
-                      onClick={() => {
-                        setInput('');
-                        setQuery(null);
-                      }}
-                    >
-                      Clear search
-                    </button>
+                    results.hasNextPage ? (
+                      loadMore
+                    ) : (
+                      <button
+                        type="button"
+                        className={outlinePill}
+                        onClick={() => {
+                          setInput('');
+                          setQuery(null);
+                        }}
+                      >
+                        Clear search
+                      </button>
+                    )
                   }
                 />
               );
@@ -171,6 +222,7 @@ export function VideoCardsPage() {
                       </li>
                     ))}
                   </ul>
+                  {loadMore}
                 </section>
               </div>
             );

@@ -24,9 +24,15 @@ export interface VideoCatalog {
   /**
    * Videos for a verse reference (`LUK.15`, "Luke 15", "jn 3:16") or a topic ("creation").
    * The API has no verse filter and finds nothing for references, so a reference searches its
-   * book name and keeps the videos whose passages overlap it.
+   * book name and keeps the videos whose passages overlap it. Pass the previous result's
+   * `nextPageToken` to continue; it is null once the results are exhausted.
    */
-  search(query: string): Promise<readonly ContentLibraryVideo[]>;
+  search(query: string, pageToken: string | null): Promise<VideoSearchPage>;
+}
+
+export interface VideoSearchPage {
+  readonly videos: readonly ContentLibraryVideo[];
+  readonly nextPageToken: string | null;
 }
 
 /** Most search pages one Video Cards query reads. */
@@ -47,7 +53,7 @@ export function createVideoCatalog(): VideoCatalog {
     },
     getPlaylist: (playlistId) => videos.getPlaylist(organizationId, playlistId),
     getVideo: (videoId) => videos.getVideo(videoId, { thumbnailSize: 'card' }),
-    async search(query) {
+    async search(query, startToken) {
       const parsed = tryParsePassage(query);
       const reference = parsed.ok ? parsed.value : null;
       const matches = (video: ContentLibraryVideo) =>
@@ -56,9 +62,10 @@ export function createVideoCatalog(): VideoCatalog {
           (passageId) => passageId != null && overlaps(reference, passageId),
         );
       // Pages can be empty and still continue, and a verse's videos can sit past the first page
-      // of its book's results, so follow continuation tokens up to a few pages.
+      // of its book's results, so follow continuation tokens up to a few pages per call and hand
+      // back the cursor, so the caller can keep going.
       const found: ContentLibraryVideo[] = [];
-      let pageToken: string | null = null;
+      let pageToken = startToken;
       for (let page = 0; page < SEARCH_PAGE_LIMIT; page++) {
         const result = await searchVideos(
           createApiClient(),
@@ -69,7 +76,7 @@ export function createVideoCatalog(): VideoCatalog {
         pageToken = result.nextPageToken;
         if (pageToken === null || (reference === null && found.length >= 12)) break;
       }
-      return found;
+      return { videos: found, nextPageToken: pageToken };
     },
   };
 }
