@@ -148,5 +148,7 @@
   "highlightPink": "pink",
   "highlightPurple": "purple",
   "highlightYellow": "yellow",
-  "removeHighlightAriaLabel": "Remove {{color}} highlight"
+  "removeHighlightAriaLabel": "Remove {{color}} highlight",
+  "notesAddedNoteOnPassage": "You added a note on {{passage}}",
+  "notesVisibilityAriaLabel": "Visibility"
 }
