@@ -1,7 +1,6 @@
 'use client';
 
 import { useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
-import type { Query } from '@tanstack/react-query';
 import {
   getHttpStatus,
   NotesClient,
@@ -10,6 +9,7 @@ import {
   type Note,
 } from '@youversion/platform-core';
 import { YouVersionAuthContext } from './context/YouVersionAuthContext';
+import { chapterNotesGrants } from './internal/chapterNotesCache';
 import { useInternalQueryClient } from './internal/QueryClientContext';
 import { useApiClient } from './internal/useApiClient';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
@@ -20,9 +20,6 @@ import type { UseNamedQueryResult } from './useQueryResult';
 
 export type ChapterNotesOptions = { version_id: number; passage_id: string };
 export type UseChapterNotesResult = UseNamedQueryResult<'notes', Note[]>;
-
-// Keep credentials off the query key. The query shares this marker across observers.
-const queryGrants = new WeakMap<Query, string>();
 
 function subscribeToAuthSessionChanges(listener: () => void): () => void {
   return YouVersionPlatformConfiguration.subscribeToAuthSessionChanges(listener);
@@ -63,23 +60,19 @@ export function useChapterNotes(
     options?.enabled !== false;
 
   useEffect(() => {
-    if (account && !token) {
-      // A re-grant must read fresh data, including previously visited chapters.
-      queryClient.removeQueries({ queryKey: [...keyBase, 'chapterNotes', account] });
-    }
     if (!enabled || !account || !token) return;
     const filter = { queryKey: chapterKey, exact: true };
     const query = queryClient.getQueryCache().find(filter);
-    const previous = query && queryGrants.get(query);
+    const previous = query && chapterNotesGrants.get(query)?.token;
     if (!query || !previous || previous === token) return;
     // Cancel an older grant's work without dropping the settled chapter snapshot.
-    queryGrants.set(query, token);
+    chapterNotesGrants.set(query, { account, token });
     void queryClient.cancelQueries(filter).then(() => {
       if (YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes') === token) {
         void queryClient.invalidateQueries(filter, { cancelRefetch: false });
       }
     });
-  }, [account, token, queryClient, keyBase, chapterKey, enabled]);
+  }, [account, token, queryClient, chapterKey, enabled]);
 
   const { data, error, loading, refetch } = useApiData(
     chapterKey,
@@ -89,7 +82,7 @@ export function useChapterNotes(
       if (!requestToken || !account) throw new Error('Read Notes access is required');
       const filter = { queryKey: chapterKey, exact: true };
       const query = queryClient.getQueryCache().find(filter);
-      if (query) queryGrants.set(query, requestToken);
+      if (query) chapterNotesGrants.set(query, { account, token: requestToken });
       const notes = new Map<string, Note>();
       const visited = new Set<string>();
       let page_token: string | null = null;

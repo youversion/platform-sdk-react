@@ -550,9 +550,18 @@ export const StandaloneNoteIndicators: Story = {
   }),
 };
 
-function NotesReadHarness() {
-  const [chapter, setChapter] = useState('1');
-  const [versionId, setVersionId] = useState(111);
+function NotesReadHarness({
+  chapter,
+  versionId,
+  onChapterChange,
+  onVersionChange,
+}: {
+  chapter: string;
+  versionId: number;
+  onChapterChange: (chapter: string) => void;
+  onVersionChange: (versionId: number) => void;
+}) {
+  const { userInfo } = useYVAuth();
   const [readExcluded, setReadExcluded] = useState(false);
   const [readSibling, setReadSibling] = useState(false);
   const query = useChapterNotes({ version_id: versionId, passage_id: `JHN.${chapter}` });
@@ -566,10 +575,10 @@ function NotesReadHarness() {
       <button type="button" onClick={query.refetch}>
         Refresh notes
       </button>
-      <button type="button" onClick={() => setChapter('3')}>
+      <button type="button" onClick={() => onChapterChange('3')}>
         Open John 3
       </button>
-      <button type="button" onClick={() => setVersionId(1)}>
+      <button type="button" onClick={() => onVersionChange(1)}>
         Use KJV
       </button>
       <button type="button" onClick={() => setReadExcluded(true)}>
@@ -579,6 +588,7 @@ function NotesReadHarness() {
         {readSibling ? 'Stop reading sibling chapter' : 'Read sibling chapter'}
       </button>
       <output aria-label="Excluded version Notes status">{getHttpStatus(excluded.error)}</output>
+      <output aria-label="Notes profile">{userInfo?.name}</output>
       <output aria-label="Notes read IDs">{query.notes?.map(({ id }) => id).join(',')}</output>
       <output aria-label="Sibling Notes IDs">{sibling.notes?.map(({ id }) => id).join(',')}</output>
       <output aria-label="Notes read error code">{getHttpStatus(query.error)}</output>
@@ -591,6 +601,41 @@ function NotesReadHarness() {
         </BibleReader.Root>
       </div>
     </>
+  );
+}
+
+const notesHostProfile = { id: 'second-account', name: 'Host Notes profile' };
+
+function ScopedNotesStory() {
+  const [chapter, setChapter] = useState('1');
+  const [versionId, setVersionId] = useState(111);
+  const [showNotes, setShowNotes] = useState(true);
+  const [hostOwnsProfile, setHostOwnsProfile] = useState(false);
+  return (
+    <YouVersionProvider
+      appKey={import.meta.env.STORYBOOK_YOUVERSION_APP_KEY || 'storybook-notes'}
+      apiHost={import.meta.env.STORYBOOK_YOUVERSION_API_HOST}
+      authRedirectUrl={location.origin}
+      locale="en"
+      excludedVersionIds={[3034]}
+      userInfo={hostOwnsProfile ? notesHostProfile : undefined}
+      includeAuth
+    >
+      <button type="button" onClick={() => setShowNotes(!showNotes)}>
+        {showNotes ? 'Hide Notes reader' : 'Show Notes reader'}
+      </button>
+      <button type="button" onClick={() => setHostOwnsProfile(true)}>
+        Use host Notes profile
+      </button>
+      {showNotes && (
+        <NotesReadHarness
+          chapter={chapter}
+          versionId={versionId}
+          onChapterChange={setChapter}
+          onVersionChange={setVersionId}
+        />
+      )}
+    </YouVersionProvider>
   );
 }
 
@@ -628,20 +673,9 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       ],
     },
   },
-  render: () => (
-    <YouVersionProvider
-      appKey={import.meta.env.STORYBOOK_YOUVERSION_APP_KEY || 'storybook-notes'}
-      apiHost={import.meta.env.STORYBOOK_YOUVERSION_API_HOST}
-      authRedirectUrl={location.origin}
-      locale="en"
-      excludedVersionIds={[3034]}
-      includeAuth
-    >
-      <NotesReadHarness />
-    </YouVersionProvider>
-  ),
+  render: () => <ScopedNotesStory />,
   play: withWritableSession(async ({ canvasElement }) => {
-    const root = await waitForShadowRoot(canvasElement);
+    let root = await waitForShadowRoot(canvasElement);
     const page = within(canvasElement);
     const marker = async (verse: number) => {
       const element = await readerVerse(root, verse);
@@ -689,7 +723,9 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
         HttpResponse.json({ data: [{ ...chapterNote(16, '3', 1), id: 'renewed-note' }] }),
         renewedGrant,
       ),
-      stageNotesRead(new HttpResponse(null, { status: 204 }), otherAccount),
+      stageNotesRead(notePage(2, '3', 1), otherAccount),
+      stageNotesRead(new HttpResponse(null, { status: 503 }), otherAccount),
+      stageNotesRead(notePage(16, '3', 1), otherAccount),
     ] as const;
     await waitFor(async () => expect(await marker(2)).toBeVisible());
     await userEvent.click(page.getByRole('button', { name: 'Read excluded version' }));
@@ -729,6 +765,12 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       const finish = () => read.finished.resolve();
       void outcome.value.then(finish, finish);
     }
+    async function releaseObsoleteRead(read: (typeof reads)[number]) {
+      read.release.resolve();
+      await read.finished.promise;
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      await expect(ids()).toBeEmptyDOMElement();
+    }
     const [
       failed,
       oldChapter,
@@ -742,6 +784,8 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       oldGrantDenied,
       renewed,
       regranted,
+      failedRemount,
+      hostPrivateRead,
     ] = reads;
     const frame = canvasElement.ownerDocument.createElement('iframe');
     frame.hidden = true;
@@ -784,20 +828,14 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       await userEvent.click(page.getByRole('button', { name: 'Open John 3' }));
       await expectRead(oldVersion);
       await waitFor(async () => expect(await marker(2)).toBeNull());
+      await releaseObsoleteRead(oldChapter);
       await userEvent.click(page.getByRole('button', { name: 'Use KJV' }));
       await expectRead(oldAccount);
+      await releaseObsoleteRead(oldVersion);
       setSession('profile read_notes', 'Notes account');
       await expectRead(fresh);
       await expect(ids()).toBeEmptyDOMElement();
-      oldChapter.release.resolve();
-      oldVersion.release.resolve();
-      oldAccount.release.resolve();
-      await Promise.all([
-        oldChapter.finished.promise,
-        oldVersion.finished.promise,
-        oldAccount.finished.promise,
-      ]);
-      await expect(ids()).toBeEmptyDOMElement();
+      await releaseObsoleteRead(oldAccount);
       fresh.release.resolve();
       await waitFor(() => expect(ids()).toHaveTextContent(/^note-1-3-2$/));
       await waitFor(async () => expect(await marker(2)).toBeVisible());
@@ -865,8 +903,50 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       await expect(await marker(16)).toBeNull();
       await expect(await marker(1)).toBeNull();
       regranted.release.resolve();
-      await waitFor(() => expect(status()).toHaveTextContent('Ready'));
-      await expect(await marker(1)).toBeNull();
+      await waitFor(() => expect(ids()).toHaveTextContent(/^note-1-3-2$/));
+      await waitFor(async () => expect(await marker(2)).toBeVisible());
+
+      await userEvent.click(page.getByRole('button', { name: 'Hide Notes reader' }));
+      await expect(page.queryByLabelText('Notes read IDs')).toBeNull();
+      await rotate('hidden-revoked-token', 'profile');
+      await rotate('second-account-token', 'profile read_notes');
+      await userEvent.click(page.getByRole('button', { name: 'Show Notes reader' }));
+      root = await waitForShadowRoot(canvasElement);
+      await expectRead(failedRemount);
+      await expect(ids()).toBeEmptyDOMElement();
+      await expect(await marker(2)).toBeNull();
+      failedRemount.release.resolve();
+      await waitFor(() => expect(errorCode()).toHaveTextContent('503'));
+      await expect(ids()).toBeEmptyDOMElement();
+
+      await userEvent.click(page.getByRole('button', { name: 'Use host Notes profile' }));
+      const profile = page.getByLabelText('Notes profile');
+      await waitFor(() => expect(profile).toHaveTextContent('Host Notes profile'));
+      await refresh();
+      await expectRead(hostPrivateRead);
+      hostPrivateRead.release.resolve();
+      const privateMarker = await waitFor(async () => {
+        const button = await marker(16);
+        if (!button) throw new Error('The host note indicator is missing');
+        return button;
+      });
+      await userEvent.click(privateMarker);
+      const hostOverlays = await readerOverlays(root);
+      const hostDrawer = within(await hostOverlays.findByRole('dialog', { name: 'John 3:16' }));
+      await expect(hostDrawer.getByText('Saved thought 1/3/16')).toBeVisible();
+      storage.setItem(
+        'youversion-auth-scope',
+        JSON.stringify({
+          userId: 'second-account',
+          scope: 'profile',
+          accessToken: 'second-account-token',
+          refreshToken: 'second-account-token-refresh',
+        }),
+      );
+      await waitFor(() => expect(status()).toHaveTextContent('Unavailable'));
+      await waitFor(() => expect(hostOverlays.queryByRole('dialog')).toBeNull());
+      await expect(await marker(16)).toBeNull();
+      await expect(profile).toHaveTextContent('Host Notes profile');
     } finally {
       for (const read of reads) read.release.resolve();
       observedNotes.mockRestore();

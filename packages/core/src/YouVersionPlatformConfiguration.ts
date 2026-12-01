@@ -21,7 +21,10 @@ import {
 const AUTH_SESSION_CHANGED_EVENT = 'youversion:auth-session-changed';
 
 function notifyAuthSessionChanged(): void {
-  globalThis.window?.dispatchEvent?.(new Event(AUTH_SESSION_CHANGED_EVENT));
+  const browser = globalThis.window;
+  if (browser?.Event) {
+    browser.dispatchEvent?.(new browser.Event(AUTH_SESSION_CHANGED_EVENT));
+  }
 }
 
 function parseStoredUserInfo(raw: string | null | undefined): YouVersionUserInfoJSON | null {
@@ -217,14 +220,22 @@ export class YouVersionPlatformConfiguration {
   }
 
   /**
-   * Subscribes to same-document SDK credential or profile writes, including token refresh.
-   * Re-read the current session in the callback. The event carries no credentials.
-   * Returns an unsubscribe function. Other documents receive browser storage events.
+   * Subscribes to SDK credential or profile writes in this document and auth
+   * storage changes from other documents. Re-read the current session in the
+   * callback, which receives no credentials.
+   * Returns an unsubscribe function.
    */
   public static subscribeToAuthSessionChanges(listener: () => void): () => void {
     const browser = globalThis.window;
+    const onStorage = (event: StorageEvent) => {
+      if (YouVersionPlatformConfiguration.isAuthSessionEvent(event)) listener();
+    };
     browser?.addEventListener?.(AUTH_SESSION_CHANGED_EVENT, listener);
-    return () => browser?.removeEventListener?.(AUTH_SESSION_CHANGED_EVENT, listener);
+    browser?.addEventListener?.('storage', onStorage);
+    return () => {
+      browser?.removeEventListener?.(AUTH_SESSION_CHANGED_EVENT, listener);
+      browser?.removeEventListener?.('storage', onStorage);
+    };
   }
 
   /** @internal A legacy rotation completed after this account's scoped binding was written. */
