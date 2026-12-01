@@ -31,6 +31,9 @@ import {
 import { BibleReader } from './bible-reader';
 import { BibleReaderNavigation } from './bible-reader-navigation';
 import { BibleReaderSavedNotesDrawer } from './bible-reader-saved-notes';
+import { BibleReaderNotesComposer } from './bible-reader-notes-composer';
+import type { AttachedNote } from './use-bible-note-indicators';
+import type { NoteDraft } from './use-bible-reader-note';
 import { BibleTextView } from './verse';
 import { YouVersionProvider } from './YouVersionProvider';
 
@@ -430,37 +433,75 @@ const singleNote = {
   created_dt: rangeNote.created_dt,
 };
 
+const savedNotesPreview: AttachedNote[] = [
+  {
+    note: {
+      ...rangeNote,
+      passage: { version_id: 111, passage_id: 'ROM.5.1-2' },
+      content:
+        'This passage reminds me to pause, notice the people around me, and make time to listen. I want to carry that thought into my conversations this week.',
+      status: 'private',
+    },
+    verses: [1, 2],
+  },
+  {
+    note: {
+      ...singleNote,
+      passage: { version_id: 111, passage_id: 'ROM.5.2' },
+      status: 'public',
+    },
+    verses: [2],
+  },
+];
+
 export const SavedNoteCards: Story = {
   render: (_args, { globals }) => (
     <>
       <YvComponentStyles />
       <BibleReaderSavedNotesDrawer
-        reference="John 1:2"
+        reference="Romans 5:2"
         theme={globals.theme === 'dark' ? 'dark' : 'light'}
         restoreFocusTarget={null}
         onDismiss={fn()}
-        bookName="John"
-        chapter="1"
-        notes={[
-          {
-            note: {
-              ...rangeNote,
-              passage: { version_id: 111, passage_id: rangeNote.passage.passage_id },
-              status: 'private',
-            },
-            verses: [1, 2, 4],
-          },
-          {
-            note: {
-              ...singleNote,
-              passage: { version_id: 111, passage_id: singleNote.passage.passage_id },
-              status: 'public',
-            },
-            verses: [2],
-          },
-        ]}
+        bookName="Romans"
+        chapter="5"
+        notes={savedNotesPreview}
       />
     </>
+  ),
+};
+
+function SavedNotesComposerPreview({ theme }: { theme: 'light' | 'dark' }) {
+  const [draft, setDraft] = useState<NoteDraft>({
+    selection: { versionId: 111, book: 'ROM', chapter: '5', verses: [2], reference: 'Romans 5:2' },
+    requestId: '12b88fba-ce03-4334-b695-5deec7ef0af0',
+    ownerId: 'preview',
+    text: '',
+    visibility: 'private',
+    color: null,
+  });
+  return (
+    <>
+      <YvComponentStyles />
+      <BibleReaderNotesComposer
+        draft={draft}
+        onChange={(fields) => setDraft((current) => ({ ...current, ...fields }))}
+        onSave={fn()}
+        onDismiss={fn()}
+        saving={false}
+        failed={false}
+        theme={theme}
+        restoreFocusTarget={null}
+        savedNotes={savedNotesPreview}
+        bookName="Romans"
+      />
+    </>
+  );
+}
+
+export const ComposerWithSavedNotes: Story = {
+  render: (_args, { globals }) => (
+    <SavedNotesComposerPreview theme={globals.theme === 'dark' ? 'dark' : 'light'} />
   ),
 };
 
@@ -533,15 +574,25 @@ export const OpensPreviouslySavedNotes: Story = {
     );
     const single = within(saved.getByRole('article', { name: 'Agregaste una nota el John 1:2' }));
     await expect(saved.getAllByRole('article')).toHaveLength(2);
-    await expect(range.getByText('One range and one verse')).toBeVisible();
+    await waitFor(() => expect(range.getByText('One range and one verse')).toBeVisible());
     await expect(range.getByText('Privada')).toBeVisible();
     await expect(single.getByText('One verse only')).toBeVisible();
     await expect(single.getByText('Pública')).toBeVisible();
-    const age = range.getByText('hace 3 días');
+    await expect(range.getByRole('heading').querySelector('strong')).toHaveTextContent(
+      'John 1:1-2,4',
+    );
+    const age = range.getByLabelText('hace 3 días');
+    await expect(age).toHaveTextContent(
+      new Intl.NumberFormat('es', {
+        style: 'unit',
+        unit: 'day',
+        unitDisplay: 'narrow',
+      }).format(3),
+    );
     const dot = age.previousElementSibling;
     if (!(dot instanceof HTMLElement)) throw new Error('Saved-note color dot is missing');
     await expect(getBackgroundColorChannels(dot)).toEqual([255, 236, 91, 255]);
-    await expect(single.getByText('hace 3 días').previousElementSibling).toBeNull();
+    await expect(single.getByLabelText('hace 3 días').previousElementSibling).toBeNull();
 
     const editor = drawer.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agregar nota…' });
     await fillEditor(editor, 'New thought');

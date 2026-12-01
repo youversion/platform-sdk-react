@@ -1,12 +1,14 @@
 'use client';
 
 import { useId, type ReactElement } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { highlightFillColorMix } from '@/lib/highlight-colors';
 import { buildVerseReference } from '@/lib/verse-share';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
+import { EyeIcon } from './icons/eye';
+import { XIcon } from './icons/x';
 import type { AttachedNote } from './use-bible-note-indicators';
 
 type SavedNotesProps = {
@@ -18,10 +20,18 @@ type SavedNotesProps = {
 function relativeAge(created: string, locale: string) {
   const elapsedMinutes = Math.max(0, Math.floor((Date.now() - Date.parse(created)) / 60_000));
   const formatter = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-  if (elapsedMinutes >= 1_440) return formatter.format(-Math.floor(elapsedMinutes / 1_440), 'day');
-  if (elapsedMinutes >= 60) return formatter.format(-Math.floor(elapsedMinutes / 60), 'hour');
-  if (elapsedMinutes > 0) return formatter.format(-elapsedMinutes, 'minute');
-  return formatter.format(0, 'second');
+  const unit = elapsedMinutes >= 1_440 ? 'day' : elapsedMinutes >= 60 ? 'hour' : 'minute';
+  const count = Math.floor(elapsedMinutes / (unit === 'day' ? 1_440 : unit === 'hour' ? 60 : 1));
+  const label = elapsedMinutes > 0 ? formatter.format(-count, unit) : formatter.format(0, 'second');
+  return {
+    label,
+    text:
+      elapsedMinutes > 0
+        ? new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'narrow' }).format(
+            count,
+          )
+        : label,
+  };
 }
 
 function SavedNoteCard({
@@ -37,29 +47,48 @@ function SavedNoteCard({
   const titleId = useId();
   const { note, verses } = attachment;
   const passage = buildVerseReference({ bookName, chapter, verses, versionAbbreviation: '' });
+  const age = note.created_dt ? relativeAge(note.created_dt, translation.language) : null;
   return (
     <article
       aria-labelledby={titleId}
-      className="yv:flex yv:flex-col yv:gap-3 yv:rounded-xl yv:border yv:border-border yv:p-3"
+      className="yv:flex yv:flex-col yv:gap-3.5 yv:rounded-[12px] yv:bg-background yv:px-3 yv:py-2.5 yv:dark:bg-card"
     >
-      <div className="yv:flex yv:flex-wrap yv:items-start yv:justify-between yv:gap-2">
-        <h3 id={titleId} dir="auto" className="yv:text-sm yv:font-medium">
-          {t('notesAddedNoteOn', { date: passage })}
+      <div className="yv:flex yv:[min-block-size:40px] yv:items-start yv:justify-between yv:gap-2">
+        <h3
+          id={titleId}
+          dir="auto"
+          className="yv:min-w-0 yv:flex-1 yv:py-1 yv:text-base yv:font-normal yv:leading-5 yv:[overflow-wrap:anywhere]"
+        >
+          <Trans
+            i18n={i18n}
+            i18nKey="notesAddedNoteOn"
+            values={{ date: '<passage/>' }}
+            components={{
+              passage: (
+                <strong className="yv:font-bold">
+                  <bdi dir="auto">{passage}</bdi>
+                </strong>
+              ),
+            }}
+          />
         </h3>
-        <span className="yv:shrink-0 yv:rounded-full yv:border yv:border-input yv:px-2 yv:py-0.5 yv:text-xs yv:font-medium">
+        <span className="yv:inline-flex yv:shrink-0 yv:items-center yv:gap-1 yv:rounded-full yv:border yv:border-input yv:px-2 yv:py-0.5 yv:text-xs yv:font-medium yv:leading-4">
+          <EyeIcon slashed={note.status !== 'public'} aria-hidden="true" className="yv:size-3" />
           {note.status === 'public' ? t('notesPublic') : t('notesPrivate')}
         </span>
       </div>
       {note.content && (
-        <p
-          dir="auto"
-          className="yv:rounded-lg yv:bg-muted yv:p-3 yv:text-sm yv:whitespace-pre-wrap yv:[overflow-wrap:anywhere]"
-        >
-          {note.content}
-        </p>
+        <div className="yv:rounded-[8px] yv:bg-(--yv-gray-10) yv:p-4 yv:dark:bg-muted">
+          <p
+            dir="auto"
+            className="yv:line-clamp-3 yv:text-base yv:leading-6 yv:whitespace-pre-wrap yv:[overflow-wrap:anywhere]"
+          >
+            {note.content}
+          </p>
+        </div>
       )}
       {(note.color || note.created_dt) && (
-        <div className="yv:flex yv:items-center yv:justify-end yv:gap-1.5 yv:text-xs yv:text-muted-foreground">
+        <div className="yv:flex yv:[min-block-size:24px] yv:items-center yv:justify-end yv:gap-1 yv:text-[10px] yv:font-medium yv:leading-4 yv:text-muted-foreground">
           {note.color && (
             <span
               aria-hidden="true"
@@ -67,9 +96,9 @@ function SavedNoteCard({
               style={{ backgroundColor: highlightFillColorMix(note.color, 'card') ?? undefined }}
             />
           )}
-          {note.created_dt && (
-            <time dateTime={note.created_dt}>
-              {relativeAge(note.created_dt, translation.language)}
+          {age && (
+            <time dateTime={note.created_dt} aria-label={age.label}>
+              {age.text}
             </time>
           )}
         </div>
@@ -82,8 +111,11 @@ export function BibleReaderSavedNotes({ notes, bookName, chapter }: SavedNotesPr
   const { t } = useTranslation(undefined, { i18n });
   const headingId = useId();
   return (
-    <section aria-labelledby={headingId} className="yv:flex yv:flex-col yv:gap-3">
-      <h2 id={headingId} className="yv:text-base yv:font-semibold">
+    <section
+      aria-labelledby={headingId}
+      className="yv:flex yv:flex-col yv:gap-3.5 yv:border-t yv:border-border yv:bg-muted yv:px-4 yv:pt-9 yv:pb-6 yv:sm:px-6 yv:dark:bg-background"
+    >
+      <h2 id={headingId} className="yv:text-base yv:font-bold yv:leading-5">
         {t('notesPreviouslySaved')}
       </h2>
       {notes.map((attachment) => (
@@ -122,17 +154,24 @@ export function BibleReaderSavedNotesDrawer({
         theme={theme}
         restoreFocusTarget={restoreFocusTarget}
         aria-describedby={undefined}
-        className="yv:box-border yv:max-h-[calc(100dvh-2rem)] yv:max-w-md yv:overflow-y-auto"
+        className="yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:overflow-y-auto yv:rounded-[16px] yv:bg-background yv:p-0"
       >
-        <DialogTitle className="yv:[margin-block-end:1rem] yv:text-lg yv:font-semibold">
-          <bdi dir="auto">{reference}</bdi>
-        </DialogTitle>
-        <BibleReaderSavedNotes {...savedNotes} />
-        <div className="yv:flex yv:justify-end yv:[margin-block-start:1rem]">
-          <Button type="button" variant="ghost" onClick={onDismiss}>
-            {t('close')}
+        <div className="yv:flex yv:items-center yv:justify-between yv:gap-3 yv:p-4 yv:sm:p-6">
+          <DialogTitle className="yv:text-base yv:font-bold">
+            <bdi dir="auto">{reference}</bdi>
+          </DialogTitle>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t('close')}
+            onClick={onDismiss}
+            className="yv:rounded-full"
+          >
+            <XIcon aria-hidden="true" className="yv:size-4" />
           </Button>
         </div>
+        <BibleReaderSavedNotes {...savedNotes} />
       </DialogContent>
     </Dialog>
   );

@@ -5,7 +5,9 @@
 ---
 
 Show saved Notes on their attached verses in BibleReader. The Notes drawer
-shows matching passages, text, compact visibility badges, relative ages, and note colors.
+shows matching passages, text, visibility icons, compact localized ages, and note colors.
+Saved cards follow the Reader design’s typography, spacing, surfaces, and corner
+radii. Compact ages retain full relative-time labels for screen readers.
 Standalone BibleTextView supports Notes indicators through
 `onNoteIndicatorPress`, which receives the verse and its matching notes.
 
