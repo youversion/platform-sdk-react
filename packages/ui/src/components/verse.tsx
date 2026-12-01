@@ -379,7 +379,7 @@ function VerseIndicatorPortals({
   });
 }
 
-// Mount Notes subscriptions only for standalone readers that request Notes indicators.
+// Standalone markers keep one portal tree; BibleReader supplies its own indicators.
 function NoteIndicatorPortals({
   chapter,
   labels,

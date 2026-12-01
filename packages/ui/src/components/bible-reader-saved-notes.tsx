@@ -62,8 +62,8 @@ function SavedNoteCard({
         >
           <Trans
             i18n={i18n}
-            i18nKey="notesAddedNoteOn"
-            values={{ date: '<passage/>' }}
+            i18nKey="notesAddedNoteOnPassage"
+            values={{ passage: '<passage/>' }}
             components={{
               passage: (
                 <strong className="yv:font-bold">

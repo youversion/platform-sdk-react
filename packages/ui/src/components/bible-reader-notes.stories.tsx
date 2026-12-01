@@ -564,10 +564,8 @@ export const OpensPreviouslySavedNotes: Story = {
     const overlays = await readerOverlays(root);
     const drawer = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
     const saved = within(drawer.getByRole('region', { name: 'Notas guardadas' }));
-    const range = within(
-      saved.getByRole('article', { name: 'Agregaste una nota el John 1:1-2,4' }),
-    );
-    const single = within(saved.getByRole('article', { name: 'Agregaste una nota el John 1:2' }));
+    const range = within(saved.getByRole('article', { name: /John 1:1-2,4$/ }));
+    const single = within(saved.getByRole('article', { name: /John 1:2$/ }));
     await expect(saved.getAllByRole('article')).toHaveLength(2);
     await waitFor(() => expect(range.getByText('One range and one verse')).toBeVisible());
     await expect(range.getByText('Privada')).toBeVisible();
@@ -600,9 +598,7 @@ export const OpensPreviouslySavedNotes: Story = {
     await userEvent.click(firstMarker);
     const firstDrawer = within(await overlays.findByRole('dialog', { name: 'John 1:1' }));
     await waitFor(() =>
-      expect(
-        firstDrawer.getByRole('article', { name: 'Agregaste una nota el John 1:1-2,4' }),
-      ).toBeVisible(),
+      expect(firstDrawer.getByRole('article', { name: /John 1:1-2,4$/ })).toBeVisible(),
     );
     await expect(firstDrawer.queryByText('One verse only')).toBeNull();
   }),
