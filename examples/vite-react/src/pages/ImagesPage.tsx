@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Dialog } from 'radix-ui';
-import { useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   BookOpen,
   CircleX,
@@ -20,7 +20,7 @@ import {
   type Collection,
   type VerseImage,
 } from '@youversion/platform-react-ui';
-import { createApiClient, formatCaughtError } from '@/api-client';
+import { createApiClient } from '@/api-client';
 import { ContentTabs } from '@/components/content-tabs';
 import { Bone, revealImage } from '@/components/load-state';
 import { EmptyState, ErrorState, outlinePill } from '@/components/empty-state';
@@ -32,12 +32,6 @@ import { languages, versionForLanguage, type Language } from '@/languages';
 import { formatHash } from '@/routes';
 
 const LIST_PAGE_SIZE = 12;
-
-type DetailState =
-  | { kind: 'idle' }
-  | { kind: 'loading'; imageId: string }
-  | { kind: 'ready'; imageId: string; image: VerseImage }
-  | { kind: 'error'; imageId: string; notFound: boolean };
 
 function imageUrl(image: VerseImage, size: 'card' | 'full'): string {
   const url = new URL(image.image_url);
@@ -81,90 +75,44 @@ export function ImagesPage({
   onReadInBible: (passageId: string) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [request, setRequest] = useState<{
-    query: string;
-    token: string | null;
-    language: Language;
-  }>({ query: '', token: null, language: languages[0] });
-  const [items, setItems] = useState<VerseImage[]>([]);
-  const [nextToken, setNextToken] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [listError, setListError] = useState('');
-  const [detail, setDetail] = useState<DetailState>({ kind: 'idle' });
-  const [detailAttempt, setDetailAttempt] = useState(0);
+  const [request, setRequest] = useState<{ query: string; language: Language }>({
+    query: '',
+    language: languages[0],
+  });
   // The full-size artwork can fail on its own after the details load; Try again reloads it.
   const [brokenArtwork, setBrokenArtwork] = useState<string | null>(null);
   const [artworkAttempt, setArtworkAttempt] = useState(0);
-  const [actionMessage, setActionMessage] = useState('');
+  // Share feedback belongs to the image it was for, so it clears when another image opens.
+  const [action, setAction] = useState<{ imageId: string; message: string } | null>(null);
   const opener = useRef<HTMLAnchorElement | null>(null);
   const searchInput = useRef<HTMLInputElement | null>(null);
 
   // List pages and image details go through the shared query cache, so revisiting a search or
-  // reopening an image doesn't request it again.
-  const queryClient = useQueryClient();
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setListError('');
-    if (request.token === null) {
-      setItems([]);
-      // A new search or language starts over; the old cursor belongs to the previous results.
-      setNextToken(null);
-    }
-    void (async () => {
-      try {
-        const page = await queryClient.fetchQuery({
-          queryKey: ['images', request.language.tag, request.query, request.token],
-          queryFn: () => loadImages(request.query, request.token, request.language),
-        });
-        if (cancelled) return;
-        setItems((previous) => {
-          const combined = request.token === null ? page.data : [...previous, ...page.data];
-          return [...new Map(combined.map((image) => [image.id, image])).values()];
-        });
-        setNextToken(page.next_page_token);
-        setLoading(false);
-      } catch (error) {
-        if (cancelled) return;
-        setListError(formatCaughtError(error));
-        setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [request, queryClient]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setActionMessage('');
-    if (imageId === null) {
-      setDetail({ kind: 'idle' });
-      return;
-    }
-    setDetail({ kind: 'loading', imageId });
-    void (async () => {
-      try {
-        const image = await queryClient.fetchQuery({
-          queryKey: ['image', imageId],
-          queryFn: () => new ImagesClient(createApiClient()).getImage(imageId),
-        });
-        if (!cancelled) setDetail({ kind: 'ready', imageId, image });
-      } catch (error) {
-        if (!cancelled) {
-          setDetail({ kind: 'error', imageId, notFound: getHttpStatus(error) === 404 });
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [imageId, detailAttempt, queryClient]);
+  // reopening an image doesn't request it again. A new search or language is a new list.
+  const list = useInfiniteQuery({
+    queryKey: ['images', request.language.tag, request.query],
+    queryFn: ({ pageParam }: { pageParam: string | null }) =>
+      loadImages(request.query, pageParam, request.language),
+    initialPageParam: null,
+    getNextPageParam: (page) => page.next_page_token,
+  });
+  const items = [
+    ...new Map(
+      (list.data?.pages ?? []).flatMap((page) => page.data).map((image) => [image.id, image]),
+    ).values(),
+  ];
+  const loading = list.isFetching;
+  const listFailed = list.isError && !list.isFetching;
+  const detail = useQuery({
+    queryKey: ['image', imageId],
+    queryFn: () => new ImagesClient(createApiClient()).getImage(imageId ?? ''),
+    enabled: imageId !== null,
+  });
+  const actionMessage = action?.imageId === imageId ? action.message : '';
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setRequest({ ...request, query: query.trim(), token: null });
+    setRequest({ ...request, query: query.trim() });
   }
 
   function closeViewer() {
@@ -181,19 +129,17 @@ export function ImagesPage({
         await navigator.share({ title: readableReference(image.passage_id), url });
       } else {
         await navigator.clipboard.writeText(url);
-        setActionMessage('Image link copied');
+        setAction({ imageId: image.id, message: 'Image link copied' });
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
-      setActionMessage('Could not share this image. Please try again.');
+      setAction({ imageId: image.id, message: 'Could not share this image. Please try again.' });
     }
   }
 
   // An image opened from the gallery shows at once from the list, so it can morph into the viewer.
   const selected =
-    (detail.kind === 'ready' && detail.imageId === imageId ? detail.image : null) ??
-    items.find((image) => image.id === imageId) ??
-    null;
+    (imageId === null ? null : detail.data) ?? items.find((image) => image.id === imageId) ?? null;
   const viewerOpen = active && imageId !== null;
 
   return (
@@ -206,7 +152,7 @@ export function ImagesPage({
         <div className="flex w-full gap-2 sm:-my-[9px] sm:w-auto">
           <LanguageMenu
             value={request.language}
-            onChange={(language) => setRequest({ ...request, language, token: null })}
+            onChange={(language) => setRequest({ ...request, language })}
           />
           <form
             role="search"
@@ -237,7 +183,7 @@ export function ImagesPage({
                 className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                 onClick={() => {
                   setQuery('');
-                  if (request.query) setRequest({ ...request, query: '', token: null });
+                  if (request.query) setRequest({ ...request, query: '' });
                   searchInput.current?.focus();
                 }}
               >
@@ -247,11 +193,11 @@ export function ImagesPage({
           </form>
         </div>
       </div>
-      {listError ? (
+      {listFailed ? (
         <ErrorState
           subject="images"
           offlineHint="browse verse images"
-          retry={() => setRequest({ ...request })}
+          retry={() => void (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())}
         />
       ) : null}
       {loading && items.length === 0 ? (
@@ -268,7 +214,7 @@ export function ImagesPage({
           ))}
         </div>
       ) : null}
-      {!loading && !listError && items.length === 0 ? (
+      {!loading && !listFailed && items.length === 0 ? (
         <EmptyState
           icon={<SearchX aria-hidden="true" />}
           title={request.query ? `No images for “${request.query}”` : 'No images yet'}
@@ -280,7 +226,7 @@ export function ImagesPage({
                 className={outlinePill}
                 onClick={() => {
                   setQuery('');
-                  setRequest({ ...request, query: '', token: null });
+                  setRequest({ ...request, query: '' });
                 }}
               >
                 Clear search
@@ -332,11 +278,11 @@ export function ImagesPage({
         >
           <LoaderCircle className="size-6 animate-spin text-muted-foreground" aria-hidden="true" />
         </div>
-      ) : !loading && !listError && nextToken ? (
+      ) : !loading && !listFailed && list.hasNextPage ? (
         <Button
           variant="outline"
           className="self-center rounded-full"
-          onClick={() => setRequest({ ...request, token: nextToken })}
+          onClick={() => void list.fetchNextPage()}
         >
           Load more images
         </Button>
@@ -405,10 +351,7 @@ export function ImagesPage({
                   </Button>
                 </Dialog.Close>
               </div>
-              {selected === null &&
-              (detail.kind === 'idle' ||
-                detail.kind === 'loading' ||
-                detail.imageId !== imageId) ? (
+              {selected === null && !detail.isError ? (
                 <div
                   role="status"
                   aria-label="Loading image"
@@ -429,8 +372,8 @@ export function ImagesPage({
                   </div>
                 </div>
               ) : null}
-              {selected === null && detail.kind === 'error' && detail.imageId === imageId ? (
-                detail.notFound ? (
+              {selected === null && detail.isError ? (
+                getHttpStatus(detail.error) === 404 ? (
                   <EmptyState
                     icon={<ImageOff aria-hidden="true" />}
                     title="Image not found"
@@ -440,7 +383,7 @@ export function ImagesPage({
                   <ErrorState
                     subject="this image"
                     offlineHint="view this image"
-                    retry={() => setDetailAttempt((count) => count + 1)}
+                    retry={() => void detail.refetch()}
                   />
                 )
               ) : null}
