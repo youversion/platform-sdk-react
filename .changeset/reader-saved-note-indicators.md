@@ -1,4 +1,5 @@
 ---
+'@youversion/platform-core': patch
 '@youversion/platform-react-hooks': minor
 '@youversion/platform-react-ui': minor
 ---
@@ -11,3 +12,6 @@ Standalone BibleTextView supports Notes indicators through
 The hooks package adds `useChapterNotes` and `useDeleteNote`. Successful Notes
 writes with the signed-in account's captured token refresh active Notes and
 highlights in the same provider, preserving settled data during refresh.
+
+`NotesClient.isListAccessDenied` identifies 401 and 403 responses from the
+Notes collection so a Bible version refusal only clears Notes for its own query.

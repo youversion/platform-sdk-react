@@ -1290,9 +1290,7 @@ function Content() {
               theme={background}
               restoreFocusTarget={noteRestoreFocusTargetRef.current}
               savedNotes={
-                notes.flow.draft.selection.versionId === versionId &&
-                notes.flow.draft.selection.book === book &&
-                notes.flow.draft.selection.chapter === chapter
+                scopesEqual(notes.flow.draft.selection, { versionId, book, chapter })
                   ? noteIndicators.getSavedNotes(notes.flow.draft.selection.verses)
                   : []
               }

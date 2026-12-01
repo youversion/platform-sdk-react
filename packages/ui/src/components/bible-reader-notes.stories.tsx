@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import {
+  getHttpStatus,
   YouVersionAPIUsers,
   YouVersionPlatformConfiguration,
   type CreateNote,
@@ -550,7 +551,12 @@ export const StandaloneNoteIndicators: Story = {
 function NotesReadHarness() {
   const [chapter, setChapter] = useState('1');
   const [versionId, setVersionId] = useState(111);
+  const [readExcluded, setReadExcluded] = useState(false);
   const query = useChapterNotes({ version_id: versionId, passage_id: `JHN.${chapter}` });
+  const excluded = useChapterNotes(
+    { version_id: 3034, passage_id: 'JHN.1' },
+    { enabled: readExcluded },
+  );
   return (
     <>
       <button type="button" onClick={query.refetch}>
@@ -562,6 +568,10 @@ function NotesReadHarness() {
       <button type="button" onClick={() => setVersionId(1)}>
         Use KJV
       </button>
+      <button type="button" onClick={() => setReadExcluded(true)}>
+        Read excluded version
+      </button>
+      <output aria-label="Excluded version Notes status">{getHttpStatus(excluded.error)}</output>
       <output aria-label="Notes read status">
         {query.loading ? 'Loading' : query.error ? 'Failed' : query.notes ? 'Ready' : 'Unavailable'}
       </output>
@@ -591,6 +601,7 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
   parameters: {
+    includeAuth: false,
     msw: {
       handlers: [
         http.post('*/auth/token', () => tokenResponse('profile read_notes')),
@@ -600,7 +611,18 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       ],
     },
   },
-  render: () => <NotesReadHarness />,
+  render: () => (
+    <YouVersionProvider
+      appKey={import.meta.env.STORYBOOK_YOUVERSION_APP_KEY || 'storybook-notes'}
+      apiHost={import.meta.env.STORYBOOK_YOUVERSION_API_HOST}
+      authRedirectUrl={location.origin}
+      locale="en"
+      excludedVersionIds={[3034]}
+      includeAuth
+    >
+      <NotesReadHarness />
+    </YouVersionProvider>
+  ),
   play: withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
     const page = within(canvasElement);
@@ -629,6 +651,11 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       stageNotesRead(new HttpResponse(null, { status: 204 }), otherAccount),
     ] as const;
     await waitFor(async () => expect(await marker(2)).toBeVisible());
+    await userEvent.click(page.getByRole('button', { name: 'Read excluded version' }));
+    await waitFor(() =>
+      expect(page.getByLabelText('Excluded version Notes status')).toHaveTextContent('403'),
+    );
+    await expect(await marker(2)).toBeVisible();
     const queue = reads.slice();
     getWorker().use(
       http.get('*/v1/notes', async ({ request }) => {

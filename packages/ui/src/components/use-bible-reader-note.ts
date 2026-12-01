@@ -579,10 +579,11 @@ export function useBibleReaderNote({
       ))
       ? null
       : flow;
+  const canCompose = enabled && !authLoading && !!writerToken(account);
   return {
     flow: visibleFlow,
-    available: enabled && !authLoading && (canAuthorize || !!writerToken(account)),
-    canCompose: enabled && !authLoading && !!writerToken(account),
+    available: canCompose || (!authLoading && canAuthorize),
+    canCompose,
     authorizationFailed,
     restoredSelection,
     clearRestoredSelection,

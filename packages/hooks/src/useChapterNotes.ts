@@ -37,6 +37,7 @@ export function useChapterNotes(
   const client = useMemo(() => new NotesClient(apiClient), [apiClient]);
   const chapter = parseUsfmReference(passage_id);
   const accountKey = [...keyBase, 'chapterNotes', scope];
+  const chapterKey = [...accountKey, auth?.accountRevision ?? 0, version_id, passage_id];
 
   useEffect(() => {
     if (account && !token) {
@@ -46,7 +47,7 @@ export function useChapterNotes(
   }, [account, token, queryClient, keyBase]);
 
   const { data, error, loading, refetch } = useApiData(
-    [...accountKey, auth?.accountRevision ?? 0, version_id, passage_id],
+    chapterKey,
     async ({ signal }) => {
       if (!token || !account) throw new Error('Read Notes access is required');
       const notes = new Map<string, Note>();
@@ -72,8 +73,12 @@ export function useChapterNotes(
       } catch (error) {
         const status = getHttpStatus(error);
         if (!signal.aborted && (status === 401 || status === 403)) {
-          // Keep a later transient failure or chapter revisit from revealing a denied snapshot.
-          queryClient.setQueriesData<Note[]>({ queryKey: accountKey }, []);
+          // A Notes denial clears the account's snapshots. A Bible preflight failure affects one key.
+          const deniedNotes = error instanceof Error && NotesClient.isListAccessDenied(error);
+          queryClient.setQueriesData<Note[]>(
+            { queryKey: deniedNotes ? accountKey : chapterKey, exact: !deniedNotes },
+            [],
+          );
         }
         throw error;
       }
