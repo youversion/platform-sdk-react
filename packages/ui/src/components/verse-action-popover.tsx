@@ -197,8 +197,10 @@ function ActionButton({ icon, label, onClick, onClickCapture }: ActionButtonProp
       onClick={onClick}
       onClickCapture={onClickCapture}
       className={cn(
-        'yv:flex yv:max-w-full yv:shrink-0 yv:flex-col yv:items-center yv:gap-1 yv:px-2 yv:py-1',
-        'yv:text-xs yv:text-foreground',
+        // A host's custom label wraps to two lines instead of widening the bar; the stretch
+        // keeps every icon on one line when one button grows taller.
+        'yv:flex yv:max-w-22 yv:shrink-0 yv:flex-col yv:items-center yv:gap-1 yv:self-stretch yv:px-2 yv:py-1',
+        'yv:text-xs yv:text-foreground yv:text-center',
         'yv:rounded-md yv:transition-colors yv:hover:bg-muted',
         'yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring',
       )}
@@ -206,7 +208,9 @@ function ActionButton({ icon, label, onClick, onClickCapture }: ActionButtonProp
       <span aria-hidden="true" className="yv:inline-flex">
         {icon}
       </span>
-      <span className="yv:max-w-full yv:[overflow-wrap:anywhere]">{label}</span>
+      <span className="yv:line-clamp-2 yv:max-w-full yv:text-balance yv:[overflow-wrap:anywhere]">
+        {label}
+      </span>
     </button>
   );
 }
