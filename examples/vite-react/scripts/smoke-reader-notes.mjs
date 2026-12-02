@@ -380,11 +380,10 @@ try {
   assert.equal(await editor(page).count(), 0);
   assert.equal(notes.length, 0);
 
-  // Custom actions can opt into Notes while keeping their existing actions.
-  await page.getByRole('button', { name: 'Show custom actions' }).click();
   // Bob's successful grant resumes his exact new selection and waits for Save.
   await selectVerses(page, [4, 2]);
-  assert.equal(await menu(page).getByRole('button', { name: 'Mark verses' }).count(), 1);
+  // The app's custom action list opts into Notes while keeping its own action.
+  assert.equal(await menu(page).getByRole('button', { name: 'Custom Action' }).count(), 1);
   const accepted = prepareSignIn(page, writer);
   await beginNote(page);
   checkScopes(await accepted, readerScopes);
