@@ -182,6 +182,27 @@ async function expectSwatchBorder(swatch: HTMLElement | undefined, expectedColor
 }
 
 export const SavePassage: Story = {
+  render: function CustomNotesReader() {
+    const [includeSave, setIncludeSave] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setIncludeSave(true)}>
+          Include Save
+        </button>
+        <div className="yv:h-screen">
+          <BibleReader.Root
+            defaultBook="JHN"
+            defaultChapter="1"
+            defaultVersionId={111}
+            verseActionItems={['highlights', 'copy', 'share']}
+            includeSave={includeSave}
+          >
+            <BibleReader.Content />
+          </BibleReader.Root>
+        </div>
+      </>
+    );
+  },
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
   parameters: writableSession,
@@ -204,10 +225,20 @@ export const SavePassage: Story = {
       actions.getAllByRole('button', { name: 'Apply highlight' })[0],
       'rgba(18, 18, 18, 0.2)',
     );
-    const { composer } = await openComposer(root, 'John 1:1,3-4');
+    await expect(actions.queryByRole('button', { name: 'Save' })).toBeNull();
+    within(canvasElement).getByRole('button', { name: 'Include Save' }).click();
+    await waitFor(() =>
+      expect(
+        actions
+          .getAllByRole('button')
+          .map((button) => button.textContent)
+          .filter(Boolean),
+      ).toEqual(['Copy', 'Share', 'Save']),
+    );
+    const { composer } = await openComposer(root, 'John 1:1, John 1:3-4');
     await expect(composer.getByRole('textbox', { name: 'Add Note…' })).toHaveValue('');
-    await expect(composer.getByRole('combobox', { name: 'Visibility' })).toHaveValue('private');
-    await expect(composer.getByRole('combobox').querySelectorAll('option')).toHaveLength(2);
+    await expect(composer.getByRole('switch', { name: 'Visibility' })).not.toBeChecked();
+    await expect(composer.getByRole('switch')).toHaveAccessibleDescription('Private');
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await expect(await saved.promise).toEqual({
       authorization: 'Bearer notes-story-token',
@@ -291,7 +322,7 @@ export const EditAndRetry: Story = {
     await fillEditor(editor, 'First thought ');
     editor.focus();
     await verifyNativeBrowserKey('{Shift>}{Tab}{/Shift}', async () => {
-      await expect(root.activeElement).toBe(composer.getByRole('combobox'));
+      await expect(root.activeElement).toBe(composer.getByRole('switch'));
     });
     await verifyNativeBrowserKey('{Tab}', async () => {
       await expect(root.activeElement).toBe(editor);
@@ -316,10 +347,15 @@ export const EditAndRetry: Story = {
     await expect(editor).toHaveValue('First thought ');
     await fillEditor(editor, '');
 
-    await userEvent.selectOptions(composer.getByRole('combobox'), 'public');
+    const privacy = composer.getByRole('switch', { name: 'Visibility' });
+    privacy.focus();
+    const toggledWithEnter = await verifyNativeBrowserKey('{Enter}', async () => {
+      await expect(privacy).toBeChecked();
+    });
+    if (!toggledWithEnter) await userEvent.click(privacy);
     await confirmDirty();
-    await expect(composer.getByRole('combobox', { name: 'Visibility' })).toHaveValue('public');
-    const privacy = composer.getByRole('combobox');
+    await expect(privacy).toBeChecked();
+    await expect(privacy).toHaveAccessibleDescription('Public');
     privacy.focus();
     await verifyNativeBrowserKey('{Escape}', async () => {
       await overlays.findByRole('dialog', { name: 'Discard note?' });
@@ -327,7 +363,10 @@ export const EditAndRetry: Story = {
         await waitFor(() => expect(root.activeElement).toBe(privacy));
       });
     });
-    await userEvent.selectOptions(composer.getByRole('combobox'), 'private');
+    const toggledWithSpace = await verifyNativeBrowserKey(' ', async () => {
+      await expect(privacy).not.toBeChecked();
+    });
+    if (!toggledWithSpace) await userEvent.click(privacy);
 
     await userEvent.click(selected);
     await confirmDirty();
@@ -338,7 +377,7 @@ export const EditAndRetry: Story = {
       palette.map((color) => `${color === 'orange' ? 'Remove' : 'Add'} ${color} highlight`),
     );
 
-    await userEvent.selectOptions(composer.getByRole('combobox'), 'public');
+    await userEvent.click(composer.getByRole('switch'));
     for (const status of [400, 422, 413]) {
       const rejectedText = `Rejected thought ${status}`;
       await fillEditor(editor, rejectedText);
@@ -356,9 +395,9 @@ export const EditAndRetry: Story = {
     await expect(await composer.findByRole('alert')).toBeVisible();
     await expect(editor).toHaveValue('First thought ');
     await expect(selected).toHaveAttribute('aria-pressed', 'true');
-    await expect(composer.getByRole('combobox')).toHaveValue('public');
+    await expect(composer.getByRole('switch')).toBeChecked();
     await fillEditor(editor, 'Edited thought');
-    await userEvent.selectOptions(composer.getByRole('combobox'), 'private');
+    await userEvent.click(composer.getByRole('switch'));
     await userEvent.click(selected);
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
@@ -366,7 +405,7 @@ export const EditAndRetry: Story = {
     );
     await waitFor(() => expect(composer.getByRole('alert')).toBeVisible());
     await expect(editor).toHaveValue('Edited thought');
-    await expect(composer.getByRole('combobox')).toHaveValue('private');
+    await expect(composer.getByRole('switch')).not.toBeChecked();
     await expect(selected).toHaveAttribute('aria-pressed', 'false');
 
     // PATCH cannot clear already saved text. The empty draft remains editable.
@@ -378,7 +417,7 @@ export const EditAndRetry: Story = {
     // The lost update may have reached the server. Restore the original fields;
     // a successful PATCH may trim the replacement text.
     await fillEditor(editor, 'First thought ');
-    await userEvent.selectOptions(composer.getByRole('combobox'), 'public');
+    await userEvent.click(composer.getByRole('switch'));
     await userEvent.click(selected);
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
@@ -1447,7 +1486,7 @@ export const CancelRetainsDraftAcrossNavigation: Story = {
     const navigation = storyNavigation.parse(loaded.hostNavigation);
     const renderedPassage = () => root.querySelector('[data-slot="yv-bible-renderer"]');
     await selectVerses(root, [1, 4]);
-    const { composer, overlays } = await openComposer(root, 'John 1:1,4');
+    const { composer, overlays } = await openComposer(root, 'John 1:1, John 1:4');
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(composer.getByRole('alert')).toBeVisible());
 
@@ -1460,10 +1499,10 @@ export const CancelRetainsDraftAcrossNavigation: Story = {
     navigation.request({ versionId: 111, passageId: 'JHN.1' });
     await waitFor(() => expect(renderedPassage()).toHaveTextContent('The Word Became Flesh'));
     await selectVerses(root, [1, 4]);
-    const { composer: reopened } = await openComposer(root, 'John 1:1,4');
+    const { composer: reopened } = await openComposer(root, 'John 1:1, John 1:4');
     const editor = reopened.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add Note…' });
     await expect(editor).toHaveValue('');
-    await userEvent.selectOptions(reopened.getByRole('combobox'), 'public');
+    await userEvent.click(reopened.getByRole('switch'));
     await fillEditor(editor, 'Rejected text update');
     await userEvent.click(reopened.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(reopened.getByRole('alert')).toBeVisible());
@@ -1604,10 +1643,17 @@ export const WritePermissionChangesWhileEditing: Story = {
       'Retained thought',
     );
     await YouVersionAPIUsers.refreshTokens();
-    await userEvent.click(composer.getByRole('button', { name: 'Save' }));
-    await expect(await overlays.findByRole('button', { name: 'Yes Please' })).toBeInTheDocument();
-    await expect(creates).toBe(0);
-    await userEvent.click(overlays.getByRole('button', { name: 'No Thanks' }));
+    const failedSignIn = spyOn(YouVersionAPIUsers, 'signIn').mockRejectedValueOnce(
+      new Error('OAuth unavailable'),
+    );
+    try {
+      await userEvent.click(composer.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(failedSignIn).toHaveBeenCalledTimes(1));
+      await expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull();
+      await expect(creates).toBe(0);
+    } finally {
+      failedSignIn.mockRestore();
+    }
     const editor = await overlays.findByRole('textbox', { name: 'Add Note…' });
     await expect(editor).toHaveValue('Retained thought');
     await waitFor(() => expect(root.activeElement).toBe(editor));
@@ -1615,7 +1661,6 @@ export const WritePermissionChangesWhileEditing: Story = {
     const signIn = stayOnAuthorizationHandoff();
     try {
       await userEvent.click(overlays.getByRole('button', { name: 'Save' }));
-      await userEvent.click(await overlays.findByRole('button', { name: 'Yes Please' }));
       await waitFor(() =>
         expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull(),
       );
@@ -1626,7 +1671,6 @@ export const WritePermissionChangesWhileEditing: Story = {
       await expect(creates).toBe(0);
 
       await userEvent.click(overlays.getByRole('button', { name: 'Save' }));
-      await userEvent.click(await overlays.findByRole('button', { name: 'Yes Please' }));
       await waitFor(() =>
         expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull(),
       );
@@ -1727,7 +1771,7 @@ function playFailedRefreshDraft(
     const page = within(canvasElement);
     const root = await waitForShadowRoot(canvasElement);
     await selectVerses(root, [1, 4]);
-    const { overlays, composer } = await openComposer(root, 'John 1:1,4');
+    const { overlays, composer } = await openComposer(root, 'John 1:1, John 1:4');
     const draftText = 'A draft held while the session refreshes';
     await fillEditor(
       composer.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add Note…' }),
@@ -1738,7 +1782,6 @@ function playFailedRefreshDraft(
     const signIn = stayOnAuthorizationHandoff();
     try {
       await userEvent.click(composer.getByRole('button', { name: 'Save' }));
-      await userEvent.click(await overlays.findByRole('button', { name: 'Yes Please' }));
       await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
       const profile = YouVersionPlatformConfiguration.storedUserInfo;
       if (!profile?.id) throw new Error('Missing initial Reader account');
@@ -1817,7 +1860,9 @@ export const RemountRecoversDraftDuringFailedRefresh: Story = {
     await waitForReaderPage(canvasElement, 3);
     const finalRoot = await waitForShadowRoot(canvasElement);
     const finalOverlays = await readerOverlays(finalRoot);
-    const returned = within(await finalOverlays.findByRole('dialog', { name: 'John 1:1,4' }));
+    const returned = within(
+      await finalOverlays.findByRole('dialog', { name: 'John 1:1, John 1:4' }),
+    );
     await expect(returned.getByRole('textbox', { name: 'Add Note…' })).toHaveValue(draftText);
   }),
 };
@@ -1858,7 +1903,7 @@ export const ExplicitSignOutClearsTheRecoveredDraft: Story = {
         const verse = await readerVerse(root, verseNumber);
         if (!verse.classList.contains('yv-v-selected')) await userEvent.click(verse);
       }
-      const { composer } = await openComposer(root, 'John 1:1,4');
+      const { composer } = await openComposer(root, 'John 1:1, John 1:4');
       await expect(composer.getByRole('textbox', { name: 'Add Note…' })).toHaveValue('');
       await userEvent.click(composer.getByRole('button', { name: 'Save' }));
       await expect(await saved.promise).toEqual({
@@ -1954,7 +1999,7 @@ export const OAuthReturnsToTheInitiatingReader: Story = {
       await waitForReaderPage(canvasElement, 1);
       const returned = await waitForShadowRoot(page.getByRole('region', { name: 'Second Reader' }));
       const returnedOverlays = await readerOverlays(returned);
-      const note = await returnedOverlays.findByRole('dialog', { name: 'John 1:1,4' });
+      const note = await returnedOverlays.findByRole('dialog', { name: 'John 1:1, John 1:4' });
       await waitFor(() => expect(note).toBeVisible());
       const first = canvasElement.querySelector('section[aria-label="First Reader"]');
       if (!first) throw new Error('The first Reader did not remount');

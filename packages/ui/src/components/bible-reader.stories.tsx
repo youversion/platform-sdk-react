@@ -552,8 +552,8 @@ export const CustomVerseActions: Story = {
       actions.getByRole('button', { name: 'Copy' }),
       actions.getByRole('button', { name: 'Edit note' }),
     ]);
-    await expect(within(mark).getByTestId('mark-icon')).toBeVisible();
     await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+    await waitFor(() => expect(within(mark).getByTestId('mark-icon')).toBeVisible());
     dialog.style.animationDuration = '1s';
     if (__YV_STORYBOOK_VITEST__) {
       const { userEvent: browserUserEvent } = await import('vitest/browser');

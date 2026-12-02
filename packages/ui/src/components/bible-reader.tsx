@@ -54,6 +54,7 @@ import {
   type FootnoteData,
   type VerseIndicatorProps,
 } from './verse';
+import { collapseVerseRuns } from '@/lib/usfm-ranges';
 import { buildVerseReference, buildVerseShareText, joinVerseTexts } from '@/lib/verse-share';
 import { isHighlightsLive } from '@/lib/feature-flags';
 import { YvComponentStyles } from '@/lib/yv-styles-components';
@@ -236,6 +237,12 @@ export type RootProps = BibleReaderSettingsProps & {
    */
   verseActionItems?: readonly BibleReaderVerseActionItem[];
   /**
+   * Append Save to a custom {@link verseActionItems} list when Notes are available.
+   * Defaults to false. The default action list already includes Save.
+   * Ignored when `verseActions="none"`.
+   */
+  includeSave?: boolean;
+  /**
    * Clears the current verse selection from outside the reader. Any change to
    * this value runs the reader's own "close and clear" path, emitting
    * {@link onVerseSelect} with `verses: []`. The value at mount is the
@@ -304,6 +311,7 @@ function Root({
   onHighlightRemove,
   verseActions = 'popover',
   verseActionItems,
+  includeSave = false,
   getVerseIndicator,
   onVerseIndicatorPress,
   clearSelectionSignal,
@@ -465,6 +473,7 @@ function Root({
     onHighlightRemove,
     verseActions,
     verseActionItems,
+    includeSave,
     getVerseIndicator,
     onVerseIndicatorPress,
     clearSelectionSignal,
@@ -514,6 +523,7 @@ function Content() {
     onHighlightRemove,
     verseActions,
     verseActionItems,
+    includeSave,
     getVerseIndicator,
     onVerseIndicatorPress,
     clearSelectionSignal,
@@ -674,7 +684,7 @@ function Content() {
 
   const notes = useBibleReaderNote({
     reader: scrollContainerRef,
-    enabled: verseActions !== 'none' && !verseActionItems,
+    enabled: verseActions !== 'none' && (!verseActionItems || !!includeSave),
     hostOwnsSignIn: !!onSignInPress,
     onSaved: clearNoteSelection,
     onInvalidated: clearNoteSelection,
@@ -908,7 +918,14 @@ function Content() {
   function handleSaveNote(restoreFocusTarget: HTMLElement | null) {
     if (renderedVerseScope && selectionScopeRef.current === renderedVerseScope) {
       noteRestoreFocusTargetRef.current = restoreFocusTarget;
-      notes.open(buildVerseSelection(lastSelectionRef.current));
+      const selection = buildVerseSelection(lastSelectionRef.current);
+      const reference = collapseVerseRuns(selection.verses)
+        .map(({ start, end }) => {
+          const range = start === end ? `${start}` : `${start}-${end}`;
+          return `${bookData?.title ?? book} ${chapter}:${range}`;
+        })
+        .join(', ');
+      notes.open({ ...selection, reference });
     }
   }
 
@@ -1222,6 +1239,7 @@ function Content() {
                 onSave={notes.available && selectionMatchesScope ? handleSaveNote : undefined}
                 onCopy={handleCopy}
                 onShare={handleShare}
+                includeSave={includeSave}
                 actionItems={verseActionItems?.map((item) =>
                   isBuiltInVerseAction(item)
                     ? item

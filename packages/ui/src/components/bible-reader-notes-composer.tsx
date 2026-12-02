@@ -3,7 +3,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
-import { NoteVisibilitySchema } from '@youversion/platform-core';
 import { BookmarkIcon } from './icons/bookmark';
 import { GlobeIcon } from './icons/globe';
 import { HIGHLIGHT_COLORS } from '@/lib/highlight-colors';
@@ -43,6 +42,7 @@ export function BibleReaderNotesComposer({
 }: NotesComposerProps): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
   const referenceId = useId();
+  const visibilityId = `${referenceId}-visibility`;
   const discardDescriptionId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
@@ -125,37 +125,38 @@ export function BibleReaderNotesComposer({
               </p>
             )}
           </div>
-          <div hidden={confirmDiscard} className="yv:relative yv:shrink-0">
-            {draft.visibility === 'private' ? (
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                className="yv:pointer-events-none yv:absolute yv:start-2 yv:top-1/2 yv:size-3 yv:-translate-y-1/2"
-              >
-                <rect x="5" y="10" width="14" height="11" rx="2" />
-                <path d="M8 10V6a4 4 0 0 1 8 0v4" />
-              </svg>
-            ) : (
-              <GlobeIcon
-                aria-hidden="true"
-                className="yv:pointer-events-none yv:absolute yv:start-2 yv:top-1/2 yv:size-3 yv:-translate-y-1/2"
-              />
-            )}
-            <select
+          <div hidden={confirmDiscard} className="yv:shrink-0">
+            <button
+              type="button"
+              role="switch"
               disabled={saving}
               aria-label={t('notesVisibilityAriaLabel')}
-              value={draft.visibility}
-              onChange={(event) =>
-                onChange({ visibility: NoteVisibilitySchema.parse(event.currentTarget.value) })
+              aria-describedby={visibilityId}
+              aria-checked={draft.visibility === 'public'}
+              onClick={() =>
+                onChange({ visibility: draft.visibility === 'private' ? 'public' : 'private' })
               }
-              className="yv:h-7 yv:appearance-none yv:rounded-full yv:border yv:border-input yv:bg-card yv:ps-7 yv:pe-3 yv:text-xs yv:font-medium yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring yv:disabled:opacity-50"
+              className="yv:inline-flex yv:h-7 yv:cursor-pointer yv:items-center yv:gap-1.5 yv:rounded-full yv:border yv:border-input yv:bg-card yv:px-2 yv:text-xs yv:font-medium yv:transition-colors yv:hover:bg-secondary yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring yv:disabled:cursor-default yv:disabled:opacity-50"
             >
-              <option value="private">{t('notesPrivate')}</option>
-              <option value="public">{t('notesPublic')}</option>
-            </select>
+              {draft.visibility === 'private' ? (
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  className="yv:size-3 yv:shrink-0"
+                >
+                  <rect x="5" y="10" width="14" height="11" rx="2" />
+                  <path d="M8 10V6a4 4 0 0 1 8 0v4" />
+                </svg>
+              ) : (
+                <GlobeIcon aria-hidden="true" className="yv:size-3 yv:shrink-0" />
+              )}
+              <span id={visibilityId}>
+                {draft.visibility === 'private' ? t('notesPrivate') : t('notesPublic')}
+              </span>
+            </button>
           </div>
         </div>
         <form

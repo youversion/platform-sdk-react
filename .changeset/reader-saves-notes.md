@@ -15,7 +15,10 @@ announce localized color names and whether selecting them adds or removes the
 highlight color.
 
 Save is included in the default verse actions. Custom `verseActionItems` lists
-keep their existing actions and order; the published action-item types are unchanged.
+keep their existing actions and order; opt in with `includeSave` to append Save.
+The published action-item types are unchanged. Signed-in readers missing Notes
+permission start OAuth directly. Notes titles repeat the full reference for each
+selected range, matching Swift and Kotlin.
 
 The client sends empty `content` for passage-only saves. Production currently
 rejects this with HTTP 400; passage-only saving remains blocked until the API
