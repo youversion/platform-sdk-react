@@ -10,6 +10,68 @@ affected.
 Generated from the per-package changelogs by `scripts/build-root-changelog.mjs` — edit those,
 or the changeset, rather than this file.
 
+## 3.1.0
+
+### Minor Changes
+
+- _(@youversion/platform-core)_ 28f0563: Add Content Library video detail, playlists, dedicated video search, and ID-only video hits in unified search. The new video APIs use `ContentLibraryVideo` with opaque string IDs and passage/publisher metadata. Existing `Video`, unified field selections, and hook overrides remain compatible with v3.
+
+  Video details, playlists, dedicated video search, and unified search use `/v1` routes. Unified search uses `/v1/search-unified` for every field selection, including `videos`.
+
+  Unified search results now include an enumerable `videos` array, including `[]` when no videos are returned. JSON output, exact snapshots, and `keyof SearchUnifiedResponse` gain this key; existing hook overrides may still omit it. Video field selection is available through core `SearchClient`; the existing React hook retains its verse/topic/image selections. Shared hook options should use `SearchUnifiedOptions` or `UseUnifiedSearchProps` rather than derive the wider selection from the core method signature.
+
+  An empty `organizationIds` array now searches without publisher filters, matching an omitted option. Search-only bundles exclude playlist validation code. Dedicated video search can return empty pages with continuation tokens; continue until `nextPageToken` is null, rather than stopping on an empty video array. The response has no total result count.
+
+  Preserve optional nullable `passage_ids`, `organization_id`, and `references` on video details and dedicated-search resources, alongside earlier `passage_id` responses. Thumbnail URL strings may be absolute, relative, or protocol-relative.
+
+  Video queries use the shared 100-grapheme limit. Missing or null `user_intent` and `search_instead_for` fields are tolerated. Video search deliberately rejects HTTP 204 as an undocumented response, unlike Swift and Kotlin, which return an empty page.
+
+  The new `VideosClient` consistently uses camelCase options: `acceptLanguage`, `pageSize`, `pageToken`, and `thumbnailSize`. Null video-search and playlist input cursors mean the first page, as when omitted; empty string cursors remain unchanged. Playlist requests default to English for YPE-6461 while honoring explicit language preferences.
+
+- _(@youversion/platform-core)_ 28f0563: Add `NotesClient` to list, get, create, update, and delete a user's notes through the regular `/v1/notes` API.
+  - Notes checks app version filters for supplied list version IDs and write passage references. Malformed response passages are omitted while preserving the note. Lists skip other malformed notes without losing valid notes or pagination.
+  - `AuthenticationScopes` supports `read_notes` and `write_notes`, including in `useYVAuth` and `YouVersionAuthButton`.
+  - `ApiClient` adds `patch` for JSON updates and `getWithStatus` for reading the HTTP status and decoded body as an `ApiResponse`.
+  - The React UI package re-exports `NotesClient`.
+
+- _(@youversion/platform-react-ui)_ 28f0563: Customize the Bible reader's verse action popover with ordered built-in and host actions that receive the verse selection. Mark verse numbers in BibleReader and BibleTextView with host-styled indicators and separate pointer and keyboard activation.
+
+- _(@youversion/platform-react-ui)_ 28f0563: Re-exported `usePassage`, `useVersions`, and their public option and result types from `@youversion/platform-react-ui`. Apps can use these hooks and UI components under one `YouVersionProvider` without installing the hooks package directly.
+
+### Patch Changes
+
+- _(@youversion/platform-core, @youversion/platform-react-ui)_ 4dfb963: Update `zod` to 4.6.7. This clears security scanner warnings about zod 4.1.12 ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)). The SDK only checks data that comes from the YouVersion API, from your app, or from its own saved settings, so we don't expect any app to be affected in practice. No code changes are needed.
+
+- _(@youversion/platform-core, @youversion/platform-react-ui)_ 28f0563: Sanitized `data-verse-footnote-content` found in Bible HTML input with the same allowlist as passage markup, so planted footnote markup can no longer run script in the Bible reader. `transformBibleHtml` now removes input `data-footnote-key` attributes and `data-yv-*` attributes other than `data-yv-transformed`, and drops all SVG and MathML content. `FootnoteContentProps` now documents that `notes` and `verseHtml` must be sanitized HTML.
+
+- _(@youversion/platform-core)_ 28f0563: Keep Notes requests tied to the account that started them during Bible version validation, and reject unusable note IDs consistently in requests and responses. Clarify that custom Bible HTML serializers must return only sanitized body contents.
+
+- _(@youversion/platform-core, @youversion/platform-react-ui)_ f4a3ddb: Align Bible typography with the Swift phase-three rendering contract: main and introduction titles, introduction outlines, stanza breaks, lists, right-aligned paragraphs, chapter descriptions, `\qd`, `\lf`, and the `\k`, `\sls`, and `\iqt` inline styles.
+
+- _(@youversion/platform-react-ui)_ 28f0563: Kept focused chapter and version rows visible and preserved control focus indicators at high browser zoom. Updated chapter expansion to honor reduced-motion preferences.
+
+- _(@youversion/platform-react-ui)_ 65826c5: Load Inter and Source Serif 4 as document stylesheet resources so Shadow DOM constructable stylesheets no longer receive an unsupported external `@import`.
+
+- _(@youversion/platform-react-ui)_ 28f0563: Keep selected verses available when built-in Copy or Share fails. Ignore pending action results after a highlight prompt takes over or the reader is removed. Keep native keyboard checks confined to Vitest in chapter picker stories.
+
+- _(@youversion/platform-react-ui)_ 28f0563: Report rejected or unavailable clipboard writes in Bible reader Copy and Share fallback actions while preserving verse-selection clearing and popover dismissal. Keep the failure message visible within the reader when scrolling long chapters. Fall back to copying when native Share fails for reasons other than cancellation, and share clipboard handling with Verse of the Day. Clear clipboard failure feedback when navigating to another passage. Ignore pending clipboard results after navigation or a newer Copy or Share attempt.
+
+- _(@youversion/platform-react-ui)_ 28f0563: Handle immediate exceptions from Bible reader host Copy and Share callbacks consistently with rejected promises, preserving verse-selection clearing and popover dismissal.
+
+- _(@youversion/platform-react-ui)_ 28f0563: Use the owning document for iframe verse selection, highlight painting, popover anchoring, clean Copy and Share text, footnote verse HTML, and transient verse focus with its scroll and reduced-motion settings.
+
+- _(@youversion/platform-react-ui)_ 28f0563: Preserve newer verse selections when an earlier native Share request completes, avoiding stale selection-cleared events after navigation.
+
+- _(@youversion/platform-react-ui)_ 28f0563: Keep Bible reader toolbar settings synchronized with committed renders while host updates are suspended.
+
+- _(@youversion/platform-react-ui)_ 28f0563: Give the signed-out Bible reader user-menu trigger an accessible name using the existing translated sign-in label.
+
+- _(@youversion/platform-react-ui)_ 198ed9d: Use shared localization keys for equivalent UI labels, actions, and passage errors. Korean and Czech use English for shared keys that await translations.
+
+- _(@youversion/platform-react-ui)_ 0b8721a: Expose Bible Reader passage loading state to assistive technology.
+
+- _(@youversion/platform-react-ui)_ a59ab8f: Sync localization from platform-localization (843ca3e): add Italian (it), Romanian (ro), Swedish (sv); update 141 keys in en, es, ig, ko, nl, ru, sr, tr, uk.
+
 ## 3.0.0
 
 ### Major Changes

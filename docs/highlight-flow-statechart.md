@@ -35,6 +35,11 @@ resolve to `noop` at the machine boundary (YPE-4494).
 Both dialog paths stash a pending highlight (10-min `sessionStorage` TTL) so the
 intent survives the full-page redirect and resumes on a granted return.
 
+`DISCARD_AUTHORIZATION` clears the pending Highlight intent when another Reader
+action commits its own authorization handoff. In the enabled flow it returns to
+`idle`; the global handler also clears the stash when the flow is disabled.
+The Notes handoff must be persisted successfully before this event is sent.
+
 The stash is a **list**, not a single slot: a fresh tap replaces it, but a queued
 optimistic write that loses permission (401/403) _appends_ its intent with
 verse-level last-wins. Two writes queued in different colors can each 401, and

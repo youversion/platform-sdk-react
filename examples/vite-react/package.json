@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:notes": "node scripts/run-reader-notes-smoke.mjs"
   },
   "dependencies": {
     "@youversion/platform-react-ui": "workspace:*",
