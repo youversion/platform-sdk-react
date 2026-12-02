@@ -19,6 +19,7 @@ import { UNTITLED_SERIF_FONT } from '@/lib/verse-html-utils';
 import { useDelayedLoading } from '@/lib/use-delayed-loading';
 import { LoaderIcon } from './icons/loader';
 import { AnimatedHeight } from './animated-height';
+import { BibleTextPlaceholder } from './bible-text-placeholder';
 import { useInterfaceDirection } from '@/lib/direction';
 import { useResolvedScriptureDirection } from '@/lib/scripture-direction';
 import { ReuseShadowBoundary, ShadowIsolationBoundary } from '@/lib/shadow-isolation';
@@ -138,11 +139,14 @@ function BibleCardVersionPicker({
             disabled={loading}
             data-yv-theme={theme}
           >
-            {loading ? (
-              <LoaderIcon className="yv:size-4 yv:animate-spin" aria-hidden="true" />
-            ) : (
-              <bdi dir="auto">{version?.localized_abbreviation || t('selectVersion')}</bdi>
-            )}
+            {/* At least as wide as a typical abbreviation, so the button keeps its width when the version arrives. */}
+            <span className="yv:min-w-[3ch] yv:flex yv:justify-center">
+              {loading ? (
+                <LoaderIcon className="yv:size-4 yv:animate-spin" aria-hidden="true" />
+              ) : (
+                <bdi dir="auto">{version?.localized_abbreviation || t('selectVersion')}</bdi>
+              )}
+            </span>
           </Button>
         )}
       </BibleVersionPicker.Trigger>
@@ -181,6 +185,7 @@ function BibleCardImplementation({
   initialVersionDefault,
   isHighlightsControlled,
 }: BibleCardImplementationProps): React.ReactNode {
+  const { t } = useTranslation(undefined, { i18n });
   const interfaceDirection = useInterfaceDirection();
   // Controlled only when both versionId + onVersionChange are provided.
   // versionId alone seeds uncontrolled state, preserving backwards compatibility
@@ -248,7 +253,10 @@ function BibleCardImplementation({
           ) : passageError ? (
             <BibleCardHeaderError />
           ) : (
-            <LoaderIcon className="yv:size-3 yv:animate-spin yv:text-muted-foreground" />
+            // As tall as the reference heading that replaces it.
+            <div className="yv:flex yv:h-4 yv:items-center">
+              <LoaderIcon className="yv:size-3 yv:animate-spin yv:text-muted-foreground" />
+            </div>
           )}
 
           {/*
@@ -268,24 +276,32 @@ function BibleCardImplementation({
         </div>
 
         <AnimatedHeight>
-          <ReuseShadowBoundary>
-            <BibleTextView
-              theme={theme}
-              fontSize={16}
+          {passageLoading && !passage ? (
+            <BibleTextPlaceholder
               fontFamily={UNTITLED_SERIF_FONT}
-              reference={reference}
-              versionId={versionNum}
-              showVerseNumbers={false}
-              passageState={{
-                passage,
-                loading: passageLoading,
-                error: passageError,
-              }}
-              onFootnotePress={onFootnotePress}
-              highlights={isHighlightsControlled ? (highlights ?? []) : undefined}
-              scriptureDirection={scriptureDirection}
+              fontSize={16}
+              label={t('loadingPassageAriaLabel')}
             />
-          </ReuseShadowBoundary>
+          ) : (
+            <ReuseShadowBoundary>
+              <BibleTextView
+                theme={theme}
+                fontSize={16}
+                fontFamily={UNTITLED_SERIF_FONT}
+                reference={reference}
+                versionId={versionNum}
+                showVerseNumbers={false}
+                passageState={{
+                  passage,
+                  loading: passageLoading,
+                  error: passageError,
+                }}
+                onFootnotePress={onFootnotePress}
+                highlights={isHighlightsControlled ? (highlights ?? []) : undefined}
+                scriptureDirection={scriptureDirection}
+              />
+            </ReuseShadowBoundary>
+          )}
         </AnimatedHeight>
 
         <BibleCardFooter

@@ -23,7 +23,7 @@ import { useVersionFilterWarning } from '@/lib/use-version-filter-warning';
 import { YvComponentStyles } from '@/lib/yv-styles-components';
 import { YvReaderStyles } from '@/lib/yv-styles-reader';
 import { cn } from '@/lib/utils';
-import { type FontFamily } from '@/lib/verse-html-utils';
+import { readerFontStack, type FontFamily } from '@/lib/verse-html-utils';
 
 import type { Highlight, TextDirection } from '@youversion/platform-core';
 import { transformBibleHtml } from '@youversion/platform-core/browser';
@@ -716,7 +716,7 @@ export const Verse = {
       const readerStyle: ReaderStyleVars = {
         '--yv-highlight-mix-p': highlightMixP(currentTheme === 'dark' ? 'dark' : 'light'),
       };
-      if (fontFamily) readerStyle['--yv-reader-font-family'] = fontFamily;
+      if (fontFamily) readerStyle['--yv-reader-font-family'] = readerFontStack(fontFamily);
       if (fontSize) readerStyle['--yv-reader-font-size'] = `${fontSize}px`;
       if (lineHeight) readerStyle['--yv-reader-line-height'] = lineHeight;
 

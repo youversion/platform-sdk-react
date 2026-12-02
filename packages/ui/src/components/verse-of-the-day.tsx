@@ -14,7 +14,7 @@ import { copyTextToClipboard } from '@/lib/clipboard';
 import { YvComponentStyles } from '@/lib/yv-styles-components';
 import { AnimatedHeight } from '@/components/animated-height';
 import { BibleAppLogoLockup } from '@/components/bible-app-logo-lockup';
-import { LoaderIcon } from '@/components/icons/loader';
+import { BibleTextPlaceholder } from '@/components/bible-text-placeholder';
 import { Share } from '@/components/icons/share';
 import { Votd } from '@/components/icons/votd';
 import { Button } from '@/components/ui/button';
@@ -190,6 +190,8 @@ function VerseOfTheDayImplementation({
     !isLoading && !errorPassage && !errorVerseOfTheDay && version
       ? getPassageAttribution(version)
       : null;
+  const fontSize = size === 'default' ? 16 : 20;
+  const fontFamily = size === 'default' ? 'var(--yv-font-sans)' : 'var(--yv-font-serif)';
 
   // Latched at this component's first mount, not at BibleTextView's. VOTD
   // delays mounting the child until load finishes; latching only there would
@@ -252,14 +254,15 @@ function VerseOfTheDayImplementation({
               >
                 {t('verseOfTheDay')}
               </p>
-              {referenceText && !errorPassage && !errorVerseOfTheDay ? (
+              {(referenceText || isLoading) && !errorPassage && !errorVerseOfTheDay ? (
                 // The reference aligns with the eyebrow in the interface's
                 // direction; only its text runs in the Scripture's direction.
+                // While loading, an empty line keeps the reference's place.
                 <p
                   data-slot="reference"
                   className="yv:text-black yv:dark:text-white yv:font-medium yv:text-sm"
                 >
-                  <bdi dir={resolvedScriptureDirection}>{referenceText}</bdi>
+                  <bdi dir={resolvedScriptureDirection}>{referenceText || '\u00a0'}</bdi>
                 </p>
               ) : null}
             </div>
@@ -284,16 +287,11 @@ function VerseOfTheDayImplementation({
 
           <AnimatedHeight>
             {isLoading ? (
-              <div
-                className="yv:flex yv:justify-center yv:py-2"
-                role="status"
-                aria-label={t('loadingVerseAriaLabel')}
-              >
-                <LoaderIcon
-                  className="yv:size-4 yv:animate-spin yv:text-muted-foreground"
-                  aria-hidden="true"
-                />
-              </div>
+              <BibleTextPlaceholder
+                fontFamily={fontFamily}
+                fontSize={fontSize}
+                label={t('loadingVerseAriaLabel')}
+              />
             ) : (
               <ReuseShadowBoundary>
                 <BibleTextView
@@ -301,8 +299,8 @@ function VerseOfTheDayImplementation({
                   theme={theme}
                   reference={data?.passage_id || ''}
                   versionId={versionId}
-                  fontSize={size === 'default' ? 16 : 20}
-                  fontFamily={size === 'default' ? 'var(--yv-font-sans)' : 'var(--yv-font-serif)'}
+                  fontSize={fontSize}
+                  fontFamily={fontFamily}
                   showVerseNumbers={false}
                   passageState={{
                     passage,

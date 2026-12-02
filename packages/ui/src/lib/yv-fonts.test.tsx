@@ -38,6 +38,13 @@ function brandFontLinks(ownerDocument: Document): HTMLLinkElement[] {
   );
 }
 
+function fallbackFontFamilies(ownerDocument: Document): string[] {
+  return Array.from(ownerDocument.head.querySelectorAll('style'))
+    .flatMap((style) => Array.from((style.textContent ?? '').matchAll(/font-family: '([^']+)'/g)))
+    .map((match) => match[1]!)
+    .filter((family, index, families) => families.indexOf(family) === index);
+}
+
 function createTestDocument() {
   const ownerDocument = document.implementation.createHTMLDocument();
   const container = ownerDocument.createElement('div');
@@ -59,6 +66,11 @@ describe('Font stylesheet injection via YouVersionProvider', () => {
       'https://api.youversion.com/v1/fonts/1/stylesheet?app_key=key-basic',
     ]);
     expect(googleFontLinks(ownerDocument)).toHaveLength(1);
+    // Metric-matched fallbacks must live in the document: shadow roots ignore @font-face.
+    expect(fallbackFontFamilies(ownerDocument)).toEqual([
+      'YV Inter Fallback',
+      'YV Untitled Serif Fallback',
+    ]);
 
     // Font installation must not gate or blank the consumer tree.
     expect(ownerDocument.body.querySelector('[data-testid="child"]')?.textContent).toBe('hello');
@@ -101,6 +113,8 @@ describe('Font stylesheet injection via YouVersionProvider', () => {
 
       expect(googleFontLinks(ownerDocument)).toHaveLength(1);
       expect(brandFontLinks(ownerDocument)).toHaveLength(0);
+      // Without Untitled Serif, its fallback must stay undeclared so Source Serif 4 renders.
+      expect(fallbackFontFamilies(ownerDocument)).toEqual(['YV Inter Fallback']);
     } finally {
       consoleError.mockRestore();
     }
@@ -189,7 +203,8 @@ describe('Font stylesheet injection via YouVersionProvider', () => {
   it('places provider and standalone font resources before host styles', async () => {
     const providerDocument = createTestDocument();
     const providerHostStyle = providerDocument.ownerDocument.createElement('style');
-    providerHostStyle.textContent = "@font-face { font-family: 'Untitled Serif'; src: local('serif'); }";
+    providerHostStyle.textContent =
+      "@font-face { font-family: 'Untitled Serif'; src: local('serif'); }";
     providerDocument.ownerDocument.head.append(providerHostStyle);
 
     render(<YouVersionProvider appKey="key-host-font">provider</YouVersionProvider>, {
@@ -240,9 +255,11 @@ describe('Font stylesheet injection via YouVersionProvider', () => {
 
     await waitFor(() => {
       const [brandLink] = brandFontLinks(ownerDocument);
+      const brandFallbackStyle = ownerDocument.head.querySelector('style[data-yv-font-faces]');
       expect(brandLink).toBeDefined();
       expect(Array.from(ownerDocument.head.children)).toEqual([
         serverFontStyle,
+        brandFallbackStyle,
         brandLink,
         hostStyle,
       ]);
@@ -252,10 +269,11 @@ describe('Font stylesheet injection via YouVersionProvider', () => {
   it('emits base and gated stylesheets during server rendering with a DOM shim', () => {
     const html = renderToString(<YvFonts appKey="key-ssr" />);
 
-    expect(html).toContain('data-href="yv-sdk-base-fonts"');
-    expect(html).toContain(
-      `@import url('${GOOGLE_FONTS_HREF}') layer(yv-sdk-fonts);`,
-    );
+    // React merges same-precedence style resources into one tag with a space-separated href.
+    expect(html).toMatch(/data-href="[^"]*\byv-sdk-base-fonts\b/);
+    expect(html).toContain("font-family: 'YV Inter Fallback'");
+    expect(html).toContain("font-family: 'YV Untitled Serif Fallback'");
+    expect(html).toContain(`@import url('${GOOGLE_FONTS_HREF}') layer(yv-sdk-fonts);`);
     expect(html).toContain(
       'rel="stylesheet" href="https://api.youversion.com/v1/fonts/1/stylesheet?app_key=key-ssr"',
     );
@@ -290,9 +308,12 @@ describe('Font stylesheet injection via YouVersionProvider', () => {
           onRecoverableError: (error) => recoverableErrors.push(error),
         });
       });
-      const clientMount = render(<YouVersionProvider appKey="key-hydrate">{null}</YouVersionProvider>, {
-        container: clientContainer,
-      });
+      const clientMount = render(
+        <YouVersionProvider appKey="key-hydrate">{null}</YouVersionProvider>,
+        {
+          container: clientContainer,
+        },
+      );
       unmountClient = clientMount.unmount;
 
       await waitFor(() => {
