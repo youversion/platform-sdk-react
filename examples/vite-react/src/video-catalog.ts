@@ -41,18 +41,21 @@ const SEARCH_PAGE_LIMIT = 4;
 export function createVideoCatalog(): VideoCatalog {
   const organizationId =
     import.meta.env.VITE_YVP_VIDEO_ORGANIZATION_ID?.trim() || DEFAULT_ORGANIZATION_ID;
-  const videos = new VideosClient(createApiClient());
+  // Clients are made per call, so a missing app key fails the load (shown as an error state)
+  // instead of throwing while the screen renders.
+  const videos = () => new VideosClient(createApiClient());
   return {
     async getPlaylists() {
-      const ids = await videos.getPlaylists(organizationId, { fields: ['id'], pageSize: '*' });
+      const client = videos();
+      const ids = await client.getPlaylists(organizationId, { fields: ['id'], pageSize: '*' });
       return Promise.all(
         ids.data.flatMap((playlist) =>
-          playlist.id === undefined ? [] : [videos.getPlaylist(organizationId, playlist.id)],
+          playlist.id === undefined ? [] : [client.getPlaylist(organizationId, playlist.id)],
         ),
       );
     },
-    getPlaylist: (playlistId) => videos.getPlaylist(organizationId, playlistId),
-    getVideo: (videoId) => videos.getVideo(videoId, { thumbnailSize: 'card' }),
+    getPlaylist: (playlistId) => videos().getPlaylist(organizationId, playlistId),
+    getVideo: (videoId) => videos().getVideo(videoId, { thumbnailSize: 'card' }),
     async search(query, startToken) {
       const parsed = tryParsePassage(query);
       const reference = parsed.ok ? parsed.value : null;

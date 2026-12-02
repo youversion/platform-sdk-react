@@ -16,8 +16,10 @@ export function ClampedText({ text, className = '' }: { text: string; className?
       if (element && !expanded) setOverflows(element.scrollHeight > element.clientHeight + 1);
     };
     measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    // Also re-measures when a hidden pane it loaded in is shown, since it measured 0 there.
+    const observer = new ResizeObserver(measure);
+    if (paragraph.current) observer.observe(paragraph.current);
+    return () => observer.disconnect();
   }, [text, expanded]);
 
   return (

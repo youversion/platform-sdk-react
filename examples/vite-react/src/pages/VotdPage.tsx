@@ -141,7 +141,7 @@ export function VotdPage() {
               <div
                 role="status"
                 aria-label="Loading images"
-                className="size-full animate-pulse rounded-[1.25rem] bg-muted"
+                className="size-full rounded-[1.25rem] bg-muted motion-safe:animate-pulse"
               />
             ) : artwork.status === 'error' ? (
               <ErrorState

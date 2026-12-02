@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { queryOptions, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { BookOpen, ChevronLeft, CircleHelp, Play, Share2, SquarePlay } from 'lucide-react';
 import { parseUsfmReference, type ContentLibraryVideo } from '@youversion/platform-react-ui';
 import { ContentTabs } from '@/components/content-tabs';
@@ -26,22 +26,44 @@ interface PlaylistWithVideos {
   readonly videos: readonly ContentLibraryVideo[];
 }
 
+// Each playlist and each video is cached once, under its own key. The screens compose their data
+// from those entries, so opening a collection from the grid, or a video from a collection,
+// doesn't request what the last screen already loaded.
+const playlistQuery = (catalog: VideoCatalog, playlistId: number) =>
+  queryOptions({
+    queryKey: ['playlist', playlistId],
+    queryFn: () => catalog.getPlaylist(playlistId),
+  });
+
+const videoQuery = (catalog: VideoCatalog, videoId: string) =>
+  queryOptions({
+    queryKey: ['video', videoId],
+    queryFn: () => catalog.getVideo(videoId),
+  });
+
 async function withVideos(
+  client: QueryClient,
   catalog: VideoCatalog,
   playlist: CatalogPlaylist,
   limit = Infinity,
 ): Promise<PlaylistWithVideos> {
   const ids = playlist.videos.slice(0, limit);
-  return { playlist, videos: await Promise.all(ids.map((id) => catalog.getVideo(id))) };
+  const videos = await Promise.all(
+    ids.map((id) => client.ensureQueryData(videoQuery(catalog, id))),
+  );
+  return { playlist, videos };
 }
 
 /** The Videos grid: every collection with its first video. */
 const collectionsQuery = (catalog: VideoCatalog) =>
   queryOptions({
     queryKey: ['collections'],
-    queryFn: async () => {
+    queryFn: async ({ client }) => {
       const playlists = await catalog.getPlaylists();
-      return Promise.all(playlists.map((playlist) => withVideos(catalog, playlist, 1)));
+      for (const playlist of playlists) {
+        client.setQueryData(playlistQuery(catalog, playlist.id).queryKey, playlist);
+      }
+      return Promise.all(playlists.map((playlist) => withVideos(client, catalog, playlist, 1)));
     },
   });
 
@@ -49,7 +71,8 @@ const collectionsQuery = (catalog: VideoCatalog) =>
 const collectionQuery = (catalog: VideoCatalog, playlistId: number) =>
   queryOptions({
     queryKey: ['collection', playlistId],
-    queryFn: async () => withVideos(catalog, await catalog.getPlaylist(playlistId)),
+    queryFn: async ({ client }) =>
+      withVideos(client, catalog, await client.ensureQueryData(playlistQuery(catalog, playlistId))),
   });
 
 const videoHash = (videoId: string, playlistId: number | null) =>
@@ -70,7 +93,7 @@ export function VideosPage({
       {view.kind === 'videos' ? (
         <Collections catalog={catalog} />
       ) : view.kind === 'collection' ? (
-        <CollectionDetail catalog={catalog} playlistId={view.playlistId} />
+        <CollectionDetail key={view.playlistId} catalog={catalog} playlistId={view.playlistId} />
       ) : (
         <VideoDetail
           catalog={catalog}
@@ -339,31 +362,15 @@ function VideoDetail({
   playlistId: number | null;
   onReadInBible: (passageId: string) => void;
 }) {
-  // Start from the collection the previous screen already loaded, so the player is on screen
-  // when the shared-element transition captures the new page.
-  const queryClient = useQueryClient();
-  const cached =
-    playlistId === null
-      ? undefined
-      : queryClient.getQueryData(collectionQuery(catalog, playlistId).queryKey);
-  const cachedVideo = cached?.videos.find((item) => item.id === videoId);
-  const [loaded, retry] = useLoad({
-    queryKey: ['video', playlistId, videoId],
-    queryFn: async () => {
-      // The collection already fetched this video in full; don't request it all again.
-      if (cached && cachedVideo) return { video: cachedVideo, collection: cached };
-      const [video, collection] = await Promise.all([
-        catalog.getVideo(videoId),
-        playlistId === null ? null : queryClient.fetchQuery(collectionQuery(catalog, playlistId)),
-      ]);
-      return { video, collection };
-    },
+  // The video comes from the cache when the previous screen loaded it, so the player is on
+  // screen when the shared-element transition captures the new page. Its collection loads
+  // separately: if a sibling video fails, only the related list goes missing.
+  const [state, retry] = useLoad(videoQuery(catalog, videoId));
+  const { data: collection = null } = useQuery({
+    ...collectionQuery(catalog, playlistId ?? -1),
+    enabled: playlistId !== null,
   });
-  const state: Load<{ video: ContentLibraryVideo; collection: PlaylistWithVideos | null }> =
-    loaded.status === 'loading' && cached && cachedVideo
-      ? { status: 'ready', data: { video: cachedVideo, collection: cached } }
-      : loaded;
-  const backTitle = state.status === 'ready' ? state.data.collection?.playlist.title : undefined;
+  const backTitle = collection?.playlist.title;
   return (
     <>
       <BackLink
@@ -394,10 +401,11 @@ function VideoDetail({
           />
         }
       >
-        {({ video, collection }) => {
+        {(video) => {
           const related = collection?.videos.filter((item) => item.id !== video.id) ?? [];
           const videos = collection?.videos ?? [];
-          const next = videos[videos.findIndex((item) => item.id === video.id) + 1];
+          const index = videos.findIndex((item) => item.id === video.id);
+          const next = index === -1 ? undefined : videos[index + 1];
           const passageId = primaryPassage(video);
           const meta = [
             collection?.playlist.title,
@@ -729,7 +737,7 @@ function ShareButton({ title, url }: { title: string; url: string | null }) {
 function BackLink({ href, children }: { href: string; children: string }) {
   return (
     <a href={href} className="inline-flex items-center gap-1 self-start text-sm hover:underline">
-      <ChevronLeft className="size-4" aria-hidden="true" />
+      <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden="true" />
       {children}
     </a>
   );

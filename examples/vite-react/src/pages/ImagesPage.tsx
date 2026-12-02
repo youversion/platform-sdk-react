@@ -72,7 +72,7 @@ export function ImagesPage({
 }: {
   imageId: string | null;
   active: boolean;
-  onReadInBible: (passageId: string) => void;
+  onReadInBible: (passageId: string, versionId: number) => void;
 }) {
   const [query, setQuery] = useState('');
   const [request, setRequest] = useState<{ query: string; language: Language }>({
@@ -148,6 +148,15 @@ export function ImagesPage({
   const selected =
     (shownId === null ? null : detail.data) ?? items.find((image) => image.id === shownId) ?? null;
   const viewerOpen = active && imageId !== null;
+  // The card starts in the image's language when the demo has a Bible in it. A version picked
+  // in the card applies to that image, and Read in Bible opens the version the card shows.
+  const [pickedVersion, setPickedVersion] = useState<{ imageId: string; versionId: number }>();
+  const cardVersionId =
+    selected === null
+      ? request.language.versionId
+      : pickedVersion?.imageId === selected.id
+        ? pickedVersion.versionId
+        : (versionForLanguage(selected.language_tag) ?? request.language.versionId);
 
   return (
     <DestinationPage title="Content" wide>
@@ -336,7 +345,7 @@ export function ImagesPage({
                   />
                 </div>
               )
-            ) : (
+            ) : detail.isError ? null : (
               <Bone className="aspect-square rounded-xl" />
             )}
             <div className="flex min-w-0 flex-col gap-5">
@@ -409,8 +418,9 @@ export function ImagesPage({
                       <BibleCard
                         key={selected.id}
                         reference={selected.passage_id}
-                        versionId={
-                          versionForLanguage(selected.language_tag) ?? request.language.versionId
+                        versionId={cardVersionId}
+                        onVersionChange={(versionId) =>
+                          setPickedVersion({ imageId: selected.id, versionId })
                         }
                         showVersionPicker
                         maxWidth="100%"
@@ -421,7 +431,7 @@ export function ImagesPage({
                     <Button
                       className="h-12 flex-1 rounded-full text-base font-bold"
                       disabled={parseUsfmReference(selected.passage_id) === null}
-                      onClick={() => onReadInBible(selected.passage_id)}
+                      onClick={() => onReadInBible(selected.passage_id, cardVersionId)}
                     >
                       <BookOpen aria-hidden="true" />
                       Read in Bible

@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { Layers } from 'lucide-react';
 import type { VerseImage } from '@youversion/platform-react-ui';
 
@@ -10,6 +10,8 @@ const poses = [
 ];
 const SWIPE_DISTANCE = 100;
 const SWIPE_VELOCITY = 0.11;
+/** A fast flick still has to travel this far, so a tremor during a tap doesn't swipe. */
+const FLICK_DISTANCE = 24;
 /** Each step of sending a card to the back; matches the `.stack-card` transition in index.css. */
 const STEP_MS = 240;
 
@@ -39,6 +41,22 @@ export function ImageStack({ images, alt }: { images: readonly VerseImage[]; alt
   const drag = useRef<{ x: number; time: number; dx: number; pointer: number } | null>(null);
   const topCard = useRef<HTMLDivElement | null>(null);
   const nextSide = useRef<1 | -1>(-1);
+  // Slide and tuck timers, cleared if the deck unmounts mid-shuffle.
+  const timers = useRef(new Set<number>());
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      for (const timer of pending) window.clearTimeout(timer);
+    };
+  }, []);
+
+  function later(run: () => void) {
+    const timer = window.setTimeout(() => {
+      timers.current.delete(timer);
+      run();
+    }, STEP_MS);
+    timers.current.add(timer);
+  }
   const reduce = reducedMotion();
   // While a card slides out, the card under it is already the one on top.
   const shownOrder = out ? toBack(order) : order;
@@ -46,16 +64,16 @@ export function ImageStack({ images, alt }: { images: readonly VerseImage[]; alt
 
   function slideOut(id: string, direction: 1 | -1) {
     setOut({ id, direction });
-    window.setTimeout(() => {
+    later(() => {
       // The card under it becomes the top; read it before the reorder renders.
       const nextId = orderNow.current[1];
       setOrder(toBack);
       setOut(null);
       setTucking((ids) => [...ids, id]);
-      window.setTimeout(() => setTucking((ids) => ids.filter((tucked) => tucked !== id)), STEP_MS);
+      later(() => setTucking((ids) => ids.filter((tucked) => tucked !== id)));
       const next = queued.current.shift();
       if (next !== undefined && nextId !== undefined) slideOut(nextId, next);
-    }, STEP_MS);
+    });
   }
 
   function sendToBack(direction: 1 | -1) {
@@ -92,7 +110,11 @@ export function ImageStack({ images, alt }: { images: readonly VerseImage[]; alt
     drag.current = null;
     const card = topCard.current;
     const velocity = Math.abs(state.dx) / Math.max(1, Date.now() - state.time);
-    const swiped = Math.abs(state.dx) >= SWIPE_DISTANCE || velocity > SWIPE_VELOCITY;
+    const distance = Math.abs(state.dx);
+    // A cancelled pointer (the browser took over to scroll the page) never swipes.
+    const swiped =
+      event.type !== 'pointercancel' &&
+      (distance >= SWIPE_DISTANCE || (distance >= FLICK_DISTANCE && velocity > SWIPE_VELOCITY));
     if (!card) return;
     card.style.transition = '';
     if (!swiped) {

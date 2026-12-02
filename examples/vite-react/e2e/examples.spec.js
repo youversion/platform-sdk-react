@@ -111,6 +111,11 @@ test('verse of the day stacks artwork, cycles it, and steps through five dates',
   const requests = [];
   await mockApi(context, requests);
   const today = dayOfYear(new Date());
+  // Count days on the calendar, as the app does, so the year's last days wrap to 1, 2, ...
+  const dayAfter = (offset) => {
+    const now = new Date();
+    return dayOfYear(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
+  };
   const artwork = page.locator('img[alt^="Verse of the day artwork"]');
 
   await page.goto('/#/examples/votd');
@@ -143,7 +148,7 @@ test('verse of the day stacks artwork, cycles it, and steps through five dates',
   await page.getByText('1 of 5').waitFor();
 
   await page.getByRole('button', { name: 'Next day' }).click();
-  await page.getByRole('heading', { name: `Ref PSA.23.${(today + 1) % 6}` }).waitFor();
+  await page.getByRole('heading', { name: `Ref PSA.23.${dayAfter(1) % 6}` }).waitFor();
   await page.getByText('2 of 5').waitFor();
   await page.waitForFunction(
     (src) =>
@@ -151,7 +156,7 @@ test('verse of the day stacks artwork, cycles it, and steps through five dates',
     `${art}/curated.svg?size=full`,
   );
   const lookup = requests.findLast((url) => url.pathname === '/v1/images');
-  assert.equal(lookup?.searchParams.get('passage_id'), `PSA.23.${(today + 1) % 6}`);
+  assert.equal(lookup?.searchParams.get('passage_id'), `PSA.23.${dayAfter(1) % 6}`);
 
   for (let step = 0; step < 3; step += 1) {
     await page.getByRole('button', { name: 'Next day' }).click();
@@ -161,7 +166,7 @@ test('verse of the day stacks artwork, cycles it, and steps through five dates',
 
   await page.getByRole('button', { name: 'Language: English' }).click();
   await page.getByRole('menuitemradio', { name: 'español' }).click();
-  await page.getByRole('heading', { name: `Ref es PSA.23.${(today + 4) % 6}` }).waitFor();
+  await page.getByRole('heading', { name: `Ref es PSA.23.${dayAfter(4) % 6}` }).waitFor();
   const votdLookup = requests.findLast((url) => url.pathname.startsWith('/v1/verse-of-the-days/'));
   assert.deepEqual(votdLookup?.searchParams.getAll('language_ranges[]'), ['es']);
 

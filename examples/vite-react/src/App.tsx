@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { BibleReaderNavigation } from '@youversion/platform-react-ui';
 import { DesktopDestinationNav, MobileDestinationNav } from '@/components/destination-nav';
@@ -27,6 +34,7 @@ type VideoView = Exclude<ContentView, { kind: 'images' }>;
 
 interface ContentState {
   readonly videoView: VideoView;
+  readonly videosVisited: boolean;
   readonly imagesVisited: boolean;
   readonly imageId: string | null;
 }
@@ -49,6 +57,10 @@ function App() {
   const [contentImageId, setContentImageId] = useState<string | null>(null);
   const [videoView, setVideoView] = useState<VideoView>({ kind: 'videos' });
   const [imagesVisited, setImagesVisited] = useState(false);
+  const [videosVisited, setVideosVisited] = useState(false);
+  // Where the Videos grid was scrolled, so coming back from a collection returns there.
+  const gridScroll = useRef(0);
+  const previousVideoView = useRef(formatHash({ destination: 'content', view: videoView }));
   const pendingRead = useRef<ReaderCommand | null>(null);
   const [morphFocus, setMorphFocus] = useState<Morph>({ name: null, origin: null });
   const previousScreen = useRef(activeScreen);
@@ -67,11 +79,19 @@ function App() {
     if (view.kind === 'images') {
       if (view.imageId !== contentImageId) setContentImageId(view.imageId);
       if (!imagesVisited) setImagesVisited(true);
-    } else if (formatHash(route) !== formatHash({ destination: 'content', view: videoView })) {
-      setVideoView(view);
+    } else {
+      if (!videosVisited) setVideosVisited(true);
+      if (formatHash(route) !== formatHash({ destination: 'content', view: videoView })) {
+        setVideoView(view);
+      }
     }
   }
-  const content: ContentState = { videoView, imagesVisited, imageId: contentImageId };
+  const content: ContentState = {
+    videoView,
+    videosVisited,
+    imagesVisited,
+    imageId: contentImageId,
+  };
 
   useEffect(() => {
     const sync = () => {
@@ -81,6 +101,9 @@ function App() {
       if (canonical !== href) window.history.replaceState(window.history.state, '', canonical);
       const current = currentRoute.current;
       if (sameRoute(current, next)) return;
+      if (current.destination === 'content' && current.view.kind === 'videos') {
+        gridScroll.current = activeScreenNode()?.scrollTop ?? 0;
+      }
       // Opening or leaving a collection or a video morphs the artwork that was clicked.
       const morphs = morphsContent(current, next);
       // Name only the artwork that morphs before the old page is captured. This render resets
@@ -125,16 +148,29 @@ function App() {
     if (node instanceof HTMLElement) node.focus();
   }, [activeScreen]);
 
+  // Content's grid, collections, and videos share one screen. Opening a collection or a video
+  // starts it at the top with focus on the screen, as a new screen would; the grid returns to
+  // where it was. Layout effect: the view transition captures the page already scrolled.
+  useLayoutEffect(() => {
+    const hash = formatHash({ destination: 'content', view: videoView });
+    if (previousVideoView.current === hash) return;
+    previousVideoView.current = hash;
+    const node = activeScreenNode();
+    if (node === null || route.destination !== 'content') return;
+    node.scrollTop = videoView.kind === 'videos' ? gridScroll.current : 0;
+    node.focus({ preventScroll: true });
+  }, [videoView, route.destination]);
+
   function openBible(command: ReaderCommand) {
     pendingRead.current = command;
     window.location.hash = formatHash({ destination: 'bible' });
   }
 
-  function readImageInBible(passageId: string) {
+  function readImageInBible(passageId: string, versionId = SAMPLE_BIBLE_VERSION_ID) {
     openBible({
       kind: 'show-passage',
       passageId,
-      versionId: SAMPLE_BIBLE_VERSION_ID,
+      versionId,
       showsFullChapter: true,
     });
   }
@@ -166,7 +202,7 @@ function screenBody(
   navigation: BibleReaderNavigation,
   content: ContentState,
   openBible: (command: ReaderCommand) => void,
-  readImageInBible: (passageId: string) => void,
+  readImageInBible: (passageId: string, versionId?: number) => void,
 ): ReactNode {
   switch (screen) {
     case 'bible':
@@ -177,9 +213,12 @@ function screenBody(
         <>
           {/* No panel fade: the title and tabs sit in the same place on both panels, so only the
               underline slides (UnderlineTabs' continueFrom) and the content below fades in. */}
-          <PausedWhenHidden hidden={showImages}>
-            <VideosPage view={content.videoView} onReadInBible={readImageInBible} />
-          </PausedWhenHidden>
+          {/* Each tab mounts the first time it opens, so landing on Images loads no videos. */}
+          {content.videosVisited ? (
+            <PausedWhenHidden hidden={showImages}>
+              <VideosPage view={content.videoView} onReadInBible={readImageInBible} />
+            </PausedWhenHidden>
+          ) : null}
           {content.imagesVisited ? (
             <div hidden={!showImages}>
               <ImagesPage
@@ -241,6 +280,11 @@ function KeptScreen({
       {children}
     </div>
   );
+}
+
+function activeScreenNode(): HTMLElement | null {
+  const node = document.querySelector('[data-active-screen="true"]');
+  return node instanceof HTMLElement ? node : null;
 }
 
 /** A pane that stays mounted while hidden, such as Videos behind Images. */
