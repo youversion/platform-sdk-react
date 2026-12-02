@@ -15,7 +15,8 @@ export const NoteVersionIdSchema = z
   .int32()
   .check(z.positive('Version ID must be a positive integer'));
 const title = z.optional(z.nullable(z.string()));
-const status = z.enum(['private', 'public']);
+export const NoteVisibilitySchema = z.enum(['private', 'public']);
+export const NoteColorSchema = z.string().check(z.toLowerCase(), z.regex(/^[0-9a-f]{6}$/));
 const isoTimestamp = z.iso.datetime({ offset: true });
 // RFC 3339 allows lowercase t and z. Validate without rewriting the API value.
 const timestamp = z
@@ -40,7 +41,7 @@ const optionalWriteFields = {
   /** An optional short title. */
   title,
   /** Six hex digits without `#`, sent lowercase. */
-  color: z.optional(z.nullable(z.string().check(z.toLowerCase(), z.regex(/^[0-9a-f]{6}$/)))),
+  color: z.optional(z.nullable(NoteColorSchema)),
   /** A note can attach to at most one passage. */
   passage: z.optional(z.nullable(NotePassageInputSchema)),
   /** Two-letter language code, optionally with an uppercase region (e.g. `en-US`). */
@@ -55,18 +56,23 @@ export const CreateNoteSchema = strictObject({
   ...optionalWriteFields,
   /** Reuse this UUID to retry the same logical create without duplicating the note. */
   request_id: z.uuid(),
-  /** Non-empty note text. */
-  content: nonEmptyContent,
+  /** Note text. May be empty when saving an attached passage. */
+  content: z.string(),
   /** `private` is visible only to the author; `public` is visible to others. */
-  status,
-});
+  status: NoteVisibilitySchema,
+}).check(
+  z.refine((note) => note.content.length > 0 || Boolean(note.passage), {
+    path: ['content'],
+    message: 'Content is required without an attached passage',
+  }),
+);
 
 export const UpdateNoteSchema = strictObject({
   ...optionalWriteFields,
   /** Replacement note text. Must not be empty. */
   content: z.optional(nonEmptyContent),
   /** `private` is visible only to the author; `public` is visible to others. */
-  status: z.optional(status),
+  status: z.optional(NoteVisibilitySchema),
 }).check(
   z.refine(
     (value) => Object.values(value).some((field) => field !== undefined),
@@ -90,7 +96,7 @@ export const NoteSchema = object({
   /** Labels applied to the note, if set. */
   tags: z.optional(z.nullable(z.array(z.string()))),
   /** `private` is visible only to the author; `public` is visible to others. */
-  status,
+  status: NoteVisibilitySchema,
   /** Creation timestamp in RFC 3339 format, when supplied by the API. */
   created_dt: z.optional(timestamp),
   /** Last update timestamp in RFC 3339 format, if supplied and non-null. */
