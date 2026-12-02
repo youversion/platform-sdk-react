@@ -89,11 +89,9 @@ export function ImageStack({ images, alt }: { images: readonly VerseImage[]; alt
           const image = byId.get(id);
           if (!image) return null;
           const isLeaving = leaving?.id === id;
-          // The top card keeps its image's proportions. Cards behind it take the same frame,
-          // cropped, so their tilted edges always show around it, even a tall wallpaper behind a
-          // square card.
-          const framed = depth === 0 || isLeaving ? image : (byId.get(topId ?? '') ?? image);
-          const ratio = framed.width && framed.height ? framed.width / framed.height : 1;
+          // Every card keeps its own proportions at every depth, so a portrait wallpaper is
+          // already its size when it reaches the top; only its pose changes.
+          const ratio = image.width && image.height ? image.width / image.height : 1;
           const style: CSSProperties = {
             width: `min(100cqw, calc(100cqh * ${ratio}))`,
             height: `min(100cqh, calc(100cqw / ${ratio}))`,
