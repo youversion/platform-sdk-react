@@ -86,7 +86,7 @@ export function ExamplesPage({
             <li key={id}>
               <a
                 href={formatHash({ destination: 'examples', exampleId: id })}
-                className="group flex min-h-12 items-center gap-2 rounded-xl px-2 py-1 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring lg:flex-col lg:items-start lg:gap-4 lg:rounded-3xl lg:bg-muted lg:p-6 lg:hover:bg-accent"
+                className="group flex min-h-12 items-center gap-2 rounded-xl px-2 py-1 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring lg:flex-col lg:items-start lg:gap-4 lg:rounded-3xl lg:bg-surface-primary lg:p-6 lg:hover:bg-accent"
               >
                 <span className="shrink-0 lg:grid lg:size-12 lg:place-items-center lg:rounded-full lg:bg-background">
                   {icon}
