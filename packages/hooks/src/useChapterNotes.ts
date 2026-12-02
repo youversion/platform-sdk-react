@@ -21,7 +21,11 @@ import { useApiData, type UseApiDataOptions } from './useApiData';
 import { useHookOverride } from './useHookOverride';
 import type { UseNamedQueryResult } from './useQueryResult';
 
-export type ChapterNotesOptions = { version_id: number; passage_id: string };
+export type ChapterNotesOptions = {
+  version_id: number;
+  /** Chapter-only USFM reference, e.g. `JHN.1`. Verse, range, or malformed references leave reads idle. */
+  passage_id: string;
+};
 export type UseChapterNotesResult = UseNamedQueryResult<'notes', Note[]>;
 
 function subscribeToAuthSessionChanges(listener: () => void): () => void {

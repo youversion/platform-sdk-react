@@ -7,6 +7,20 @@ import { useQueryKeyBase } from './useQueryKeyBase';
 import { useUserScope } from './useUserScope';
 import { refreshQueries } from './refreshQueries';
 
+// Locale and Bible filters change a read's representation, not which account's
+// writes it reflects. Keep all other headers in the match, including app and
+// installation overrides. These keys are produced by useQueryKeyBase.
+function refreshScope(key: readonly unknown[]): string {
+  // SAFETY: Matching SDK resource keys use useQueryKeyBase, whose fourth
+  // segment is serializeAdditionalHeaders output (JSON text or null).
+  const serializedHeaders = key[3] as string | null;
+  const headers: [string, string][] = JSON.parse(serializedHeaders ?? '[]');
+  return JSON.stringify([
+    ...key.slice(0, 3),
+    headers.filter(([name]) => name.toLowerCase() !== 'accept-language'),
+  ]);
+}
+
 /** Capture the provider and account whose active reads a successful write should refresh. */
 export function useRefreshAfterNoteMutation(): (accessToken: string) => (() => void) | undefined {
   const queryClient = useContext(QueryClientContext);
@@ -23,11 +37,17 @@ export function useRefreshAfterNoteMutation(): (accessToken: string) => (() => v
         return undefined;
       }
 
+      const scope = refreshScope(keyBase);
       return () => {
         // Writes can move or remove attachments. Refresh each displayed scope for
         // this account and mark any previously visited scopes stale.
         for (const resource of ['chapterNotes', 'highlights']) {
-          const filters = { queryKey: [...keyBase, resource, account] };
+          const filters = {
+            predicate: (query: { queryKey: readonly unknown[] }) =>
+              query.queryKey[keyBase.length] === resource &&
+              query.queryKey[keyBase.length + 1] === account &&
+              refreshScope(query.queryKey) === scope,
+          };
           void refreshQueries(queryClient, filters, true);
         }
       };

@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import {
+  HighlightsClient,
   NotesClient,
   YouVersionPlatformConfiguration as config,
   YouVersionUserInfo,
@@ -13,12 +14,16 @@ import { YouVersionAuthContext, YouVersionContext } from './context';
 import type { YouVersionContextData } from './context/YouVersionContext';
 import { queryClientDefaultOptions, TestQueryClientProvider } from './test-utils';
 import { useChapterNotes } from './useChapterNotes';
+import { useCreateNote } from './useCreateNote';
+import { useUpdateNote } from './useUpdateNote';
+import { useDeleteNote } from './useDeleteNote';
+import { useHighlights } from './useHighlights';
 
 function notesSession() {
   config.saveUserInfo({ id: 'notes-reader' });
   config.saveAuthData('notes-token', 'notes-refresh', new Date('2100-01-01'), {
     userId: 'notes-reader',
-    scope: 'profile read_notes',
+    scope: 'profile read_notes write_notes',
   });
   const client = new QueryClient({ defaultOptions: queryClientDefaultOptions });
   const context: Pick<YouVersionContextData, 'additionalHeaders' | 'apiHost'> = {
@@ -312,3 +317,101 @@ it('clears equivalent server partitions after denial while preserving a distinct
   expect(result.current.notes).toEqual(otherPage.data);
   await act(async () => otherReturn.resolve(otherPage));
 });
+
+// Existing Reader journeys keep language/filter settings fixed during writes.
+// Exercise the hooks' shared invalidation when those cache partitions change.
+it.each(['create', 'update', 'delete'] as const)(
+  'refreshes current Notes and highlights when %s finishes after language and filter changes',
+  async (operation) => {
+    const { client, context, Wrapper } = notesSession();
+    const pending = Promise.withResolvers<void>();
+    let saved = false;
+    const write = async () => {
+      await pending.promise;
+      saved = true;
+      return privatePage.data[0]!;
+    };
+    vi.spyOn(NotesClient.prototype, 'createNote').mockImplementation(write);
+    vi.spyOn(NotesClient.prototype, 'updateNote').mockImplementation(write);
+    vi.spyOn(NotesClient.prototype, 'deleteNote').mockImplementation(async () => {
+      await write();
+    });
+    const readNotes = vi
+      .spyOn(NotesClient.prototype, 'getNotes')
+      .mockImplementation(async () => (saved ? privatePage : { data: [], next_page_token: null }));
+    const readHighlights = vi.spyOn(HighlightsClient.prototype, 'getHighlights').mockResolvedValue({
+      data: [],
+      next_page_token: null,
+    });
+    onTestFinished(() => {
+      config.permittedVersionIds = undefined;
+    });
+    const { result, rerender } = renderHook(
+      () => ({
+        notes: useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }),
+        highlights: useHighlights({ version_id: 111, passage_id: 'JHN.1' }),
+        create: useCreateNote(),
+        update: useUpdateNote(),
+        delete: useDeleteNote(),
+      }),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(result.current.notes.notes).toEqual([]));
+    await waitFor(() => expect(result.current.highlights.highlights).not.toBeNull());
+    let mutation: Promise<unknown>;
+    act(() => {
+      mutation =
+        operation === 'create'
+          ? result.current.create(
+              { request_id: 'refresh-test', status: 'private', content: 'Test' },
+              'notes-token',
+            )
+          : operation === 'update'
+            ? result.current.update('private-note', { content: 'Test' }, 'notes-token')
+            : result.current.delete('private-note', 'notes-token');
+    });
+    context.additionalHeaders = { 'Accept-Language': 'es' };
+    rerender();
+    await waitFor(() => expect(readNotes).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.notes.notes).toEqual([]));
+    config.permittedVersionIds = [111];
+    rerender();
+    await waitFor(() => expect(readNotes).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(result.current.notes.notes).toEqual([]));
+    await waitFor(() => expect(readHighlights).toHaveBeenCalledTimes(3));
+
+    // Inactive caches for another identity must not be invalidated by this write.
+    const currentKey = client
+      .getQueryCache()
+      .getAll()
+      .find(
+        (query) => query.queryKey[3] === '[["Accept-Language","es"]]' && query.queryKey[4] !== null,
+      )!.queryKey;
+    const isolatedKeys = [
+      currentKey.map((value, index) => (index === 0 ? 'other-app' : value)),
+      currentKey.map((value, index) => (index === 1 ? 'other.example.com' : value)),
+      currentKey.map((value, index) => (index === 2 ? 'other-installation' : value)),
+      currentKey.map((value, index) => (index === 3 ? '[["X-YVP-App-Key","other-app"]]' : value)),
+      currentKey.map((value, index) =>
+        index === 3 ? '[["X-YVP-Installation-Id","other-installation"]]' : value,
+      ),
+      currentKey.map((value, index) => (index === 6 ? 'other-account' : value)),
+    ];
+    for (const key of isolatedKeys) client.setQueryData(key, []);
+    await act(async () => {
+      pending.resolve();
+      await mutation;
+    });
+    await waitFor(() => expect(result.current.notes.notes).toEqual(privatePage.data));
+    await waitFor(() => expect(readHighlights).toHaveBeenCalledTimes(4));
+    for (const key of isolatedKeys) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+    // Previously visited language/filter partitions are stale for the next visit.
+    expect(
+      client
+        .getQueryCache()
+        .getAll()
+        .filter((query) => query.queryKey[3] === '[["Accept-Language","en"]]')
+        .every((query) => query.state.isInvalidated),
+    ).toBe(true);
+  },
+);
