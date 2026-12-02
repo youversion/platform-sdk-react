@@ -1,7 +1,7 @@
 import { YouVersionPlatformConfiguration } from '@youversion/platform-core';
 import type { Query, QueryClient } from '@tanstack/react-query';
 
-type ChapterNotesGrants = WeakMap<Query, { account: string; token: string }>;
+type ChapterNotesGrants = WeakMap<Query, { account: string; token: string; context: string }>;
 
 // The CommonJS hook and test-utils provider bundles share a query client. They
 // also need the same grant map so the provider can evict Notes fetched by the hook.

@@ -23,4 +23,7 @@ Notes collection so a Bible version refusal only clears Notes for its own query.
 re-read the verified session after SDK credential or profile writes and auth
 storage changes from other documents. Chapter Notes revalidate on credential
 rotation and clear cached Notes when read access is lost, including while the
-Reader is unmounted.
+Reader is unmounted. A Notes collection denial clears cached Notes across locale
+and Bible-filter partitions for the same account, request identity, and sign-in
+session. Sibling requests settle before clearing so late results cannot restore
+denied Notes; Bible preflight failures remain limited to their own query.

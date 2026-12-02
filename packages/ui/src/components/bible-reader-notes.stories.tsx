@@ -772,6 +772,7 @@ const notesHostProfile = { id: 'second-account', name: 'Host Notes profile' };
 
 function ScopedNotesStory() {
   const [chapter, setChapter] = useState('1');
+  const [locale, setLocale] = useState('en');
   const [versionId, setVersionId] = useState(111);
   const [showNotes, setShowNotes] = useState(true);
   const [hostOwnsProfile, setHostOwnsProfile] = useState(false);
@@ -780,11 +781,17 @@ function ScopedNotesStory() {
       appKey={import.meta.env.STORYBOOK_YOUVERSION_APP_KEY || 'storybook-notes'}
       apiHost={import.meta.env.STORYBOOK_YOUVERSION_API_HOST}
       authRedirectUrl={location.origin}
-      locale="en"
-      excludedVersionIds={[3034]}
+      locale={locale}
+      excludedVersionIds={locale === 'es' ? [3034, 9999] : [3034]}
       userInfo={hostOwnsProfile ? notesHostProfile : undefined}
       includeAuth
     >
+      <button type="button" onClick={() => setLocale('es')}>
+        Use Spanish and tighter filter
+      </button>
+      <button type="button" onClick={() => setLocale('en')}>
+        Use English and original filter
+      </button>
       <button type="button" onClick={() => setShowNotes(!showNotes)}>
         {showNotes ? 'Hide Notes reader' : 'Show Notes reader'}
       </button>
@@ -873,6 +880,9 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
     const siblingScope = [1, 'JHN.1', 'second-account-token'] satisfies [number, string, string];
     const renewedGrant = [1, 'JHN.3', 'notes-renewed-token'] satisfies [number, string, string];
     const reads = {
+      localeDenied: stageNotesRead(new HttpResponse(null, { status: 401 }), beforeNavigation),
+      failedLocaleReturn: stageNotesRead(new HttpResponse(null, { status: 503 }), beforeNavigation),
+      recoveredLocale: stageNotesRead(notePage(2, '1'), beforeNavigation),
       failed: stageNotesRead(new HttpResponse(null, { status: 503 }), beforeNavigation),
       oldChapter: stageNotesRead(notePage(4, '1'), beforeNavigation),
       oldVersion: stageNotesRead(notePage(16, '3'), afterChapter),
@@ -936,6 +946,9 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       await expect(ids()).toBeEmptyDOMElement();
     }
     const {
+      localeDenied,
+      failedLocaleReturn,
+      recoveredLocale,
       failed,
       oldChapter,
       oldVersion,
@@ -966,6 +979,28 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
         );
         storage.setItem('userInfo', JSON.stringify({ id: 'second-account', name }));
       };
+
+      await userEvent.click(page.getByRole('button', { name: 'Use Spanish and tighter filter' }));
+      await expectRead(localeDenied);
+      await expect((await localeDenied.request.promise).headers.get('accept-language')).toBe('es');
+      localeDenied.release.resolve();
+      await waitFor(() => expect(errorCode()).toHaveTextContent('401'));
+      await expect(ids()).toBeEmptyDOMElement();
+      await userEvent.click(page.getByRole('button', { name: 'Use English and original filter' }));
+      await expectRead(failedLocaleReturn);
+      await expect((await failedLocaleReturn.request.promise).headers.get('accept-language')).toBe(
+        'en',
+      );
+      await expect(ids()).toBeEmptyDOMElement();
+      await expect(await marker(2)).toBeNull();
+      failedLocaleReturn.release.resolve();
+      await waitFor(() => expect(errorCode()).toHaveTextContent('503'));
+      await expect(ids()).toBeEmptyDOMElement();
+      await expect(await marker(2)).toBeNull();
+      await refresh();
+      await expectRead(recoveredLocale);
+      recoveredLocale.release.resolve();
+      await waitFor(async () => expect(await marker(2)).toBeVisible());
 
       await refresh();
       await expectRead(failed);

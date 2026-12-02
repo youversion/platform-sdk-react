@@ -1,6 +1,7 @@
 'use client';
 
 import { useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
+import type { Query } from '@tanstack/react-query';
 import {
   getHttpStatus,
   NotesClient,
@@ -63,10 +64,10 @@ export function useChapterNotes(
     if (!enabled || !account || !token) return;
     const filter = { queryKey: chapterKey, exact: true };
     const query = queryClient.getQueryCache().find(filter);
-    const previous = query && chapterNotesGrants.get(query)?.token;
-    if (!query || !previous || previous === token) return;
+    const previous = query && chapterNotesGrants.get(query);
+    if (!query || !previous || previous.token === token) return;
     // Cancel an older grant's work without dropping the settled chapter snapshot.
-    chapterNotesGrants.set(query, { account, token });
+    chapterNotesGrants.set(query, { ...previous, token });
     void queryClient.cancelQueries(filter).then(() => {
       if (YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes') === token) {
         void queryClient.invalidateQueries(filter, { cancelRefetch: false });
@@ -80,9 +81,27 @@ export function useChapterNotes(
       const requestToken =
         account && YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes');
       if (!requestToken || !account) throw new Error('Read Notes access is required');
+      // Match effective request identity, including supported header overrides.
+      // Locale and Bible filters partition results without granting Notes access.
+      const headers = new Headers({
+        'X-YVP-App-Key': apiClient.config.appKey,
+        'X-YVP-Installation-Id': apiClient.config.installationId || 'web-sdk-default',
+        ...apiClient.config.additionalHeaders,
+      });
+      const authorizationContext = JSON.stringify([
+        headers.get('X-YVP-App-Key'),
+        apiClient.config.apiHost || 'api.youversion.com',
+        headers.get('X-YVP-Installation-Id'),
+        revision,
+      ]);
       const filter = { queryKey: chapterKey, exact: true };
       const query = queryClient.getQueryCache().find(filter);
-      if (query) chapterNotesGrants.set(query, { account, token: requestToken });
+      if (query)
+        chapterNotesGrants.set(query, {
+          account,
+          token: requestToken,
+          context: authorizationContext,
+        });
       const notes = new Map<string, Note>();
       const visited = new Set<string>();
       let page_token: string | null = null;
@@ -119,15 +138,25 @@ export function useChapterNotes(
         if (status === 401 || status === 403) {
           // A Notes denial clears the account's snapshots. A Bible preflight failure affects one key.
           const deniedNotes = error instanceof Error && NotesClient.isListAccessDenied(error);
+          const matchesAuthorization = (entry: Query) => {
+            const grant = chapterNotesGrants.get(entry);
+            return grant?.account === account && grant.context === authorizationContext;
+          };
           if (deniedNotes) {
-            // Cancellation reverts sibling reads synchronously. Clear their data after that revert.
-            void queryClient.cancelQueries({
-              queryKey: accountKey,
-              predicate: (entry) => entry !== query,
+            // A fulfilled sibling can still be committing its result. Clear after it settles.
+            await queryClient.cancelQueries({
+              predicate: (entry) => entry !== query && matchesAuthorization(entry),
             });
+            if (
+              YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes') !==
+              requestToken
+            ) {
+              if (!signal.aborted) void queryClient.cancelQueries(filter);
+              throw error;
+            }
           }
           queryClient.setQueriesData<Note[]>(
-            { queryKey: deniedNotes ? accountKey : chapterKey, exact: !deniedNotes },
+            deniedNotes ? { predicate: matchesAuthorization } : filter,
             [],
           );
         }
