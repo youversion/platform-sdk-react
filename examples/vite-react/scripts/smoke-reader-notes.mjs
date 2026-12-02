@@ -238,7 +238,10 @@ try {
   const competing = await context.newPage();
   await competing.goto(app, { waitUntil: 'domcontentloaded' });
   await selectVerses(competing, [1]);
-  await menu(competing).getByRole('button', { name: 'Apply highlight' }).first().click();
+  await menu(competing)
+    .getByRole('button', { name: /^(Add \w+|Apply) highlight$/ })
+    .first()
+    .click();
   const highlightDeclined = prepareSignIn(competing, null);
   await competing.getByRole('button', { name: 'Yes Please' }).click();
   const highlightParams = await highlightDeclined;
