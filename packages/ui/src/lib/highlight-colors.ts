@@ -15,6 +15,16 @@ export const HIGHLIGHT_COLORS = [
 
 export type HighlightColor = (typeof HIGHLIGHT_COLORS)[number];
 
+/** i18n key for each palette swatch's spoken color name. */
+const HIGHLIGHT_COLOR_NAME_KEYS = {
+  ffec5b: 'highlightYellow',
+  b4ffc1: 'highlightGreen',
+  bbf4ff: 'highlightBlue',
+  ffdca7: 'highlightOrange',
+  ffcff8: 'highlightPink',
+  dfdcff: 'highlightPurple',
+} as const satisfies Record<HighlightColor, string>;
+
 /** Verse number → hex color for the chapter currently on screen. */
 export type HighlightedVerses = Record<number, string>;
 
@@ -42,6 +52,19 @@ export function isPaletteHighlightColor(color: string): boolean {
   const normalized = normalizeHighlightHex(color);
   if (normalized === null) return false;
   return HIGHLIGHT_COLOR_SET.has(normalized);
+}
+
+function isHighlightColor(color: string): color is HighlightColor {
+  return HIGHLIGHT_COLOR_SET.has(color);
+}
+
+/** i18n key naming a palette color, or `null` for non-palette or invalid hex. */
+export function highlightColorNameKey(
+  color: string,
+): (typeof HIGHLIGHT_COLOR_NAME_KEYS)[HighlightColor] | null {
+  const normalized = normalizeHighlightHex(color);
+  if (normalized === null || !isHighlightColor(normalized)) return null;
+  return HIGHLIGHT_COLOR_NAME_KEYS[normalized];
 }
 
 /** Light identity. Dark `p = 0.20`. Black-theme `p = 0.25` is unused. */

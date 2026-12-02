@@ -182,7 +182,9 @@ export const StandaloneSwatchUnderHostReset: Story = {
     await expect(getComputedStyle(host).borderTopWidth).toBe('0px');
     const doc = canvasElement.ownerDocument;
     const popover = await within(doc.body).findByRole('dialog', { name: 'Verse actions' });
-    const [swatch] = within(popover).getAllByRole('button', { name: 'Apply highlight' });
+    const [swatch] = within(popover).getAllByRole('button', {
+      name: /^(Add \w+|Apply) highlight$/,
+    });
     if (!swatch) throw new Error('Verse action highlight swatch is missing');
     await waitFor(async () => {
       const style = getComputedStyle(swatch);

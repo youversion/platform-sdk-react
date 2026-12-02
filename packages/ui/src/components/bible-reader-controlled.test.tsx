@@ -286,16 +286,20 @@ function selectVerse(container: HTMLElement, verse: number) {
   fireEvent.click(getVerseEl(container, verse));
 }
 
+/** Palette swatches name their color; non-palette ones keep the generic label. */
+const APPLY_LABEL = /^(Add \w+|Apply) highlight$/;
+const REMOVE_LABEL = /^(Remove \w+|Clear) highlight$/;
+
 function getApplyButtons() {
   return screen
     .getAllByRole('button')
-    .filter((btn) => btn.getAttribute('aria-label')?.includes('Apply'));
+    .filter((btn) => APPLY_LABEL.test(btn.getAttribute('aria-label') ?? ''));
 }
 
 function getClearButtons() {
   return screen
     .getAllByRole('button')
-    .filter((btn) => btn.getAttribute('aria-label')?.includes('Clear'));
+    .filter((btn) => REMOVE_LABEL.test(btn.getAttribute('aria-label') ?? ''));
 }
 
 /** Clean verse text the reader extracts from `mockPassage` for each verse. */
