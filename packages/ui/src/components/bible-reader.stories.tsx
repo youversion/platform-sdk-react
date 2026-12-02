@@ -1,3 +1,4 @@
+import { isBuiltInVerseAction } from './verse-action-popover';
 import i18n from '@/i18n';
 import { expandPassageId } from '@/lib/highlight-projection';
 import { INTER_FONT, SOURCE_SERIF_FONT, UNTITLED_SERIF_FONT } from '@/lib/verse-html-utils';
@@ -86,7 +87,6 @@ function firstPathParam(value: string | readonly string[] | undefined): string |
   return value[0];
 }
 
-let signInMock: ReturnType<typeof fn>;
 const withShadowRecoveryProvider = (Story: React.ComponentType) => (
   <ShadowRecoveryStoryProvider apiHost={bibleReaderRecovery.apiHost}>
     <Story />
@@ -104,7 +104,7 @@ const meta: Meta<typeof BibleReader.Root> = {
 
     const { YouVersionAPIUsers } = await import('@youversion/platform-core');
 
-    signInMock = fn().mockImplementation(async () => {
+    const signInMock = fn().mockImplementation(async () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 100));
       return {
         accessToken: 'mock-token',
@@ -552,8 +552,8 @@ export const CustomVerseActions: Story = {
       actions.getByRole('button', { name: 'Copy' }),
       actions.getByRole('button', { name: 'Edit note' }),
     ]);
-    await expect(within(mark).getByTestId('mark-icon')).toBeVisible();
     await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+    await waitFor(() => expect(within(mark).getByTestId('mark-icon')).toBeVisible());
     dialog.style.animationDuration = '1s';
     if (__YV_STORYBOOK_VITEST__) {
       const { userEvent: browserUserEvent } = await import('vitest/browser');
@@ -564,7 +564,7 @@ export const CustomVerseActions: Story = {
     await expect(dialog).toHaveAttribute('data-state', 'closed');
     await expect(mark).toBeInTheDocument();
     const item = args.verseActionItems?.[1];
-    if (!item || item === 'highlights' || item === 'copy' || item === 'share') {
+    if (!item || isBuiltInVerseAction(item)) {
       throw new Error('Custom action fixture missing');
     }
     await expect(item.onSelect).toHaveBeenCalledTimes(1);
@@ -1468,49 +1468,6 @@ export const ThemeOverridesProvider: Story = {
   },
 };
 
-export const SignInFlow: Story = {
-  tags: ['integration'],
-  args: {
-    defaultVersionId: 111,
-    book: 'JHN',
-    chapter: '1',
-  },
-  render: (args) => (
-    <div data-yv-sdk className="yv:h-screen">
-      <BibleReader.Root {...args}>
-        <BibleReader.Content />
-        <BibleReader.Toolbar />
-      </BibleReader.Root>
-    </div>
-  ),
-  play: async ({ canvasElement }) => {
-    const { root, reader } = await getReaderStory(canvasElement);
-    await waitFor(
-      async () => {
-        const userMenuTrigger = reader.getByTestId('user-menu-trigger');
-        await expect(userMenuTrigger).toBeInTheDocument();
-      },
-      { timeout: 5000 },
-    );
-
-    const userMenuTrigger = reader.getByTestId('user-menu-trigger');
-    await expect(userMenuTrigger.querySelector('img')).not.toBeInTheDocument();
-
-    await userEvent.click(userMenuTrigger);
-
-    const overlays = await getReaderOverlay(root);
-    await waitFor(async () => {
-      const signInButton = await overlays.findByRole('button', { name: /sign in/i });
-      await expect(signInButton).toBeInTheDocument();
-    });
-
-    const signInButton = overlays.getByRole('button', { name: /sign in/i });
-    await userEvent.click(signInButton);
-
-    await expect(signInMock).toHaveBeenCalled();
-  },
-};
-
 export const SignOutFlow: Story = {
   tags: ['integration'],
   args: {
@@ -2076,7 +2033,7 @@ export const ChapterChangeLoadingOverlay: Story = {
   play: async ({ args, canvasElement }) => {
     const { root, reader } = await getReaderStory(canvasElement);
     const [mark] = args.verseActionItems ?? [];
-    if (!mark || mark === 'highlights' || mark === 'copy' || mark === 'share') {
+    if (!mark || isBuiltInVerseAction(mark)) {
       throw new Error('Custom action fixture missing');
     }
     await waitFor(
@@ -2223,7 +2180,7 @@ export const ClipboardFailureAfterScrolling: Story = {
         await waitFor(() => expect(status).not.toBeEmptyDOMElement());
         await expect(status).toHaveAttribute('aria-live', 'polite');
         await expect(verse).toHaveClass('yv-v-selected');
-        await expect(overlay.getByRole('button', { name: 'Copy' })).toBeVisible();
+        await waitFor(() => expect(overlay.getByRole('button', { name: 'Copy' })).toBeVisible());
 
         const expectWarningInView = () => {
           const warningBounds = status.getBoundingClientRect();

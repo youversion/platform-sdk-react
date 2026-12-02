@@ -1,7 +1,39 @@
-import { StoredGrantsSchema } from './schemas/auth';
+import {
+  StoredGrantsSchema,
+  StoredOAuthSessionSchema,
+  type StoredOAuthSession,
+} from './schemas/auth';
 import { YouVersionUserInfoJSONSchema, type YouVersionUserInfoJSON } from './schemas/user-info';
+import { parsePermissionList } from './permissions';
+import type { AuthenticationScopes } from './types';
 import { versionFilterState } from './version-filter-state';
 import { getLocalStorage, removeStorageItem, setStorageItem } from './web-storage';
+import {
+  clearOAuthHandoff,
+  AUTH_STATE_KEY,
+  AUTH_ACCESS_TOKEN_KEY,
+  AUTH_REFRESH_TOKEN_KEY,
+  AUTH_EXPIRY_KEY,
+  AUTH_USER_INFO_KEY,
+  AUTH_SCOPE_KEY,
+} from './auth-storage-keys';
+
+function parseStoredUserInfo(raw: string | null | undefined): YouVersionUserInfoJSON | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    const result = YouVersionUserInfoJSONSchema.safeParse(parsed);
+    return result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function invalidateAuthorization(storage: Storage | null, state: string | null | undefined) {
+  if (state && storage?.getItem(AUTH_STATE_KEY) === state) {
+    removeStorageItem(storage, AUTH_STATE_KEY);
+  }
+}
 
 /**
  * Security Note: Tokens and the decoded user profile are stored in localStorage
@@ -57,28 +89,46 @@ export class YouVersionPlatformConfiguration {
     accessToken: string | null,
     refreshToken: string | null,
     expiryDate: Date | null,
+    oauthSession?: Pick<StoredOAuthSession, 'scope' | 'userId'>,
   ): boolean {
     const storage = getLocalStorage();
+    const previousState =
+      accessToken !== null && oauthSession && oauthSession.userId !== this.currentUserId
+        ? storage?.getItem(AUTH_STATE_KEY)
+        : null;
     let persisted = true;
 
     if (accessToken !== null) {
-      persisted = setStorageItem(storage, 'accessToken', accessToken) && persisted;
+      if (oauthSession) {
+        const value = JSON.stringify({
+          ...oauthSession,
+          accessToken,
+          refreshToken,
+          expiresAt: expiryDate?.getTime() ?? null,
+        });
+        persisted = setStorageItem(storage, AUTH_SCOPE_KEY, value) && persisted;
+      } else {
+        removeStorageItem(storage, AUTH_SCOPE_KEY);
+      }
+      persisted = setStorageItem(storage, AUTH_ACCESS_TOKEN_KEY, accessToken) && persisted;
     } else {
-      removeStorageItem(storage, 'accessToken');
+      removeStorageItem(storage, AUTH_ACCESS_TOKEN_KEY);
+      removeStorageItem(storage, AUTH_SCOPE_KEY);
     }
 
     if (refreshToken !== null) {
-      persisted = setStorageItem(storage, 'refreshToken', refreshToken) && persisted;
+      persisted = setStorageItem(storage, AUTH_REFRESH_TOKEN_KEY, refreshToken) && persisted;
     } else {
-      removeStorageItem(storage, 'refreshToken');
+      removeStorageItem(storage, AUTH_REFRESH_TOKEN_KEY);
     }
 
     if (expiryDate !== null) {
-      persisted = setStorageItem(storage, 'expiryDate', expiryDate.toISOString()) && persisted;
+      persisted = setStorageItem(storage, AUTH_EXPIRY_KEY, expiryDate.toISOString()) && persisted;
     } else {
-      removeStorageItem(storage, 'expiryDate');
+      removeStorageItem(storage, AUTH_EXPIRY_KEY);
     }
 
+    if (persisted) invalidateAuthorization(storage, previousState);
     return persisted;
   }
 
@@ -91,13 +141,19 @@ export class YouVersionPlatformConfiguration {
    */
   public static saveUserInfo(userInfo: YouVersionUserInfoJSON | null): boolean {
     const storage = getLocalStorage();
+    const previousId = parseStoredUserInfo(storage?.getItem(AUTH_USER_INFO_KEY))?.id ?? null;
+    const previousState =
+      previousId !== (userInfo?.id ?? null) ? storage?.getItem(AUTH_STATE_KEY) : null;
 
     if (userInfo === null) {
-      removeStorageItem(storage, 'userInfo');
+      removeStorageItem(storage, AUTH_USER_INFO_KEY);
+      if (!storage?.getItem(AUTH_USER_INFO_KEY)) invalidateAuthorization(storage, previousState);
       return true;
     }
 
-    return setStorageItem(storage, 'userInfo', JSON.stringify(userInfo));
+    const persisted = setStorageItem(storage, AUTH_USER_INFO_KEY, JSON.stringify(userInfo));
+    if (persisted) invalidateAuthorization(storage, previousState);
+    return persisted;
   }
 
   public static clearAuthTokens(): void {
@@ -105,6 +161,91 @@ export class YouVersionPlatformConfiguration {
     this.saveUserInfo(null);
     this.clearGrantedPermissions();
     this.clearDataExchangeInitiator();
+    clearOAuthHandoff(getLocalStorage());
+  }
+
+  /** Returns an account's token; scoped requests require a verified OAuth grant. */
+  public static getOAuthAccessToken(
+    userId: string | null,
+    scope?: AuthenticationScopes,
+  ): string | null {
+    const session = this.readOAuthSession();
+    if (session) {
+      return session.userId === userId &&
+        (scope === undefined || parsePermissionList(session.scope).includes(scope))
+        ? session.accessToken
+        : null;
+    }
+    return session === undefined &&
+      scope === undefined &&
+      userId !== null &&
+      this.currentUserId === userId
+      ? this.accessToken
+      : null;
+  }
+
+  /**
+   * Whether a persisted OAuth binding is invalid or disagrees with the stored credentials or profile.
+   * An absent legacy binding does not block profile display. Managed account requests still need
+   * a validated token from `getOAuthAccessToken`.
+   */
+  public static get hasMismatchedOAuthSession(): boolean {
+    return this.readOAuthSession() === null;
+  }
+
+  /** Whether this event can change the browser auth session. */
+  public static isAuthSessionEvent(event: Pick<StorageEvent, 'key' | 'storageArea'>): boolean {
+    return (
+      event.storageArea === getLocalStorage() &&
+      (event.key === null ||
+        new Set<string>([
+          AUTH_ACCESS_TOKEN_KEY,
+          AUTH_REFRESH_TOKEN_KEY,
+          AUTH_USER_INFO_KEY,
+          AUTH_SCOPE_KEY,
+        ]).has(event.key))
+    );
+  }
+
+  /** @internal A legacy rotation completed after this account's scoped binding was written. */
+  public static get hasExpiredLegacyRotation(): boolean {
+    const storage = getLocalStorage();
+    const raw = storage?.getItem(AUTH_SCOPE_KEY);
+    if (!raw) return false;
+    try {
+      const session = StoredOAuthSessionSchema.parse(JSON.parse(raw));
+      const expiresAt = this.tokenExpiryDate?.getTime();
+      return (
+        session.userId === this.currentUserId &&
+        session.expiresAt !== undefined &&
+        session.expiresAt !== null &&
+        expiresAt !== undefined &&
+        expiresAt <= Date.now() &&
+        expiresAt > session.expiresAt &&
+        (session.accessToken !== this.accessToken || session.refreshToken !== this.refreshToken) &&
+        storage?.getItem(AUTH_SCOPE_KEY) === raw
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  /** @internal Reads the OAuth session for token rotation, or `null` for a mismatched record. */
+  public static readOAuthSession(): StoredOAuthSession | null | undefined {
+    const storage = getLocalStorage();
+    const raw = storage?.getItem(AUTH_SCOPE_KEY);
+    if (raw === null || raw === undefined) return undefined;
+    try {
+      const session = StoredOAuthSessionSchema.parse(JSON.parse(raw));
+      // A different tab may be partway through replacing the token or profile.
+      return session.accessToken === storage?.getItem(AUTH_ACCESS_TOKEN_KEY) &&
+        session.refreshToken === (storage?.getItem(AUTH_REFRESH_TOKEN_KEY) ?? null) &&
+        session.userId === this.currentUserId
+        ? session
+        : null;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -220,11 +361,11 @@ export class YouVersionPlatformConfiguration {
   }
 
   public static get accessToken(): string | null {
-    return getLocalStorage()?.getItem('accessToken') ?? null;
+    return getLocalStorage()?.getItem(AUTH_ACCESS_TOKEN_KEY) ?? null;
   }
 
   public static get refreshToken(): string | null {
-    return getLocalStorage()?.getItem('refreshToken') ?? null;
+    return getLocalStorage()?.getItem(AUTH_REFRESH_TOKEN_KEY) ?? null;
   }
 
   /**
@@ -232,22 +373,21 @@ export class YouVersionPlatformConfiguration {
    * Returns `null` when nothing is stored or the stored value is malformed.
    */
   public static get storedUserInfo(): YouVersionUserInfoJSON | null {
-    const raw = getLocalStorage()?.getItem('userInfo');
-    if (!raw) {
-      return null;
-    }
+    return parseStoredUserInfo(getLocalStorage()?.getItem(AUTH_USER_INFO_KEY));
+  }
 
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      const result = YouVersionUserInfoJSONSchema.safeParse(parsed);
-      return result.success ? result.data : null;
-    } catch {
-      return null;
-    }
+  /** Whether a storage event records the loss or replacement of a signed-in profile. */
+  public static didStoredAccountChange(
+    event: Pick<StorageEvent, 'key' | 'oldValue' | 'newValue'>,
+  ): boolean {
+    if (event.key === null) return true;
+    if (event.key !== AUTH_USER_INFO_KEY) return false;
+    const previousUserId = parseStoredUserInfo(event.oldValue)?.id;
+    return !!previousUserId && previousUserId !== parseStoredUserInfo(event.newValue)?.id;
   }
 
   public static get tokenExpiryDate(): Date | null {
-    const dateString = getLocalStorage()?.getItem('expiryDate');
+    const dateString = getLocalStorage()?.getItem(AUTH_EXPIRY_KEY);
     return dateString ? new Date(dateString) : null;
   }
 

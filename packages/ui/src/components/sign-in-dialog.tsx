@@ -74,6 +74,7 @@ export const SignInDialog: FC<SignInDialogProps> = ({
         <div className="yv:flex yv:w-full yv:flex-col yv:gap-2">
           <Button
             variant="default"
+            aria-label={t('signInYesButton')}
             className="yv:w-full yv:rounded-full yv:focus-visible:ring-inset yv:focus-visible:ring-primary-foreground"
             onClick={onConfirm}
           >
@@ -81,6 +82,7 @@ export const SignInDialog: FC<SignInDialogProps> = ({
           </Button>
           <Button
             variant="ghost"
+            aria-label={t('signInNoButton')}
             className="yv:w-full yv:rounded-full yv:focus-visible:ring-inset yv:focus-visible:ring-ring"
             onClick={onDecline}
           >

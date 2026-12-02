@@ -18,19 +18,15 @@ import i18n from '@/i18n';
 import { cn } from '../lib/utils';
 import { BoxStackIcon } from './icons/box-stack';
 import { Share } from './icons/share';
-import { CheckIcon } from './icons/check';
+import { BookmarkIcon } from './icons/bookmark';
+import { HighlightColorCircle } from './highlight-color-circle';
 import { useShadowPortalState } from './ui/use-shadow-portal-state';
-import {
-  buildVerseActionSwatches,
-  highlightColorNameKey,
-  highlightFillColorMix,
-} from '@/lib/highlight-colors';
+import { buildVerseActionSwatches, highlightColorNameKey } from '@/lib/highlight-colors';
 import {
   getOwnShadowRoot,
   isElementFromOwnerDocument,
   useShadowFocusRestoreTarget,
 } from '@/lib/shadow-root-host';
-import { isDarkHighlightHex } from './verse';
 import { useInterfaceDirection } from '@/lib/direction';
 import { YvComponentStyles } from '@/lib/yv-styles-components';
 import { useTakeVerseActionPopoverFocusRestoreTarget } from '@/lib/verse-action-popover-focus';
@@ -125,7 +121,7 @@ function isDurableFocusRestoreTarget(
   );
 }
 
-/** The SDK-provided actions for highlighting, copying, and sharing a verse selection. */
+/** The configurable built-in actions supported by the published action-item types. */
 export type BuiltInVerseAction = 'highlights' | 'copy' | 'share';
 
 /** A built-in or host-provided action for a standalone {@link VerseActionPopover}. */
@@ -142,7 +138,19 @@ export type VerseActionPopoverItem =
       onSelect: () => void;
     };
 
-const DEFAULT_ACTION_ITEMS: readonly BuiltInVerseAction[] = ['highlights', 'copy', 'share'];
+/** Narrow a configured action to one of the published built-in IDs. */
+export function isBuiltInVerseAction(
+  item: BuiltInVerseAction | { readonly id: string },
+): item is BuiltInVerseAction {
+  return item === 'highlights' || item === 'copy' || item === 'share';
+}
+
+const DEFAULT_ACTION_ITEMS: readonly (BuiltInVerseAction | 'save')[] = [
+  'highlights',
+  'save',
+  'copy',
+  'share',
+];
 
 type VerseActionPopoverProps = {
   open: boolean;
@@ -164,57 +172,16 @@ type VerseActionPopoverProps = {
   highlightsEnabled?: boolean;
   /** Actions in display order. Each built-in and each custom ID should appear once. */
   actionItems?: readonly VerseActionPopoverItem[];
+  /** Append Save to a custom action list when `onSave` is available. */
+  includeSave?: boolean;
   onHighlight: (color: string) => void;
   onClearHighlight: (color: string) => void;
+  /** Enables the Save action. The Reader opens its Notes composer here. */
+  onSave?: (restoreFocusTarget: HTMLElement | null) => void;
   onCopy: () => void;
   onShare: () => void;
   theme?: 'light' | 'dark';
 };
-
-type ColorCircleProps = {
-  color: string;
-  showRemove: boolean;
-  label: string;
-  onClick: () => void;
-  theme: 'light' | 'dark';
-};
-
-function ColorCircle({ color, showRemove, label, onClick, theme }: ColorCircleProps) {
-  const isDark = theme === 'dark';
-  // Dots sit on `yv:bg-card`. Same `--yv-highlight-mix-p` as the reader;
-  // mix against `--yv-card` so a host card override stays authoritative.
-  const backgroundColor = highlightFillColorMix(color, 'card') ?? undefined;
-  // Inner border matches the Figma "highlight stroke" (#121212 @ 20%), giving
-  // pale swatches definition on the light popover. On the dark popover a dark
-  // stroke would vanish against the dimmed fill, so flip it to a light stroke.
-  const border = isDark ? '1px solid rgba(255, 255, 255, 0.2)' : '1px solid rgba(18, 18, 18, 0.2)';
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'yv:size-8 yv:shrink-0 yv:rounded-full yv:flex yv:items-center yv:justify-center',
-        'yv:transition-transform yv:hover:scale-110',
-        'yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring yv:focus-visible:ring-offset-2',
-      )}
-      style={{ backgroundColor, border }}
-      aria-label={label}
-    >
-      {/* Active/remove swatch: a 24px checkmark on the solid color circle. Matches
-          iOS (platform-sdk-swift #179), which swapped the earlier X for a check.
-          Light mode uses Text/Everdark; dark mode dims the fill, so the check goes
-          white to stay legible. Tapping it still removes the highlight. */}
-      {showRemove && (
-        <CheckIcon
-          className={cn(
-            'yv:size-6',
-            isDark || isDarkHighlightHex(color) ? 'yv:text-white' : 'yv:text-(--yv-gray-50)',
-          )}
-        />
-      )}
-    </button>
-  );
-}
 
 /**
  * Names the swatch color ("Add yellow highlight") when the active locale has
@@ -231,7 +198,6 @@ function highlightSwatchLabel(t: TFunction, color: string, showRemove: boolean):
   }
   return t(templateKey, { color: t(colorKey) });
 }
-
 type ActionButtonProps = {
   icon: ReactNode;
   label: string;
@@ -243,6 +209,7 @@ function ActionButton({ icon, label, onClick, onClickCapture }: ActionButtonProp
   return (
     <button
       type="button"
+      aria-label={label}
       onClick={onClick}
       onClickCapture={onClickCapture}
       className={cn(
@@ -269,18 +236,25 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
   anchorElement,
   scrollRoot,
   highlightsEnabled = true,
-  actionItems = DEFAULT_ACTION_ITEMS,
+  actionItems,
+  includeSave = false,
   onHighlight,
   onClearHighlight,
+  onSave,
   onCopy,
   onShare,
   theme = 'light',
 }) => {
   const { t } = useTranslation(undefined, { i18n });
   const direction = useInterfaceDirection();
-  const visibleActionItems = highlightsEnabled
-    ? actionItems
-    : actionItems.filter((item) => item !== 'highlights');
+  const configuredItems = actionItems
+    ? includeSave
+      ? [...actionItems, 'save' as const]
+      : actionItems
+    : DEFAULT_ACTION_ITEMS;
+  const visibleActionItems = configuredItems.filter(
+    (item) => (item !== 'highlights' || highlightsEnabled) && (item !== 'save' || onSave),
+  );
   const open = requestedOpen && visibleActionItems.length > 0;
   const portal = useShadowPortalState({ open, onOpenChange });
   const getShadowFocusRestoreTarget = useShadowFocusRestoreTarget();
@@ -300,6 +274,9 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
   const versePointerEventsRef = useRef(new WeakSet<Event>());
   const retainOutsideFocusRef = useRef(false);
   const customActionActivatedRef = useRef(false);
+  const markOverlayAction = (): void => {
+    customActionActivatedRef.current = true;
+  };
   const allowPriorFocusRestoration = (): void => {
     retainOutsideFocusRef.current = false;
     customActionActivatedRef.current = false;
@@ -401,7 +378,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
     showCaret: !docked,
     colorCircles,
     actionItems: visibleActionItems,
-    scrollAllActions: actionItems !== DEFAULT_ACTION_ITEMS,
+    scrollAllActions: actionItems !== undefined,
   };
   const frozenView = useRef(live);
   if (open) frozenView.current = live;
@@ -542,7 +519,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                 const focusDocument = portal.container?.ownerDocument ?? anchor?.ownerDocument;
                 const activeElement = root?.activeElement ?? focusDocument?.activeElement;
                 const closingContent = event.currentTarget;
-                // A custom action can mount and focus host UI before Radix finishes closing.
+                // Save and custom actions can focus another overlay before Radix finishes closing.
                 const focusMovedOutside =
                   customActionActivatedRef.current &&
                   activeElement?.isConnected &&
@@ -642,6 +619,17 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                 }
               >
                 {view.actionItems.map((item, index) => {
+                  if (item === 'save') {
+                    return (
+                      <ActionButton
+                        key={item}
+                        icon={<BookmarkIcon className="yv:size-5" />}
+                        label={t('notesSave')}
+                        onClick={() => onSave?.(focusRestoreTargetRef.current)}
+                        onClickCapture={markOverlayAction}
+                      />
+                    );
+                  }
                   if (item === 'copy' || item === 'share') {
                     return (
                       <ActionButton
@@ -665,9 +653,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                         icon={item.icon}
                         label={item.label}
                         onClick={item.onSelect}
-                        onClickCapture={() => {
-                          customActionActivatedRef.current = true;
-                        }}
+                        onClickCapture={markOverlayAction}
                       />
                     );
                   }
@@ -702,10 +688,10 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                         aria-label={t('highlightColorsAriaLabel')}
                       >
                         {view.colorCircles.map(({ color, showRemove, key }) => (
-                          <ColorCircle
+                          <HighlightColorCircle
                             key={key}
                             color={color}
-                            showRemove={showRemove}
+                            selected={showRemove}
                             theme={theme}
                             label={highlightSwatchLabel(t, color, showRemove)}
                             onClick={() =>

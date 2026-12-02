@@ -7,13 +7,15 @@ Pre-built React components for Bible applications with styling included.
 ## When to use this package
 
 Use `@youversion/platform-react-ui` when you need:
+
 - ✅ Production-ready Bible components for your React app
 - ✅ Pre-styled components with light/dark mode
 - ✅ Minimal setup: wrap your app with providers and use the components
 - ✅ Consistent, accessible UI out of the box
-Get your App Key at [platform.youversion.com](https://platform.youversion.com/)
+  Get your App Key at [platform.youversion.com](https://platform.youversion.com/)
 
 **Use other packages instead if you:**
+
 - ❌ Need low-level API access → Use [@youversion/platform-core](../core/README.md)
 - ❌ Need data hooks but no SDK components → Use [@youversion/platform-react-hooks](../hooks/README.md)
 
@@ -34,7 +36,7 @@ import { YouVersionProvider, BibleTextView } from '@youversion/platform-react-ui
 
 function App() {
   return (
-    <YouVersionProvider appKey={"YOUR_APP_KEY"}>
+    <YouVersionProvider appKey={'YOUR_APP_KEY'}>
       <BibleTextView reference="JHN.1.1-4" versionId={3034} />
     </YouVersionProvider>
   );
@@ -52,12 +54,31 @@ Optional `locale` sets bundled UI copy (Verse of the Day heading, buttons, etc.)
 ### Customize verse actions and indicators
 
 Pass `verseActionItems` to `BibleReader.Root` to choose the order of
-`'highlights'`, `'copy'`, `'share'`, and custom actions. The default order is
-highlights, copy, then share. Each custom item supplies an `id`, a localized
+`'highlights'`, `'copy'`, `'share'`, and custom actions. The default
+order is highlights, Save, copy, then share. Each custom item supplies an `id`, a localized
 `label`, a decorative `icon`, and an `onSelect` callback. Its callback receives
 the current `BibleReaderVerseSelection` before the reader clears the selection.
 `passageIds` lists each selected verse separately, including when the selection
 has gaps.
+
+Save opens the Notes composer for the selected verses. A reader with built-in
+sign-in requests `read_notes` and `write_notes` alongside its existing OAuth
+scopes. The composer requires a YouVersion session with `write_notes`. Start
+with `includeAuth` and an `authRedirectUrl` that returns to the page containing
+the reader in the same position. The SDK resumes the captured selection in
+the reader that initiated sign-in, even when its passage changes.
+
+The reader supports private or public notes and an optional highlight color.
+Passage-only saves send empty note text, but the production API currently rejects
+that request with HTTP 400. This flow remains blocked until the API fix is
+deployed and verified; adding note text allows a save.
+
+Save is available in the default action list. Supplying `verseActionItems` keeps
+that custom list exactly as configured, without adding Save. Set `includeSave`
+on `BibleReader.Root` to append Save to a custom list (including an empty list)
+when Notes are available. Existing action types, exhaustive maps, and string-action
+guards remain compatible. Signed-in readers missing `write_notes` start OAuth
+directly; signed-out readers first see the sign-in introduction.
 
 Both `BibleReader.Root` and `BibleTextView` accept `getVerseIndicator`. Return a
 `VerseIndicator` with a localized `label` and optional `style` to mark a verse
@@ -97,7 +118,13 @@ function VersionList() {
   if (loading) return <p>Loading Bible versions…</p>;
   if (error) return <p>Bible versions are unavailable.</p>;
 
-  return <ul>{versions?.data.map((version) => <li key={version.id}>{version.title}</li>)}</ul>;
+  return (
+    <ul>
+      {versions?.data.map((version) => (
+        <li key={version.id}>{version.title}</li>
+      ))}
+    </ul>
+  );
 }
 ```
 
@@ -266,10 +293,10 @@ function App() {
 
 ### Theme options
 
-| Value | Behavior |
-|-------|----------|
-| `'light'` | Light mode (default) |
-| `'dark'` | Dark mode |
+| Value      | Behavior                                                    |
+| ---------- | ----------------------------------------------------------- |
+| `'light'`  | Light mode (default)                                        |
+| `'dark'`   | Dark mode                                                   |
 | `'system'` | Follows the user's OS preference via `prefers-color-scheme` |
 
 ### Following OS theme
@@ -293,9 +320,7 @@ function App() {
 
   return (
     <YouVersionProvider appKey="YOUR_APP_KEY" theme={theme}>
-      <button onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>
-        Toggle theme
-      </button>
+      <button onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>Toggle theme</button>
       <BibleTextView reference="JHN.1.1-4" versionId={3034} />
     </YouVersionProvider>
   );
@@ -328,11 +353,12 @@ These document-level overrides apply to light-DOM components, not to automatical
 ```
 
 ## Documentation and API Reference
-* [developers.youversion.com/sdks/react](https://developers.youversion.com/sdks/react)
+
+- [developers.youversion.com/sdks/react](https://developers.youversion.com/sdks/react)
 
 ## License
 
-This SDK is licensed under [Apache 2.0](./LICENSE). 
+This SDK is licensed under [Apache 2.0](./LICENSE).
 
-Licensing information for the Bible versions is available 
+Licensing information for the Bible versions is available
 at the [YouVersion Platform](https://platform.youversion.com/) site.
