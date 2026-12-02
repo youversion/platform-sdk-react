@@ -422,6 +422,7 @@ describe('VerseActionPopover', () => {
   it('keeps the localized generic labels when the locale has no color names', async () => {
     const previousDe: unknown = i18n.getResourceBundle('de', 'translation');
     try {
+      i18n.removeResourceBundle('de', 'translation');
       i18n.addResourceBundle(
         'de',
         'translation',
@@ -446,6 +447,7 @@ describe('VerseActionPopover', () => {
       expect(labels[0]).toBe('Hervorhebung entfernen');
       expect(labels.slice(1)).toEqual(Array(6).fill('Hervorhebung anwenden'));
     } finally {
+      i18n.removeResourceBundle('de', 'translation');
       i18n.addResourceBundle('de', 'translation', previousDe, false, true);
       await act(() => i18n.changeLanguage('en'));
     }
