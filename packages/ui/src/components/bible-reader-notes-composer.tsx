@@ -5,14 +5,14 @@ import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { BookmarkIcon } from './icons/bookmark';
 import { GlobeIcon } from './icons/globe';
-import { HIGHLIGHT_COLORS } from '@/lib/highlight-colors';
+import { HIGHLIGHT_COLORS, isPaletteHighlightColor } from '@/lib/highlight-colors';
 import { getOwnShadowRoot, isElementFromOwnerDocument } from '@/lib/shadow-root-host';
 import { HighlightColorCircle } from './highlight-color-circle';
 import { BibleReaderSavedNotes } from './bible-reader-saved-notes';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 import { Textarea } from './ui/textarea';
-import type { NoteDraft, NoteDraftFields } from './use-bible-reader-note';
+import { hasNoteDraftChanges, type NoteDraft, type NoteDraftFields } from './use-bible-reader-note';
 import type { AttachedNote } from './use-bible-note-indicators';
 
 type NotesComposerProps = {
@@ -49,7 +49,11 @@ export function BibleReaderNotesComposer({
   const stayButtonRef = useRef<HTMLButtonElement>(null);
   const focusBeforeDiscard = useRef<HTMLElement | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const hasChanges = !!draft.text || draft.visibility !== 'private' || !!draft.color;
+  const hasChanges = hasNoteDraftChanges(draft);
+  const showInheritedColors = !draft.colorChanged && draft.color === (draft.initialColor ?? null);
+  const selectedColors = new Set(
+    (showInheritedColors ? draft.initialColors : undefined) ?? (draft.color ? [draft.color] : []),
+  );
   const colorNames = {
     ffec5b: t('highlightYellow'),
     b4ffc1: t('highlightGreen'),
@@ -182,7 +186,7 @@ export function BibleReaderNotesComposer({
           <fieldset disabled={saving} className="yv:flex yv:flex-wrap yv:gap-2">
             <legend className="yv:sr-only">{t('highlightColorsAriaLabel')}</legend>
             {HIGHLIGHT_COLORS.map((color) => {
-              const selected = draft.color === color;
+              const selected = selectedColors.has(color);
               return (
                 <HighlightColorCircle
                   key={color}
@@ -194,11 +198,24 @@ export function BibleReaderNotesComposer({
                       ? t('removeHighlightAriaLabel', { color: colorNames[color] })
                       : t('addHighlightAriaLabel', { color: colorNames[color] })
                   }
-                  onClick={() => onChange({ color: selected ? null : color })}
+                  onClick={() => onChange({ color: draft.color === color ? null : color })}
                   theme={theme}
                 />
               );
             })}
+            {[...selectedColors]
+              .filter((color) => !isPaletteHighlightColor(color))
+              .map((color) => (
+                <HighlightColorCircle
+                  key={color}
+                  color={color}
+                  selected
+                  toggle
+                  label={t('clearHighlightAriaLabel')}
+                  onClick={() => onChange({ color: draft.color === color ? null : color })}
+                  theme={theme}
+                />
+              ))}
           </fieldset>
           {failed && (
             <p role="alert" className="yv:text-sm yv:text-destructive">
@@ -215,7 +232,7 @@ export function BibleReaderNotesComposer({
           </div>
         </form>
 
-        {!confirmDiscard && !hasChanges && savedNotes.length > 0 && (
+        {!confirmDiscard && savedNotes.length > 0 && (
           <div className="yv:[margin-inline:-1.5rem] yv:[margin-block-end:-1.5rem] yv:[margin-block-start:1.5rem]">
             <BibleReaderSavedNotes
               notes={savedNotes}

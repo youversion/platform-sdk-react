@@ -546,7 +546,11 @@ export const OpensPreviouslySavedNotes: Story = {
     locale: 'es',
     msw: {
       handlers: [
-        http.get('*/v1/highlights', () => highlightPage(yellow)),
+        http.get('*/v1/highlights', () =>
+          HttpResponse.json({
+            data: [yellow, { ...yellow, passage_id: 'JHN.1.4', color: 'fffe00' }],
+          }),
+        ),
         http.get('*/v1/notes', ({ request }) => {
           const params = new URL(request.url).searchParams;
           if (
@@ -635,13 +639,33 @@ export const OpensPreviouslySavedNotes: Story = {
     await expect(getBackgroundColorChannels(dot)).toEqual([255, 236, 91, 255]);
     await expect(single.getByLabelText(ageLabel).previousElementSibling).toBeNull();
 
+    const visibility = drawer.getByRole('switch');
+    await userEvent.click(visibility);
+    await expect(visibility).toBeChecked();
+    await expect(drawer.getByRole('region', { name: spanish.notesPreviouslySaved })).toBeVisible();
+    await expect(saved.getAllByRole('article')).toHaveLength(2);
+    await userEvent.click(visibility);
+    await expect(visibility).not.toBeChecked();
+
     const editor = drawer.getByRole<HTMLTextAreaElement>('textbox', {
       name: spanish.notesPlaceholder,
     });
     await fillEditor(editor, 'New thought');
-    await expect(drawer.queryByRole('region', { name: spanish.notesPreviouslySaved })).toBeNull();
+    await expect(drawer.getByRole('region', { name: spanish.notesPreviouslySaved })).toBeVisible();
+    await expect(saved.getAllByRole('article')).toHaveLength(2);
     await fillEditor(editor, '');
     await expect(drawer.getByRole('region', { name: spanish.notesPreviouslySaved })).toBeVisible();
+    await userEvent.click(
+      drawer.getByRole('button', {
+        name: spanish.addHighlightAriaLabel.replace('{{color}}', spanish.highlightGreen),
+      }),
+    );
+    await expect(drawer.getByRole('region', { name: spanish.notesPreviouslySaved })).toBeVisible();
+    await userEvent.click(
+      drawer.getByRole('button', {
+        name: spanish.removeHighlightAriaLabel.replace('{{color}}', spanish.highlightGreen),
+      }),
+    );
     await userEvent.click(drawer.getByRole('button', { name: spanish.cancel }));
     await waitFor(() => expect(root.activeElement).toBe(secondMarker));
 
@@ -651,6 +675,96 @@ export const OpensPreviouslySavedNotes: Story = {
       expect(firstDrawer.getByRole('article', { name: /John 1:1-2,4$/ })).toBeVisible(),
     );
     await expect(firstDrawer.queryByText('One verse only')).toBeNull();
+    const inheritedColor = firstDrawer.getByRole('button', {
+      name: spanish.removeHighlightAriaLabel.replace('{{color}}', spanish.highlightYellow),
+    });
+    await expect(inheritedColor).toHaveAttribute('aria-pressed', 'true');
+    await expect(inheritedColor.querySelector('svg')).not.toBeNull();
+    await expect(
+      firstDrawer.getByRole('region', { name: spanish.notesPreviouslySaved }),
+    ).toBeVisible();
+    // Opening an already highlighted passage hasn't edited this new draft.
+    await userEvent.click(firstDrawer.getByRole('button', { name: spanish.cancel }));
+    await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+
+    await userEvent.click(within(await readerVerse(root, 4)).getByRole('button'));
+    const customDrawer = within(await overlays.findByRole('dialog', { name: 'John 1:4' }));
+    const customColor = customDrawer.getByRole('button', { name: spanish.clearHighlightAriaLabel });
+    await expect(customColor).toHaveAttribute('aria-pressed', 'true');
+    await expect(customColor.querySelector('svg')).not.toBeNull();
+    await userEvent.click(customColor);
+    await expect(customDrawer.queryByRole('button', { pressed: true })).toBeNull();
+    await userEvent.click(customDrawer.getByRole('button', { name: spanish.cancel }));
+    await userEvent.click(overlays.getByRole('button', { name: spanish.notesDiscard }));
+    await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+  }),
+};
+
+export const ScrollableSavedNotes: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: {
+    msw: {
+      handlers: [
+        http.get('*/v1/notes', () =>
+          HttpResponse.json({
+            data: Array.from({ length: 12 }, (_, index) => ({
+              ...rangeNote,
+              id: `scroll-note-${index}`,
+              content: `Saved thought ${index + 1}`,
+            })),
+          }),
+        ),
+        ...writableSession.msw.handlers,
+      ],
+    },
+  },
+  play: withWritableSession(async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    await selectVerses(root, [1]);
+    const { overlays, composer } = await openComposer(root, 'John 1:1');
+    const dialog = overlays.getByRole('dialog', { name: 'John 1:1' });
+    const history = await composer.findByRole('region', { name: 'Previously Saved' });
+    await expect(within(history).getAllByRole('article')).toHaveLength(12);
+    await expect(dialog.scrollHeight).toBeGreaterThan(dialog.clientHeight);
+    await expect(getComputedStyle(dialog).overflowY).toBe('auto');
+    await expect(getComputedStyle(dialog).overscrollBehaviorY).toBe('contain');
+
+    // A composed event reaches the document with the shadow host as its target.
+    // The modal's scroll lock must still allow scrolling its saved-note history.
+    const wheel = new WheelEvent('wheel', {
+      deltaY: 120,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    });
+    history.dispatchEvent(wheel);
+    await expect(wheel.defaultPrevented).toBe(false);
+    const touchMove = Object.assign(
+      new Event('touchmove', { bubbles: true, cancelable: true, composed: true }),
+      {
+        touches: [{ clientX: 0, clientY: 100 }],
+        changedTouches: [{ clientX: 0, clientY: 100 }],
+      },
+    );
+    history.dispatchEvent(touchMove);
+    await expect(touchMove.defaultPrevented).toBe(false);
+    const backdrop = root.querySelector('[data-slot="dialog-overlay"]');
+    if (!backdrop) throw new Error('Modal backdrop is missing');
+    const outsideWheel = new WheelEvent('wheel', {
+      deltaY: 120,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    });
+    backdrop.dispatchEvent(outsideWheel);
+    await expect(outsideWheel.defaultPrevented).toBe(true);
+    dialog.focus();
+    await verifyNativeBrowserKey('{PageDown}', async () => {
+      await waitFor(() => expect(dialog.scrollTop).toBeGreaterThan(0));
+    });
+    await userEvent.click(composer.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull());
   }),
 };
 
@@ -1176,6 +1290,9 @@ function NotesMutationHarness() {
   );
   return (
     <>
+      <button type="button" onClick={highlights.refetch}>
+        Refresh highlights
+      </button>
       <output aria-label="Highlights read status">
         {highlights.loading
           ? 'Loading'
@@ -1215,6 +1332,89 @@ const olderNote = {
   color: olderNoteHighlight.color,
 };
 
+export const MixedHighlightColors: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: {
+    msw: {
+      handlers: [
+        http.get('*/v1/highlights', () =>
+          HttpResponse.json({
+            data: [yellow, { ...green, passage_id: 'JHN.1.2' }],
+            next_page_token: null,
+          }),
+        ),
+        ...writableSession.msw.handlers,
+      ],
+    },
+  },
+  play: withWritableSession(async ({ canvasElement }) => {
+    const requests: NoteRequest[] = [];
+    getWorker().use(
+      http.post<never, NoteRequest>('*/v1/notes', async ({ request }) => {
+        const body = await request.json();
+        requests.push(body);
+        return noteResponse(body);
+      }),
+    );
+    const root = await waitForShadowRoot(canvasElement);
+    const verseOne = await readerVerse(root, 1);
+    const verseTwo = await readerVerse(root, 2);
+    const paint = () => [
+      getBackgroundColorChannels(verseOne),
+      getBackgroundColorChannels(verseTwo),
+    ];
+    const originalPaint = [
+      [255, 236, 91, 255],
+      [180, 255, 193, 255],
+    ];
+    await waitFor(() => expect(paint()).toEqual(originalPaint));
+
+    await selectVerses(root, [1, 2]);
+    const untouched = await openComposer(root, 'John 1:1-2');
+    const colors = within(untouched.composer.getByRole('group', { name: 'Highlight colors' }));
+    await expect(colors.getAllByRole('button')).toHaveLength(6);
+    await expect(colors.getAllByRole('button', { pressed: true })).toHaveLength(2);
+    for (const color of ['yellow', 'green']) {
+      await expect(
+        colors.getByRole('button', { name: `Remove ${color} highlight` }),
+      ).toHaveAttribute('aria-pressed', 'true');
+    }
+    await userEvent.click(untouched.composer.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(untouched.overlays.queryByRole('dialog')).toBeNull());
+    await expect(requests).toHaveLength(1);
+    await expect(requests[0]).not.toHaveProperty('color');
+    await waitFor(() => expect(paint()).toEqual(originalPaint));
+
+    await selectVerses(root, [1, 2]);
+    const chosen = await openComposer(root, 'John 1:1-2');
+    const chosenColors = within(chosen.composer.getByRole('group', { name: 'Highlight colors' }));
+    // Clicking an inherited checkmark chooses that color for the whole passage.
+    await userEvent.click(chosenColors.getByRole('button', { name: 'Remove green highlight' }));
+    await expect(chosenColors.getAllByRole('button', { pressed: true })).toHaveLength(1);
+    await expect(
+      chosenColors.getByRole('button', { name: 'Remove green highlight' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      chosenColors.getByRole('button', { name: 'Add yellow highlight' }),
+    ).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(chosenColors.getByRole('button', { name: 'Remove green highlight' }));
+    await expect(chosenColors.queryAllByRole('button', { pressed: true })).toHaveLength(0);
+    await userEvent.click(chosen.composer.getByRole('button', { name: 'Cancel' }));
+    const discard = within(await chosen.overlays.findByRole('dialog', { name: 'Discard note?' }));
+    await userEvent.click(discard.getByRole('button', { name: 'Cancel' }));
+    await expect(chosenColors.queryAllByRole('button', { pressed: true })).toHaveLength(0);
+    await userEvent.click(chosenColors.getByRole('button', { name: 'Add green highlight' }));
+    await userEvent.click(chosen.composer.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(chosen.overlays.queryByRole('dialog')).toBeNull());
+    await expect(requests).toHaveLength(2);
+    await expect(requests[1]).toMatchObject({
+      color: 'b4ffc1',
+      passage: { bible_id: 111, passage_id: 'JHN.1.1-2' },
+    });
+  }),
+};
+
 export const RefreshHighlights: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
@@ -1243,7 +1443,56 @@ export const RefreshHighlights: Story = {
     await waitFor(() => expect(paint()).toEqual([yellowPaint, bluePaint]));
     await expect(await within(verseTwo).findByRole('button', { name: 'Notes 2' })).toBeVisible();
 
+    // A mixed-color selection shows each existing highlight without choosing a replacement.
+    await selectVerses(root, [1, 2]);
+    const mixed = await openComposer(root, 'John 1:1-2');
+    await expect(
+      within(mixed.composer.getByRole('group', { name: 'Highlight colors' })).queryAllByRole(
+        'button',
+        { pressed: true },
+      ),
+    ).toHaveLength(2);
+    for (const color of ['yellow', 'blue']) {
+      await expect(
+        mixed.composer.getByRole('button', { name: `Remove ${color} highlight` }),
+      ).toHaveAttribute('aria-pressed', 'true');
+    }
+    await userEvent.click(mixed.composer.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(mixed.overlays.queryByRole('dialog', { name: 'John 1:1-2' })).toBeNull(),
+    );
+    await selectVerses(root, [1, 2]);
+
     const action = within(canvasElement);
+    let externalHighlight = yellow;
+    getWorker().use(
+      http.get('*/v1/highlights', () =>
+        HttpResponse.json({ data: [externalHighlight, olderNoteHighlight] }),
+      ),
+    );
+    await selectVerses(root, [1]);
+    const untouched = await openComposer(root, 'John 1:1');
+    await userEvent.click(untouched.composer.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(untouched.overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull(),
+    );
+    await selectVerses(root, [1]);
+    externalHighlight = green;
+    await userEvent.click(action.getByRole('button', { name: 'Refresh highlights' }));
+    await waitFor(() => expect(paint()).toEqual([greenPaint, bluePaint]));
+    await selectVerses(root, [1]);
+    const reopened = await openComposer(root, 'John 1:1');
+    await expect(
+      reopened.composer.getByRole('button', { name: 'Remove green highlight' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(reopened.composer.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(reopened.overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull(),
+    );
+    await selectVerses(root, [1]);
+    externalHighlight = yellow;
+    await userEvent.click(action.getByRole('button', { name: 'Refresh highlights' }));
+    await waitFor(() => expect(paint()).toEqual([yellowPaint, bluePaint]));
     const readStatus = () => action.getByLabelText('Highlights read status');
     const steps = [
       {
@@ -1254,7 +1503,9 @@ export const RefreshHighlights: Story = {
             composer.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add Note…' }),
             'A colored note',
           );
-          await userEvent.click(composer.getByRole('button', { name: 'Add yellow highlight' }));
+          await expect(
+            composer.getByRole('button', { name: 'Remove yellow highlight' }),
+          ).toHaveAttribute('aria-pressed', 'true');
           await userEvent.click(composer.getByRole('button', { name: 'Save' }));
           await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
         },
@@ -1672,8 +1923,11 @@ export const RefreshRetainedChapterWhileNavigationLoads: Story = {
       await waitFor(() =>
         expect(
           currentActions.getAllByRole('button', { name: /^(Add \w+|Apply) highlight$/ }),
-        ).toHaveLength(6),
+        ).toHaveLength(5),
       );
+      await expect(
+        currentActions.getByRole('button', { name: 'Remove green highlight' }),
+      ).toBeVisible();
     } finally {
       releaseNote.resolve();
       releaseChapter.resolve();

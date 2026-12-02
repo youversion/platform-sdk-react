@@ -915,6 +915,14 @@ function Content() {
   }, [restoredNoteSelection, clearRestoredSelection, renderedReference, versionId, book, chapter]);
 
   const noteRestoreFocusTargetRef = useRef<HTMLElement | null>(null);
+  function openNoteComposer(selection: NoteDraft['selection']) {
+    const colors = selection.verses.map((verse) => highlightedVerses[verse] ?? null);
+    const initialColor = colors[0] ?? null;
+    notes.open(selection, colors.every((color) => color === initialColor) ? initialColor : null, [
+      ...new Set(colors.filter((color): color is string => color !== null)),
+    ]);
+  }
+
   function handleSaveNote(restoreFocusTarget: HTMLElement | null) {
     if (renderedVerseScope && selectionScopeRef.current === renderedVerseScope) {
       noteRestoreFocusTargetRef.current = restoreFocusTarget;
@@ -925,7 +933,7 @@ function Content() {
           return `${bookData?.title ?? book} ${chapter}:${range}`;
         })
         .join(', ');
-      notes.open({ ...selection, reference });
+      openNoteComposer({ ...selection, reference });
     }
   }
 
@@ -941,7 +949,7 @@ function Content() {
     closeAndClearSelection();
     if (notes.canCompose) {
       noteRestoreFocusTargetRef.current = focusTarget;
-      notes.open(buildVerseSelection([verse]));
+      openNoteComposer(buildVerseSelection([verse]));
     } else {
       setViewedNoteVerse({ scope: noteScope, verse, focusTarget });
     }

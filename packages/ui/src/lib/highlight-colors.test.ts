@@ -133,9 +133,9 @@ describe('highlight-colors', () => {
     });
 
     const remove = swatches.filter((swatch) => swatch.showRemove);
-    expect(remove.map((swatch) => swatch.color)).toEqual([HIGHLIGHT_COLORS[0], custom]);
+    expect(remove.map((swatch) => swatch.color)).toEqual([custom, HIGHLIGHT_COLORS[0]]);
     expect(swatches.filter((swatch) => !swatch.showRemove).map((swatch) => swatch.color)).toEqual(
-      HIGHLIGHT_COLORS,
+      HIGHLIGHT_COLORS.slice(1),
     );
   });
 

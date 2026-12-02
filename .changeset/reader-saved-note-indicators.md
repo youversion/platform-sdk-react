@@ -10,6 +10,9 @@ Saved cards follow the Reader design’s typography, spacing, surfaces, and corn
 radii. Compact ages retain full relative-time labels for screen readers. Saved-note
 headings use the shared passage-specific localization key, so a passage is no
 longer inserted into a date sentence.
+New Notes drafts inherit a highlight color when every selected verse shares it.
+The matching swatch starts checked without marking the draft as edited; recovered
+drafts retain their own color choices.
 Standalone BibleTextView supports Notes indicators through
 `onNoteIndicatorPress`, which receives the verse and its matching notes.
 
