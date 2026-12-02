@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { queryOptions, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, ChevronLeft, CircleHelp, Play, Share2, SquarePlay } from 'lucide-react';
 import { parseUsfmReference, type ContentLibraryVideo } from '@youversion/platform-react-ui';
@@ -262,7 +262,12 @@ function CollectionDetail({ catalog, playlistId }: { catalog: VideoCatalog; play
                   <div className="flex flex-wrap gap-3">
                     {first ? (
                       <Button asChild className="h-14 rounded-full px-7 text-lg font-bold">
-                        <a href={videoHash(first.id, playlist.id)}>
+                        <a
+                          href={videoHash(first.id, playlist.id)}
+                          onClick={() => {
+                            playAllVideoId = first.id;
+                          }}
+                        >
                           <Play className="size-5 fill-current" aria-hidden="true" />
                           Play all
                         </a>
@@ -382,6 +387,8 @@ function VideoDetail({
       >
         {({ video, collection }) => {
           const related = collection?.videos.filter((item) => item.id !== video.id) ?? [];
+          const videos = collection?.videos ?? [];
+          const next = videos[videos.findIndex((item) => item.id === video.id) + 1];
           const passageId = primaryPassage(video);
           const meta = [
             collection?.playlist.title,
@@ -393,7 +400,14 @@ function VideoDetail({
             // without the last one's player error, share message, or expanded description.
             <div key={video.id} className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
               <article className="flex min-w-0 flex-col gap-4">
-                <Player video={video} />
+                <Player
+                  video={video}
+                  next={
+                    next && playlistId !== null
+                      ? { id: next.id, href: videoHash(next.id, playlistId) }
+                      : null
+                  }
+                />
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <h1 className="text-3xl font-bold tracking-tight">{video.title}</h1>
@@ -455,7 +469,24 @@ function VideoDetail({
   );
 }
 
-function Player({ video }: { video: ContentLibraryVideo }) {
+/**
+ * The video Play all is about to open. Its player starts on its own, and when it ends opens the
+ * collection's next video, which plays the same way. Opening any video another way plays nothing.
+ */
+let playAllVideoId: string | null = null;
+
+function Player({
+  video,
+  next = null,
+}: {
+  video: ContentLibraryVideo;
+  /** The collection's next video, which Play all continues to. */
+  next?: { id: string; href: string } | null;
+}) {
+  const [playingAll] = useState(() => playAllVideoId === video.id);
+  useEffect(() => {
+    if (playAllVideoId === video.id) playAllVideoId = null;
+  }, [video.id]);
   const shareName = useSharedName(videoShareName(video.id), 'any');
   // Stream HLS through hls.js wherever Media Source works. Chrome now reports native HLS
   // support too, but its native playback can sit at 0:00 while "playing", so the browser's own
@@ -539,6 +570,15 @@ function Player({ video }: { video: ContentLibraryVideo }) {
       ref={attachStream}
       // A broken `src` set by the fallback above fails on the element itself.
       onError={() => setFailed(true)}
+      autoPlay={playingAll}
+      onEnded={
+        playingAll && next !== null
+          ? () => {
+              playAllVideoId = next.id;
+              window.location.hash = next.href;
+            }
+          : undefined
+      }
       controls
       playsInline
       poster={video.thumbnail?.url ?? undefined}

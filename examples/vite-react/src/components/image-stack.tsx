@@ -117,7 +117,10 @@ export function ImageStack({ images, alt }: { images: readonly VerseImage[]; alt
             only sets each card's depth and stacking. */}
         {images.map((image) => {
           const id = image.id;
-          const step = out?.id === id ? 'out' : tucking.includes(id) ? 'tuck' : null;
+          // A card still tucking that is back on top (a short deck cycled quickly) rises
+          // straight to the top instead of finishing its fade.
+          const step =
+            out?.id === id ? 'out' : tucking.includes(id) && id !== topId ? 'tuck' : null;
           const depth = step === 'out' ? -1 : shownOrder.indexOf(id);
           const pose = poses[depth] ?? poses[poses.length - 1];
           const ratio = image.width && image.height ? image.width / image.height : 1;

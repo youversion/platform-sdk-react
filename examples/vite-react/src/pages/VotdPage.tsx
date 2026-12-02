@@ -89,7 +89,9 @@ export function VotdPage() {
             localized.image_id && localized.passage_id === passageId
               ? client.getImage(localized.image_id)
               : null,
-          ),
+          )
+          // The curated image is optional; without it the passage's other art still shows.
+          .catch(() => null),
         client.getImages({
           passage_id: passageId,
           language_ranges: languageRanges,
