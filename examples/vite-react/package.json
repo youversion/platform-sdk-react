@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test:e2e": "playwright test",
-    "test": "node --experimental-strip-types --test test/routes.test.ts"
+    "test": "node --experimental-strip-types --test test/routes.test.ts",
+    "test:notes": "node scripts/run-reader-notes-smoke.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "5.101.4",

@@ -61,6 +61,7 @@ export {
   type DeleteHighlightOptions,
 } from './highlights';
 export { NotesClient, type GetNotesOptions } from './notes';
+export { NoteColorSchema, NoteVisibilitySchema } from './schemas/note';
 export {
   DataExchangeClient,
   buildDataExchangeUrl,

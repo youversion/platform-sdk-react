@@ -2,11 +2,13 @@
 
 import {
   YouVersionAPIUsers,
+  OAuthCallbackSupersededError,
+  VerifiedOAuthCallbackError,
   YouVersionPlatformConfiguration,
   YouVersionUserInfo,
   type YouVersionUserInfoJSON,
 } from '@youversion/platform-core';
-import React, { useEffect, useState, type ReactNode } from 'react';
+import React, { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { AuthConfig, AuthContextValue } from '../types/auth';
 import { YouVersionAuthContext } from './YouVersionAuthContext';
 
@@ -23,6 +25,21 @@ interface YouVersionAuthProviderProps {
   children: ReactNode;
 }
 
+function getCredentialedUserInfo(currentUser: YouVersionUserInfo | null = null) {
+  if (
+    !YouVersionPlatformConfiguration.accessToken &&
+    !YouVersionPlatformConfiguration.refreshToken
+  ) {
+    return null;
+  }
+  const storedUser = YouVersionAPIUsers.getStoredUserInfo();
+  if (!YouVersionPlatformConfiguration.hasMismatchedOAuthSession) {
+    return storedUser;
+  }
+  // A storage event can arrive midway through another tab's account replacement.
+  return currentUser && currentUser.userId === storedUser?.userId ? storedUser : null;
+}
+
 export default function YouVersionAuthProvider({
   config,
   userInfo: controlledUserInfo,
@@ -32,6 +49,15 @@ export default function YouVersionAuthProvider({
   const [userInfo, setUserInfo] = useState<YouVersionUserInfo | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
+  const [oauthCallbackState, setOAuthCallbackState] = useState<string | null>(null);
+  const [oauthFailedCallbackState, setOAuthFailedCallbackState] = useState<string | null>(null);
+  const [oauthCallbackSuperseded, setOAuthCallbackSuperseded] = useState(false);
+  const [accountRevision, setAccountRevision] = useState(0);
+
+  const publishUserInfo = useCallback<AuthContextValue['setUserInfo']>((nextUser) => {
+    if (nextUser === null) setAccountRevision((revision) => revision + 1);
+    setUserInfo(nextUser);
+  }, []);
 
   useEffect(() => {
     if (!isHostControlled) return;
@@ -41,24 +67,41 @@ export default function YouVersionAuthProvider({
 
   useEffect(() => {
     if (isHostControlled) return;
+    setIsLoading(true);
     let mounted = true;
+    let sessionChanged = false;
     const initAuth = async () => {
       // Set configuration
       YouVersionPlatformConfiguration.appKey = config.appKey;
       YouVersionPlatformConfiguration.apiHost = config.apiHost ?? 'api.youversion.com';
 
       if (globalThis.window) {
+        const refreshToken = YouVersionPlatformConfiguration.refreshToken;
         // Check for OAuth callback
         const urlParams = new URLSearchParams(globalThis.window.location.search);
+        const state = urlParams.get('state');
         const isOAuthCallback = urlParams.has('state') || urlParams.has('error');
 
         if (isOAuthCallback) {
+          const pendingState = state && YouVersionAPIUsers.isSignInPending(state) ? state : null;
           try {
             const result = await YouVersionAPIUsers.handleAuthCallback();
+            // A verified state-only callback has already navigated to obtain the code.
+            if (!result && state && !urlParams.get('code') && !urlParams.get('error')) {
+              return;
+            }
             if (result) {
-              // handleAuthCallback persists the decoded profile; read it back.
               if (!mounted) return;
-              setUserInfo(YouVersionAPIUsers.getStoredUserInfo());
+              const storedUser = YouVersionAPIUsers.getStoredUserInfo();
+              const refreshToken = result.refreshToken || null;
+              const callbackMatchesSession =
+                storedUser?.userId === result.yvpUserId &&
+                result.accessToken === YouVersionPlatformConfiguration.accessToken &&
+                refreshToken === YouVersionPlatformConfiguration.refreshToken;
+              if (!sessionChanged || callbackMatchesSession) setUserInfo(storedUser);
+              if (callbackMatchesSession && result.accessToken) {
+                setOAuthCallbackState(state);
+              } else if (sessionChanged) setOAuthCallbackSuperseded(true);
             }
           } catch (err) {
             if (!mounted) return;
@@ -66,22 +109,35 @@ export default function YouVersionAuthProvider({
             if (process.env.NODE_ENV === 'development') {
               console.error('Auth callback failed:', error);
             }
-            setError(error);
+            if (error instanceof OAuthCallbackSupersededError) {
+              setOAuthCallbackSuperseded(true);
+            } else {
+              const failedState =
+                error instanceof VerifiedOAuthCallbackError ? state : pendingState;
+              setOAuthFailedCallbackState(failedState);
+            }
+            if (!sessionChanged) {
+              setError(error);
+              setUserInfo(getCredentialedUserInfo());
+            }
           }
         } else {
-          // Check for existing token
-          const refreshToken = YouVersionPlatformConfiguration.refreshToken;
           if (refreshToken) {
             try {
               // refreshTokenIfNeeded clears tokens (and the stored profile)
               // when the session has expired and cannot be refreshed.
               const refreshed = await YouVersionAPIUsers.refreshTokenIfNeeded();
               if (!mounted) return;
-              setUserInfo(refreshed ? YouVersionAPIUsers.getStoredUserInfo() : null);
+              if (!sessionChanged) {
+                const storedUser = refreshed ? YouVersionAPIUsers.getStoredUserInfo() : null;
+                setUserInfo(storedUser);
+              }
             } catch {
               if (!mounted) return;
-              setUserInfo(null);
+              if (!sessionChanged) setUserInfo(null);
             }
+          } else {
+            setUserInfo(null);
           }
         }
       }
@@ -90,18 +146,39 @@ export default function YouVersionAuthProvider({
       setIsLoading(false);
     };
 
+    function syncSession(event: StorageEvent) {
+      if (!YouVersionPlatformConfiguration.isAuthSessionEvent(event)) {
+        return;
+      }
+      sessionChanged = true;
+      const accountChanged = YouVersionPlatformConfiguration.didStoredAccountChange(event);
+      if (accountChanged) {
+        setAccountRevision((revision) => revision + 1);
+      }
+      setOAuthCallbackState(null);
+      setOAuthFailedCallbackState(null);
+      setUserInfo(getCredentialedUserInfo);
+    }
+
+    globalThis.window?.addEventListener?.('storage', syncSession);
     void initAuth();
     return () => {
       mounted = false;
+      globalThis.window?.removeEventListener?.('storage', syncSession);
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isHostControlled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const value: AuthContextValue = {
     userInfo,
-    setUserInfo,
+    setUserInfo: publishUserInfo,
     isLoading,
     error,
     redirectUri: config.redirectUri,
+    accountRevision,
+    oauthCallbackState,
+    oauthFailedCallbackState,
+    oauthCallbackSuperseded,
+    isHostControlled,
   };
 
   return <YouVersionAuthContext.Provider value={value}>{children}</YouVersionAuthContext.Provider>;

@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - 'packages/ui/**'
+      - 'packages/core/**'
+      - 'packages/hooks/**'
+      - 'examples/vite-react/**'
+      - '.github/workflows/storybook.yml'
       - 'pnpm-lock.yaml'
 
 jobs:
@@ -30,6 +34,9 @@ jobs:
 
       - name: Build packages
         run: pnpm build
+
+      - name: Run mocked Reader Notes app smoke
+        run: pnpm --filter vite-react test:notes
 
       - name: Run integration tests
         run: cd packages/ui && pnpm run test:integration
