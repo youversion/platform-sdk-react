@@ -13,6 +13,7 @@ import {
 } from 'react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import i18n from '@/i18n';
 import { cn } from '../lib/utils';
 import { BoxStackIcon } from './icons/box-stack';
@@ -20,7 +21,7 @@ import { Share } from './icons/share';
 import { BookmarkIcon } from './icons/bookmark';
 import { HighlightColorCircle } from './highlight-color-circle';
 import { useShadowPortalState } from './ui/use-shadow-portal-state';
-import { buildVerseActionSwatches } from '@/lib/highlight-colors';
+import { buildVerseActionSwatches, highlightColorNameKey } from '@/lib/highlight-colors';
 import {
   getOwnShadowRoot,
   isElementFromOwnerDocument,
@@ -182,6 +183,21 @@ type VerseActionPopoverProps = {
   theme?: 'light' | 'dark';
 };
 
+/**
+ * Names the swatch color ("Add yellow highlight") when the active locale has
+ * both the template and the color name. Otherwise keeps the generic label, so a
+ * non-palette color or a locale without color names never mixes in English.
+ */
+function highlightSwatchLabel(t: TFunction, color: string, showRemove: boolean): string {
+  const templateKey = showRemove ? 'removeHighlightAriaLabel' : 'addHighlightAriaLabel';
+  const colorKey = highlightColorNameKey(color);
+  const lng = i18n.resolvedLanguage;
+  const isLocalized = (key: string) => lng !== undefined && i18n.exists(key, { lngs: [lng] });
+  if (colorKey === null || !isLocalized(templateKey) || !isLocalized(colorKey)) {
+    return showRemove ? t('clearHighlightAriaLabel') : t('applyHighlightAriaLabel');
+  }
+  return t(templateKey, { color: t(colorKey) });
+}
 type ActionButtonProps = {
   icon: ReactNode;
   label: string;
@@ -677,11 +693,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                             color={color}
                             selected={showRemove}
                             theme={theme}
-                            label={
-                              showRemove
-                                ? t('clearHighlightAriaLabel')
-                                : t('applyHighlightAriaLabel')
-                            }
+                            label={highlightSwatchLabel(t, color, showRemove)}
                             onClick={() =>
                               showRemove ? onClearHighlight(color) : onHighlight(color)
                             }

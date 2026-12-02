@@ -1017,7 +1017,7 @@ export const VerseSelection: Story = {
     );
     const swatches = within(dialog).getByRole('group', { name: /highlight colors/i });
     await userEvent.click(
-      within(swatches).getAllByRole('button', { name: /apply highlight/i })[0]!,
+      within(swatches).getAllByRole('button', { name: /^(add \w+|apply) highlight$/i })[0]!,
     );
 
     await waitFor(() => expect(verse.style.backgroundColor).not.toBe(''));
