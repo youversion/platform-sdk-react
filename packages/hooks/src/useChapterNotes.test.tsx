@@ -21,7 +21,7 @@ function notesSession() {
     scope: 'profile read_notes',
   });
   const client = new QueryClient({ defaultOptions: queryClientDefaultOptions });
-  const context: Pick<YouVersionContextData, 'additionalHeaders'> = {
+  const context: Pick<YouVersionContextData, 'additionalHeaders' | 'apiHost'> = {
     additionalHeaders: { 'Accept-Language': 'en' },
   };
   const auth = {
@@ -161,8 +161,154 @@ it.each(['before', 'after'] as const)(
       if (replacementTiming === 'after') result.current.refetch();
       restarted.reject(unavailable);
     });
-    await waitFor(() => expect(result.current.error).toBe(unavailable));
+    // Pre-denial replacements are canceled; a later refetch is a new recovery read.
+    await waitFor(() =>
+      expect(result.current.error).toBe(replacementTiming === 'before' ? null : unavailable),
+    );
     expect(read).toHaveBeenCalledTimes(3);
     expect(result.current.notes).toEqual([]);
   },
 );
+
+it('discards a pre-denial replacement response and recovers with a new read', async () => {
+  const { client, Wrapper } = notesSession();
+  const denied = Promise.withResolvers<Collection<Note>>();
+  const replacement = Promise.withResolvers<Collection<Note>>();
+  const recovery = Promise.withResolvers<Collection<Note>>();
+  const denial = Object.assign(new Error('Notes access denied'), { status: 403 });
+  vi.spyOn(NotesClient, 'isListAccessDenied').mockImplementation((error) => error === denial);
+  const read = vi
+    .spyOn(NotesClient.prototype, 'getNotes')
+    .mockResolvedValueOnce(privatePage)
+    .mockReturnValueOnce(denied.promise)
+    .mockReturnValueOnce(replacement.promise)
+    .mockReturnValueOnce(recovery.promise);
+  const { result, rerender } = renderHook(
+    () => useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }),
+    { wrapper: Wrapper },
+  );
+  await waitFor(() => expect(result.current.notes).toEqual(privatePage.data));
+  act(() => result.current.refetch());
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  act(() => result.current.refetch());
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+  const replacementSettled = Promise.allSettled(
+    client
+      .getQueryCache()
+      .getAll()
+      .flatMap((entry) => (entry.promise ? [entry.promise] : [])),
+  );
+  await act(async () => denied.reject(denial));
+  await waitFor(() => expect(result.current.notes).toEqual([]));
+  await act(async () => {
+    replacement.resolve(privatePage);
+    await replacementSettled;
+  });
+  rerender();
+  expect(result.current.notes).toEqual([]);
+
+  act(() => result.current.refetch());
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(4));
+  expect(result.current.notes).toEqual([]);
+  await act(async () => recovery.resolve(privatePage));
+  await waitFor(() => expect(result.current.notes).toEqual(privatePage.data));
+});
+
+it.each(['cached', 'evicted'] as const)(
+  'keeps restored Notes when an earlier revoked read denies the reused token (%s query)',
+  async (originState) => {
+    const { client, Wrapper } = notesSession();
+    if (originState === 'evicted') client.setQueryDefaults([], { gcTime: 0 });
+    let passage = 'JHN.1';
+    const oldRead = Promise.withResolvers<Collection<Note>>();
+    const denial = Object.assign(new Error('Old Notes access denied'), { status: 403 });
+    const restoredPage: Collection<Note> = {
+      data: [{ id: 'restored-note', content: 'Newly restored Notes', status: 'private' }],
+      next_page_token: null,
+    };
+    vi.spyOn(NotesClient, 'isListAccessDenied').mockImplementation((error) => error === denial);
+    const read = vi
+      .spyOn(NotesClient.prototype, 'getNotes')
+      .mockResolvedValue(privatePage)
+      .mockResolvedValueOnce(privatePage)
+      .mockReturnValueOnce(oldRead.promise);
+    const { result, rerender } = renderHook(
+      () => useChapterNotes({ version_id: 111, passage_id: passage }),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(result.current.notes).toEqual(privatePage.data));
+    act(() => result.current.refetch());
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    if (originState === 'evicted') {
+      passage = 'JHN.2';
+      rerender();
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+      await waitFor(() => expect(client.getQueryCache().getAll()).toHaveLength(1));
+    }
+    act(() => {
+      config.saveAuthData('notes-token', 'notes-refresh', new Date('2100-01-01'), {
+        userId: 'notes-reader',
+        scope: 'profile',
+      });
+    });
+    await waitFor(() => expect(result.current.notes).toBeNull());
+    read.mockResolvedValueOnce(restoredPage);
+    act(() => {
+      config.saveAuthData('notes-token', 'notes-refresh', new Date('2100-01-01'), {
+        userId: 'notes-reader',
+        scope: 'profile read_notes',
+      });
+    });
+    await waitFor(() => expect(result.current.notes).toEqual(restoredPage.data));
+    await act(async () => oldRead.reject(denial));
+    rerender();
+    expect(read).toHaveBeenCalledTimes(originState === 'evicted' ? 4 : 3);
+    expect(result.current.notes).toEqual(restoredPage.data);
+    expect(result.current.error).toBeNull();
+  },
+);
+
+it('clears equivalent server partitions after denial while preserving a distinct server', async () => {
+  const { context, Wrapper } = notesSession();
+  const homeReturn = Promise.withResolvers<Collection<Note>>();
+  const otherReturn = Promise.withResolvers<Collection<Note>>();
+  const otherPage: Collection<Note> = {
+    data: [{ id: 'other-server-note', content: 'Another server', status: 'private' }],
+    next_page_token: null,
+  };
+  const denial = Object.assign(new Error('Notes access denied'), { status: 403 });
+  const unavailable = Object.assign(new Error('Notes unavailable'), { status: 503 });
+  vi.spyOn(NotesClient, 'isListAccessDenied').mockImplementation((error) => error === denial);
+  const read = vi
+    .spyOn(NotesClient.prototype, 'getNotes')
+    .mockResolvedValueOnce(otherPage)
+    .mockResolvedValueOnce(privatePage)
+    .mockRejectedValueOnce(denial)
+    .mockReturnValueOnce(homeReturn.promise)
+    .mockReturnValueOnce(otherReturn.promise);
+  context.apiHost = 'other-api.example.test';
+  const { result, rerender } = renderHook(
+    () => useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }),
+    { wrapper: Wrapper },
+  );
+  await waitFor(() => expect(result.current.notes).toEqual(otherPage.data));
+  context.apiHost = 'api.example.test';
+  rerender();
+  await waitFor(() => expect(result.current.notes).toEqual(privatePage.data));
+  context.apiHost = 'API.EXAMPLE.TEST:443';
+  rerender();
+  await waitFor(() => expect(result.current.error).toBe(denial));
+  context.apiHost = 'api.example.test';
+  rerender();
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(4));
+  expect(result.current.notes).toEqual([]);
+  await act(async () => homeReturn.reject(unavailable));
+  await waitFor(() => expect(result.current.error).toBe(unavailable));
+  expect(result.current.notes).toEqual([]);
+
+  context.apiHost = 'other-api.example.test';
+  rerender();
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(5));
+  expect(result.current.notes).toEqual(otherPage.data);
+  await act(async () => otherReturn.resolve(otherPage));
+});

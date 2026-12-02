@@ -72,13 +72,17 @@ export function trackChapterNotesRead(
   });
   const context = JSON.stringify([
     headers.get('X-YVP-App-Key'),
-    config.apiHost || 'api.youversion.com',
+    // Normalize host case/default HTTPS port without merging distinct base paths.
+    new URL(`https://${config.apiHost || 'api.youversion.com'}/`).href,
     headers.get('X-YVP-Installation-Id'),
     revision,
   ]);
   const filter = { queryKey, exact: true };
   const query = client.getQueryCache().find(filter);
   if (query) chapterNotesGrants.set(query, { account, token, context });
+  const isRetired = () =>
+    query !== undefined &&
+    (client.getQueryCache().get(query.queryHash) !== query || !chapterNotesGrants.has(query));
 
   return {
     beginErrorCleanup(cause: unknown, signal: AbortSignal) {
@@ -89,6 +93,7 @@ export function trackChapterNotesRead(
         NotesClient.isListAccessDenied(cause);
       // Transport may finish after cancellation. A current grant's Notes denial still clears it.
       if (!deniedNotes) signal.throwIfAborted();
+      if (isRetired()) return;
       if (YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes') !== token) {
         // The retryer discards this outcome while keeping any previously settled data.
         if (!signal.aborted) void client.cancelQueries(filter);
@@ -105,9 +110,12 @@ export function trackChapterNotesRead(
           // The hook keeps the original single await before publishing the error.
           return {
             siblingsSettled: client.cancelQueries({
-              predicate: (entry) => entry !== query && matchesAuthorization(entry),
+              // A replacement fetch reuses the Query after this attempt is canceled.
+              predicate: (entry) =>
+                (entry !== query || signal.aborted) && matchesAuthorization(entry),
             }),
             clearSnapshots() {
+              if (isRetired()) return;
               if (
                 YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes') !== token
               ) {
@@ -131,10 +139,14 @@ export function subscribeToChapterNotesRevocation(client: QueryClient): () => vo
     client.removeQueries({
       predicate: (query) => {
         const grant = chapterNotesGrants.get(query);
-        return (
-          grant !== undefined &&
-          !YouVersionPlatformConfiguration.getOAuthAccessToken(grant.account, 'read_notes')
-        );
+        if (
+          !grant ||
+          YouVersionPlatformConfiguration.getOAuthAccessToken(grant.account, 'read_notes')
+        )
+          return false;
+        // Retire old reads even if a later authorization reuses the same token.
+        chapterNotesGrants.delete(query);
+        return true;
       },
     });
   }

@@ -27,3 +27,7 @@ Reader is unmounted. A Notes collection denial clears cached Notes across locale
 and Bible-filter partitions for the same account, request identity, and sign-in
 session. Sibling requests settle before clearing so late results cannot restore
 denied Notes; Bible preflight failures remain limited to their own query.
+Clearing also cancels an already-running replacement read for the same chapter.
+Denials from revoked reads cannot clear a later restored authorization, even
+when it reuses the same token. Equivalent HTTPS server addresses share denial
+cleanup while distinct servers remain isolated.
