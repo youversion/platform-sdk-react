@@ -1,7 +1,6 @@
 'use client';
 
 import { useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
-import type { Query } from '@tanstack/react-query';
 import {
   getHttpStatus,
   NotesClient,
@@ -10,7 +9,10 @@ import {
   type Note,
 } from '@youversion/platform-core';
 import { YouVersionAuthContext } from './context/YouVersionAuthContext';
-import { chapterNotesGrants } from './internal/chapterNotesCache';
+import {
+  revalidateChapterNotesOnTokenChange,
+  trackChapterNotesRead,
+} from './internal/chapterNotesCache';
 import { useInternalQueryClient } from './internal/QueryClientContext';
 import { useApiClient } from './internal/useApiClient';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
@@ -62,17 +64,7 @@ export function useChapterNotes(
 
   useEffect(() => {
     if (!enabled || !account || !token) return;
-    const filter = { queryKey: chapterKey, exact: true };
-    const query = queryClient.getQueryCache().find(filter);
-    const previous = query && chapterNotesGrants.get(query);
-    if (!query || !previous || previous.token === token) return;
-    // Cancel an older grant's work without dropping the settled chapter snapshot.
-    chapterNotesGrants.set(query, { ...previous, token });
-    void queryClient.cancelQueries(filter).then(() => {
-      if (YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes') === token) {
-        void queryClient.invalidateQueries(filter, { cancelRefetch: false });
-      }
-    });
+    revalidateChapterNotesOnTokenChange(queryClient, chapterKey, account, token);
   }, [account, token, queryClient, chapterKey, enabled]);
 
   const { data, error, loading, refetch } = useApiData(
@@ -81,27 +73,12 @@ export function useChapterNotes(
       const requestToken =
         account && YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes');
       if (!requestToken || !account) throw new Error('Read Notes access is required');
-      // Match effective request identity, including supported header overrides.
-      // Locale and Bible filters partition results without granting Notes access.
-      const headers = new Headers({
-        'X-YVP-App-Key': apiClient.config.appKey,
-        'X-YVP-Installation-Id': apiClient.config.installationId || 'web-sdk-default',
-        ...apiClient.config.additionalHeaders,
-      });
-      const authorizationContext = JSON.stringify([
-        headers.get('X-YVP-App-Key'),
-        apiClient.config.apiHost || 'api.youversion.com',
-        headers.get('X-YVP-Installation-Id'),
+      const read = trackChapterNotesRead(queryClient, chapterKey, {
+        account,
+        token: requestToken,
+        config: apiClient.config,
         revision,
-      ]);
-      const filter = { queryKey: chapterKey, exact: true };
-      const query = queryClient.getQueryCache().find(filter);
-      if (query)
-        chapterNotesGrants.set(query, {
-          account,
-          token: requestToken,
-          context: authorizationContext,
-        });
+      });
       const notes = new Map<string, Note>();
       const visited = new Set<string>();
       let page_token: string | null = null;
@@ -125,44 +102,10 @@ export function useChapterNotes(
           }
         } while (page_token !== null);
       } catch (error) {
-        const status = getHttpStatus(error);
-        const deniedNotes =
-          (status === 401 || status === 403) &&
-          error instanceof Error &&
-          NotesClient.isListAccessDenied(error);
-        // Transport may finish after cancellation. A current grant's Notes denial still clears it.
-        if (!deniedNotes) signal.throwIfAborted();
-        if (
-          YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes') !==
-          requestToken
-        ) {
-          // The retryer discards this outcome while keeping any previously settled data.
-          if (!signal.aborted) void queryClient.cancelQueries(filter);
-          throw error;
-        }
-        if (status === 401 || status === 403) {
-          // A Notes denial clears the account's snapshots. A Bible preflight failure affects one key.
-          const matchesAuthorization = (entry: Query) => {
-            const grant = chapterNotesGrants.get(entry);
-            return grant?.account === account && grant.context === authorizationContext;
-          };
-          if (deniedNotes) {
-            // A fulfilled sibling can still be committing its result. Clear after it settles.
-            await queryClient.cancelQueries({
-              predicate: (entry) => entry !== query && matchesAuthorization(entry),
-            });
-            if (
-              YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes') !==
-              requestToken
-            ) {
-              if (!signal.aborted) void queryClient.cancelQueries(filter);
-              throw error;
-            }
-          }
-          queryClient.setQueriesData<Note[]>(
-            deniedNotes ? { predicate: matchesAuthorization } : filter,
-            [],
-          );
+        const cleanup = read.beginErrorCleanup(error, signal);
+        if (cleanup) {
+          await cleanup.siblingsSettled;
+          cleanup.clearSnapshots();
         }
         throw error;
       }
