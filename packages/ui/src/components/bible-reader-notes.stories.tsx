@@ -222,7 +222,7 @@ export const SavePassage: Story = {
     await expect(actions.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
     await expect(actions.getByRole('button', { name: 'Share' })).toBeInTheDocument();
     await expectSwatchBorder(
-      actions.getAllByRole('button', { name: 'Apply highlight' })[0],
+      actions.getAllByRole('button', { name: /^(Add \w+|Apply) highlight$/ })[0],
       'rgba(18, 18, 18, 0.2)',
     );
     await expect(actions.queryByRole('button', { name: 'Save' })).toBeNull();
@@ -296,7 +296,7 @@ export const EditAndRetry: Story = {
       await (await readerOverlays(root)).findByRole('dialog', { name: 'Verse actions' }),
     );
     await expectSwatchBorder(
-      actions.getAllByRole('button', { name: 'Apply highlight' })[0],
+      actions.getAllByRole('button', { name: /^(Add \w+|Apply) highlight$/ })[0],
       'rgba(255, 255, 255, 0.2)',
     );
     const { overlays, composer } = await openComposer(root, 'John 1:2');
@@ -1417,7 +1417,7 @@ export const ControlledHighlightsDuringSameChapterNavigation: Story = {
       const overlays = await readerOverlays(root);
       const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
       await waitFor(() => expect(actions.getByRole('button', { name: 'Copy' })).toBeVisible());
-      const [color] = actions.getAllByRole('button', { name: 'Apply highlight' });
+      const [color] = actions.getAllByRole('button', { name: /^(Add \w+|Apply) highlight$/ });
       if (!color) throw new Error('Controlled highlight swatches are missing');
       await userEvent.click(color);
       await expect(
@@ -1644,8 +1644,12 @@ export const RefreshRetainedChapterWhileNavigationLoads: Story = {
       await waitFor(() => expect(actions.getByRole('button', { name: 'Copy' })).toBeVisible());
       await expect(actions.getByRole('button', { name: 'Share' })).toBeVisible();
       await expect(actions.queryByRole('button', { name: 'Save' })).toBeNull();
-      await expect(actions.queryByRole('button', { name: 'Clear highlight' })).toBeNull();
-      await expect(actions.queryAllByRole('button', { name: 'Apply highlight' })).toHaveLength(0);
+      await expect(
+        actions.queryByRole('button', { name: /^(Remove \w+|Clear) highlight$/ }),
+      ).toBeNull();
+      await expect(
+        actions.queryAllByRole('button', { name: /^(Add \w+|Apply) highlight$/ }),
+      ).toHaveLength(0);
       await expect(getBackgroundColorChannels(retained)).toEqual([180, 255, 193, 255]);
       releaseChapter.resolve();
       await waitFor(() =>
@@ -1666,7 +1670,9 @@ export const RefreshRetainedChapterWhileNavigationLoads: Story = {
       await selectVerses(root, [16]);
       const currentActions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
       await waitFor(() =>
-        expect(currentActions.getAllByRole('button', { name: 'Apply highlight' })).toHaveLength(6),
+        expect(
+          currentActions.getAllByRole('button', { name: /^(Add \w+|Apply) highlight$/ }),
+        ).toHaveLength(6),
       );
     } finally {
       releaseNote.resolve();
