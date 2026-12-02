@@ -123,7 +123,7 @@ export function VotdPage() {
           className="gap-6 text-[15px]"
         />
       </ExampleHeader>
-      <div className="grid flex-1 items-center justify-items-center gap-12 lg:grid-cols-[30rem_27.5rem] lg:justify-center lg:gap-20">
+      <div className="grid flex-1 items-center justify-items-center gap-12 lg:grid-cols-[minmax(0,30rem)_minmax(0,27.5rem)] lg:justify-center lg:gap-10 xl:gap-20">
         {tab === 'card' ? (
           <div
             key="card"

@@ -264,8 +264,17 @@ function CollectionDetail({ catalog, playlistId }: { catalog: VideoCatalog; play
                       <Button asChild className="h-14 rounded-full px-7 text-lg font-bold">
                         <a
                           href={videoHash(first.id, playlist.id)}
-                          onClick={() => {
-                            playAllVideoId = first.id;
+                          onClick={(event) => {
+                            // A modified click opens another tab; this tab plays nothing.
+                            if (
+                              event.button !== 0 ||
+                              event.metaKey ||
+                              event.ctrlKey ||
+                              event.shiftKey ||
+                              event.altKey
+                            )
+                              return;
+                            startPlayAll(first.id, videoHash(first.id, playlist.id));
                           }}
                         >
                           <Play className="size-5 fill-current" aria-hidden="true" />
@@ -475,6 +484,17 @@ function VideoDetail({
  */
 let playAllVideoId: string | null = null;
 
+/** Arms Play all for a video, and disarms it if the viewer leaves before its player opens. */
+function startPlayAll(id: string, href: string) {
+  playAllVideoId = id;
+  const abandon = () => {
+    if (window.location.hash === href) return;
+    window.removeEventListener('hashchange', abandon);
+    if (playAllVideoId === id) playAllVideoId = null;
+  };
+  window.addEventListener('hashchange', abandon);
+}
+
 function Player({
   video,
   next = null,
@@ -574,7 +594,7 @@ function Player({
       onEnded={
         playingAll && next !== null
           ? () => {
-              playAllVideoId = next.id;
+              startPlayAll(next.id, next.href);
               window.location.hash = next.href;
             }
           : undefined
