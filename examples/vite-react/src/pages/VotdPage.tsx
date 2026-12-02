@@ -44,7 +44,7 @@ const cardSizes = [
 type CardSize = (typeof cardSizes)[number]['value'];
 
 /** The calendar day of the year (1–366) the verse-of-the-day API is keyed by. */
-export function dayOfYear(date: Date): number {
+function dayOfYear(date: Date): number {
   const start = Date.UTC(date.getFullYear(), 0, 0);
   const current = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
   return Math.round((current - start) / 86_400_000);
@@ -177,10 +177,14 @@ export function VotdPage() {
               ) : null}
             </h2>
           </div>
-          {tab === 'card' ? (
+          {/* On wide screens the Image tab keeps the size control's slot, hidden, so the date
+              controls beside the deck stay put when the tab changes. */}
+          <div
+            className={`self-start ${tab === 'card' ? '' : 'invisible max-lg:hidden'}`}
+            inert={tab === 'card' ? undefined : true}
+          >
             <SegmentedControl
               aria-label="Card size"
-              className="self-start"
               items={[...cardSizes]}
               value={cardSize}
               onValueChange={(value) => {
@@ -188,7 +192,7 @@ export function VotdPage() {
                 if (next) setCardSize(next.value);
               }}
             />
-          ) : null}
+          </div>
           <div className="flex w-full items-center justify-between rounded-full bg-muted p-1.5">
             <DateButton
               label="Previous day"

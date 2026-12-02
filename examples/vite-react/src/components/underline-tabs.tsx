@@ -113,9 +113,12 @@ export function UnderlineTabs<Id extends string>({
     >
       {tabs.map((tab) => {
         const selected = tab.id === value;
+        // The hidden ::after copy of the label in semibold keeps every tab at its selected
+        // width, so selecting one doesn't widen it and push the tabs after it.
         const common = {
           'data-selected': selected ? '' : undefined,
-          className: `relative pb-0.5 hover:text-foreground ${selected ? 'font-semibold' : 'text-foreground/80'}`,
+          'data-label': tab.label,
+          className: `relative pb-0.5 hover:text-foreground after:invisible after:block after:h-0 after:overflow-hidden after:font-semibold after:content-[attr(data-label)_/_''] ${selected ? 'font-semibold' : 'text-foreground/80'}`,
         };
         // Spans the tab's own width; -bottom-1 puts it on the list's bottom edge, under pb-1.
         const bar = selected ? (

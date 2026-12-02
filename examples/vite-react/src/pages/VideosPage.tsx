@@ -668,10 +668,13 @@ function countLabel(playlist: CatalogPlaylist): string {
   return `${playlist.total} ${playlist.total === 1 ? 'video' : 'videos'}`;
 }
 
+const languageNames = new Intl.DisplayNames([navigator.language], { type: 'language' });
+
 function languageName(tag: string | null | undefined): string {
   if (!tag) return '—';
   try {
-    return new Intl.DisplayNames([navigator.language], { type: 'language' }).of(tag) ?? tag;
+    // `of` throws on a malformed tag.
+    return languageNames.of(tag) ?? tag;
   } catch {
     return tag;
   }
