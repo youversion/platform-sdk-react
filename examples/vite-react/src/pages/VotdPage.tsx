@@ -126,7 +126,10 @@ export function VotdPage() {
           <div
             key="card"
             {...panel}
-            className={`tab-panel flex w-full items-center ${cardSize === 'lg' ? 'max-w-[30rem]' : 'max-w-[22rem]'}`}
+            // On phones the date controls sit under the card, so its slot keeps a typical
+            // verse's height while the card loads (the loading card is shorter) and the
+            // controls don't jump when the verse arrives.
+            className={`tab-panel flex w-full items-center ${cardSize === 'lg' ? 'max-w-[30rem] max-lg:min-h-[17rem]' : 'max-w-[22rem] max-lg:min-h-[13.5rem]'}`}
           >
             <VerseOfTheDay dayOfYear={day} versionId={versionId} size={cardSize} />
           </div>

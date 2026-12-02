@@ -402,8 +402,10 @@ export function ImagesPage({
                   {parseUsfmReference(selected.passage_id) !== null ? (
                     // Starts in the image's own language when the demo has a Bible in it;
                     // the version picker lets the reader switch. The wrapper keeps the card
-                    // at its content height instead of growing to fill the column.
-                    <div>
+                    // at its content height instead of growing to fill the column. On phones,
+                    // where the actions sit under it, it keeps a typical verse's height while
+                    // it loads, so Read in Bible and Share don't jump when the verse arrives.
+                    <div className="max-md:min-h-[16rem]">
                       <BibleCard
                         key={selected.id}
                         reference={selected.passage_id}

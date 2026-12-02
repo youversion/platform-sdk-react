@@ -622,8 +622,11 @@ export function Thumbnail({
   );
 }
 
+/** Share's labels, stacked so the button is always as wide as the longest one. */
+const shareLabels = { idle: 'Share', copied: 'Link copied', failed: "Couldn't share" } as const;
+
 function ShareButton({ title, url }: { title: string; url: string | null }) {
-  const [message, setMessage] = useState('');
+  const [result, setResult] = useState<keyof typeof shareLabels>('idle');
   async function share() {
     const link = url ?? window.location.href;
     try {
@@ -631,27 +634,35 @@ function ShareButton({ title, url }: { title: string; url: string | null }) {
         await navigator.share({ title, url: link });
       } else {
         await navigator.clipboard.writeText(link);
-        setMessage('Link copied');
+        setResult('copied');
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
-      setMessage('Could not share. Please try again.');
+      setResult('failed');
     }
   }
   return (
-    <span className="inline-flex items-center gap-3">
+    <>
+      {/* The result shows in the button itself, so the row beside it never moves. */}
       <Button
         variant="outline"
+        aria-label="Share"
         className="h-12 rounded-full px-5 text-base"
         onClick={() => void share()}
       >
         <Share2 aria-hidden="true" />
-        Share
+        <span className="grid">
+          {Object.entries(shareLabels).map(([key, label]) => (
+            <span key={key} className={`[grid-area:1/1] ${key === result ? '' : 'invisible'}`}>
+              {label}
+            </span>
+          ))}
+        </span>
       </Button>
-      <span role="status" className="text-sm text-muted-foreground">
-        {message}
+      <span role="status" className="sr-only">
+        {result === 'idle' ? '' : shareLabels[result]}
       </span>
-    </span>
+    </>
   );
 }
 
