@@ -167,6 +167,27 @@ async function expectSwatchBorder(swatch: HTMLElement | undefined, expectedColor
 }
 
 export const SavePassage: Story = {
+  render: function CustomNotesReader() {
+    const [includeSave, setIncludeSave] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setIncludeSave(true)}>
+          Include Save
+        </button>
+        <div className="yv:h-screen">
+          <BibleReader.Root
+            defaultBook="JHN"
+            defaultChapter="1"
+            defaultVersionId={111}
+            verseActionItems={['highlights', 'copy', 'share']}
+            includeSave={includeSave}
+          >
+            <BibleReader.Content />
+          </BibleReader.Root>
+        </div>
+      </>
+    );
+  },
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
   parameters: writableSession,
@@ -189,7 +210,17 @@ export const SavePassage: Story = {
       actions.getAllByRole('button', { name: 'Apply highlight' })[0],
       'rgba(18, 18, 18, 0.2)',
     );
-    const { composer } = await openComposer(root, 'John 1:1,3-4');
+    await expect(actions.queryByRole('button', { name: 'Save' })).toBeNull();
+    within(canvasElement).getByRole('button', { name: 'Include Save' }).click();
+    await waitFor(() =>
+      expect(
+        actions
+          .getAllByRole('button')
+          .map((button) => button.textContent)
+          .filter(Boolean),
+      ).toEqual(['Copy', 'Share', 'Save']),
+    );
+    const { composer } = await openComposer(root, 'John 1:1, John 1:3-4');
     await expect(composer.getByRole('textbox', { name: 'Add Note…' })).toHaveValue('');
     await expect(composer.getByRole('switch', { name: 'Visibility' })).not.toBeChecked();
     await expect(composer.getByRole('switch')).toHaveAccessibleDescription('Private');
@@ -649,7 +680,7 @@ export const CancelRetainsDraftAcrossNavigation: Story = {
     const navigation = storyNavigation.parse(loaded.hostNavigation);
     const renderedPassage = () => root.querySelector('[data-slot="yv-bible-renderer"]');
     await selectVerses(root, [1, 4]);
-    const { composer, overlays } = await openComposer(root, 'John 1:1,4');
+    const { composer, overlays } = await openComposer(root, 'John 1:1, John 1:4');
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(composer.getByRole('alert')).toBeVisible());
 
@@ -662,7 +693,7 @@ export const CancelRetainsDraftAcrossNavigation: Story = {
     navigation.request({ versionId: 111, passageId: 'JHN.1' });
     await waitFor(() => expect(renderedPassage()).toHaveTextContent('The Word Became Flesh'));
     await selectVerses(root, [1, 4]);
-    const { composer: reopened } = await openComposer(root, 'John 1:1,4');
+    const { composer: reopened } = await openComposer(root, 'John 1:1, John 1:4');
     const editor = reopened.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add Note…' });
     await expect(editor).toHaveValue('');
     await userEvent.click(reopened.getByRole('switch'));
@@ -806,10 +837,17 @@ export const WritePermissionChangesWhileEditing: Story = {
       'Retained thought',
     );
     await YouVersionAPIUsers.refreshTokens();
-    await userEvent.click(composer.getByRole('button', { name: 'Save' }));
-    await expect(await overlays.findByRole('button', { name: 'Yes Please' })).toBeInTheDocument();
-    await expect(creates).toBe(0);
-    await userEvent.click(overlays.getByRole('button', { name: 'No Thanks' }));
+    const failedSignIn = spyOn(YouVersionAPIUsers, 'signIn').mockRejectedValueOnce(
+      new Error('OAuth unavailable'),
+    );
+    try {
+      await userEvent.click(composer.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(failedSignIn).toHaveBeenCalledTimes(1));
+      await expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull();
+      await expect(creates).toBe(0);
+    } finally {
+      failedSignIn.mockRestore();
+    }
     const editor = await overlays.findByRole('textbox', { name: 'Add Note…' });
     await expect(editor).toHaveValue('Retained thought');
     await waitFor(() => expect(root.activeElement).toBe(editor));
@@ -817,7 +855,6 @@ export const WritePermissionChangesWhileEditing: Story = {
     const signIn = stayOnAuthorizationHandoff();
     try {
       await userEvent.click(overlays.getByRole('button', { name: 'Save' }));
-      await userEvent.click(await overlays.findByRole('button', { name: 'Yes Please' }));
       await waitFor(() =>
         expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull(),
       );
@@ -828,7 +865,6 @@ export const WritePermissionChangesWhileEditing: Story = {
       await expect(creates).toBe(0);
 
       await userEvent.click(overlays.getByRole('button', { name: 'Save' }));
-      await userEvent.click(await overlays.findByRole('button', { name: 'Yes Please' }));
       await waitFor(() =>
         expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull(),
       );
@@ -929,7 +965,7 @@ function playFailedRefreshDraft(
     const page = within(canvasElement);
     const root = await waitForShadowRoot(canvasElement);
     await selectVerses(root, [1, 4]);
-    const { overlays, composer } = await openComposer(root, 'John 1:1,4');
+    const { overlays, composer } = await openComposer(root, 'John 1:1, John 1:4');
     const draftText = 'A draft held while the session refreshes';
     await fillEditor(
       composer.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add Note…' }),
@@ -940,7 +976,6 @@ function playFailedRefreshDraft(
     const signIn = stayOnAuthorizationHandoff();
     try {
       await userEvent.click(composer.getByRole('button', { name: 'Save' }));
-      await userEvent.click(await overlays.findByRole('button', { name: 'Yes Please' }));
       await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
       const profile = YouVersionPlatformConfiguration.storedUserInfo;
       if (!profile?.id) throw new Error('Missing initial Reader account');
@@ -1019,7 +1054,9 @@ export const RemountRecoversDraftDuringFailedRefresh: Story = {
     await waitForReaderPage(canvasElement, 3);
     const finalRoot = await waitForShadowRoot(canvasElement);
     const finalOverlays = await readerOverlays(finalRoot);
-    const returned = within(await finalOverlays.findByRole('dialog', { name: 'John 1:1,4' }));
+    const returned = within(
+      await finalOverlays.findByRole('dialog', { name: 'John 1:1, John 1:4' }),
+    );
     await expect(returned.getByRole('textbox', { name: 'Add Note…' })).toHaveValue(draftText);
   }),
 };
@@ -1060,7 +1097,7 @@ export const ExplicitSignOutClearsTheRecoveredDraft: Story = {
         const verse = await readerVerse(root, verseNumber);
         if (!verse.classList.contains('yv-v-selected')) await userEvent.click(verse);
       }
-      const { composer } = await openComposer(root, 'John 1:1,4');
+      const { composer } = await openComposer(root, 'John 1:1, John 1:4');
       await expect(composer.getByRole('textbox', { name: 'Add Note…' })).toHaveValue('');
       await userEvent.click(composer.getByRole('button', { name: 'Save' }));
       await expect(await saved.promise).toEqual({
@@ -1156,7 +1193,7 @@ export const OAuthReturnsToTheInitiatingReader: Story = {
       await waitForReaderPage(canvasElement, 1);
       const returned = await waitForShadowRoot(page.getByRole('region', { name: 'Second Reader' }));
       const returnedOverlays = await readerOverlays(returned);
-      const note = await returnedOverlays.findByRole('dialog', { name: 'John 1:1,4' });
+      const note = await returnedOverlays.findByRole('dialog', { name: 'John 1:1, John 1:4' });
       await waitFor(() => expect(note).toBeVisible());
       const first = canvasElement.querySelector('section[aria-label="First Reader"]');
       if (!first) throw new Error('The first Reader did not remount');

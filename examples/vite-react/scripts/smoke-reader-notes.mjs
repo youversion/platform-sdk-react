@@ -259,14 +259,14 @@ try {
   checkScopes(noteParams, readerScopes);
   assert.equal(noteParams.get('requested_permissions'), null);
   await highlightsRead;
-  await composer(competing, 'John 1:2,4').waitFor();
+  await composer(competing, 'John 1:2, John 1:4').waitFor();
   assert.equal(new URL(competing.url()).pathname, callbackPath);
   assert.equal(
     await competing.getByRole('button', { name: 'Continue', includeHidden: true }).count(),
     0,
   );
   assert.deepEqual(highlightWrites, []);
-  await composer(competing, 'John 1:2,4').getByRole('button', { name: 'Cancel' }).click();
+  await composer(competing, 'John 1:2, John 1:4').getByRole('button', { name: 'Cancel' }).click();
   await competing.locator('header').getByRole('button', { name: 'Sign out' }).click();
   await hostedButton(competing).waitFor();
   await competing.close();
@@ -279,9 +279,8 @@ try {
 
   // A successful OAuth return that only grants read_notes cannot open a writer.
   await selectVerses(page, [4, 1]);
-  await beginNote(page);
   const readOnly = prepareSignIn(page, alice);
-  await page.getByRole('button', { name: 'Yes Please' }).click();
+  await beginNote(page);
   const readOnlyParams = await readOnly;
   checkScopes(readOnlyParams, readerScopes);
   await page.waitForURL(
@@ -295,9 +294,8 @@ try {
   assert.equal(notes.length, 0);
 
   // A temporary token service failure leaves the prior account and selection intact.
-  await beginNote(page);
   const unavailable = prepareSignIn(page, { ...alice, tokenStatus: 503 });
-  await page.getByRole('button', { name: 'Yes Please' }).click();
+  await beginNote(page);
   const unavailableParams = await unavailable;
   checkScopes(unavailableParams, readerScopes);
   await page.waitForURL(
@@ -315,10 +313,11 @@ try {
   const other = await context.newPage();
   await other.goto(app, { waitUntil: 'domcontentloaded' });
   await signedInAs(other, 'Alice').waitFor();
-  await beginNote(page);
   const releaseOld = Promise.withResolvers();
   const stale = prepareSignIn(page, { ...alice, granted: writer.granted }, releaseOld.promise);
-  const continueOld = page.getByRole('button', { name: 'Yes Please' }).click({ noWaitAfter: true });
+  const continueOld = menu(page)
+    .getByRole('button', { name: 'Save', exact: true })
+    .click({ noWaitAfter: true });
   checkScopes(await stale, readerScopes);
   await other.locator('header').getByRole('button', { name: 'Sign out' }).click();
   const replacement = prepareSignIn(other, bob);
@@ -332,23 +331,27 @@ try {
   assert.equal(await editor(page).count(), 0);
   assert.equal(notes.length, 0);
 
+  // Custom actions can opt into Notes while keeping their existing actions.
+  await page.getByRole('button', { name: 'Show custom actions' }).click();
   // Bob's successful grant resumes his exact new selection and waits for Save.
   await selectVerses(page, [4, 2]);
-  await beginNote(page);
+  assert.equal(await menu(page).getByRole('button', { name: 'Mark verses' }).count(), 1);
   const accepted = prepareSignIn(page, writer);
-  await page.getByRole('button', { name: 'Yes Please' }).click();
+  await beginNote(page);
   checkScopes(await accepted, readerScopes);
-  await composer(page, 'John 1:2,4').waitFor();
+  await composer(page, 'John 1:2, John 1:4').waitFor();
   assert.equal(notes.length, 0);
   await editor(page).fill('Notes smoke');
   await page.setViewportSize({ width: 390, height: 844 });
-  const bounds = await composer(page, 'John 1:2,4').boundingBox();
+  const bounds = await composer(page, 'John 1:2, John 1:4').boundingBox();
   assert.ok(
     bounds && bounds.x >= 12 && bounds.x + bounds.width <= 378,
     `Expected the composer to fit with viewport margins at 390 px, got ${JSON.stringify(bounds)}`,
   );
-  await composer(page, 'John 1:2,4').getByRole('button', { name: 'Save', exact: true }).click();
-  await composer(page, 'John 1:2,4').waitFor({ state: 'hidden' });
+  await composer(page, 'John 1:2, John 1:4')
+    .getByRole('button', { name: 'Save', exact: true })
+    .click();
+  await composer(page, 'John 1:2, John 1:4').waitFor({ state: 'hidden' });
   await page.setViewportSize({ width: 1280, height: 900 });
   assert.equal(notes.length, 1);
   assert.equal(notes[0].authorization, 'Bearer token-bob');

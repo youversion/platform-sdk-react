@@ -378,6 +378,7 @@ export function useBibleReaderNote({
           color: null,
         };
     show({ phase: token ? 'compose' : 'authorize', draft });
+    if (!token && account) void authorize();
   }
 
   function cancelAuthorization() {
@@ -482,6 +483,7 @@ export function useBibleReaderNote({
         editing: true,
         failed: true,
       });
+      if (canAuthorize && account) await authorize();
       return;
     }
     const draft = active.draft;

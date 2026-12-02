@@ -171,6 +171,8 @@ type VerseActionPopoverProps = {
   highlightsEnabled?: boolean;
   /** Actions in display order. Each built-in and each custom ID should appear once. */
   actionItems?: readonly VerseActionPopoverItem[];
+  /** Append Save to a custom action list when `onSave` is available. */
+  includeSave?: boolean;
   onHighlight: (color: string) => void;
   onClearHighlight: (color: string) => void;
   /** Enables the Save action. The Reader opens its Notes composer here. */
@@ -219,6 +221,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
   scrollRoot,
   highlightsEnabled = true,
   actionItems,
+  includeSave = false,
   onHighlight,
   onClearHighlight,
   onSave,
@@ -228,7 +231,12 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
 }) => {
   const { t } = useTranslation(undefined, { i18n });
   const direction = useInterfaceDirection();
-  const visibleActionItems = (actionItems ?? DEFAULT_ACTION_ITEMS).filter(
+  const configuredItems = actionItems
+    ? includeSave
+      ? [...actionItems, 'save' as const]
+      : actionItems
+    : DEFAULT_ACTION_ITEMS;
+  const visibleActionItems = configuredItems.filter(
     (item) => (item !== 'highlights' || highlightsEnabled) && (item !== 'save' || onSave),
   );
   const open = requestedOpen && visibleActionItems.length > 0;

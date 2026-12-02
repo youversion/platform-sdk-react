@@ -34,6 +34,7 @@ export function BibleReaderPage() {
           defaultChapter="1"
           defaultVersionId={3034}
           defaultLanguageId={defaultLanguageId}
+          includeSave
           verseActionItems={
             customActions
               ? [

@@ -51,6 +51,7 @@ export type BibleReaderContextType = VerseIndicatorProps & {
   onHighlightRemove?: (intent: BibleReaderHighlightIntent) => void;
   verseActions: 'popover' | 'none';
   verseActionItems?: readonly BibleReaderVerseActionItem[];
+  includeSave?: boolean;
   clearSelectionSignal?: number;
   navigation: BibleReaderNavigation;
   verseFocus: VerseFocusRequest | null;

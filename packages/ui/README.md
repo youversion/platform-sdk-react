@@ -74,8 +74,11 @@ that request with HTTP 400. This flow remains blocked until the API fix is
 deployed and verified; adding note text allows a save.
 
 Save is available in the default action list. Supplying `verseActionItems` keeps
-that custom list exactly as configured, without adding Save. Existing action
-types, exhaustive maps, and string-action guards remain compatible.
+that custom list exactly as configured, without adding Save. Set `includeSave`
+on `BibleReader.Root` to append Save to a custom list (including an empty list)
+when Notes are available. Existing action types, exhaustive maps, and string-action
+guards remain compatible. Signed-in readers missing `write_notes` start OAuth
+directly; signed-out readers first see the sign-in introduction.
 
 Both `BibleReader.Root` and `BibleTextView` accept `getVerseIndicator`. Return a
 `VerseIndicator` with a localized `label` and optional `style` to mark a verse
