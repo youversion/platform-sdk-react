@@ -125,19 +125,23 @@ export function useChapterNotes(
           }
         } while (page_token !== null);
       } catch (error) {
-        signal.throwIfAborted();
+        const status = getHttpStatus(error);
+        const deniedNotes =
+          (status === 401 || status === 403) &&
+          error instanceof Error &&
+          NotesClient.isListAccessDenied(error);
+        // Transport may finish after cancellation. A current grant's Notes denial still clears it.
+        if (!deniedNotes) signal.throwIfAborted();
         if (
           YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes') !==
           requestToken
         ) {
           // The retryer discards this outcome while keeping any previously settled data.
-          void queryClient.cancelQueries(filter);
+          if (!signal.aborted) void queryClient.cancelQueries(filter);
           throw error;
         }
-        const status = getHttpStatus(error);
         if (status === 401 || status === 403) {
           // A Notes denial clears the account's snapshots. A Bible preflight failure affects one key.
-          const deniedNotes = error instanceof Error && NotesClient.isListAccessDenied(error);
           const matchesAuthorization = (entry: Query) => {
             const grant = chapterNotesGrants.get(entry);
             return grant?.account === account && grant.context === authorizationContext;

@@ -131,31 +131,38 @@ it('keeps cached Notes isolated by effective app and installation header overrid
   await waitFor(() => expect(read).toHaveBeenCalledTimes(5));
 });
 
-it('clears cached Notes even if a same-session refresh replaces the denied request', async () => {
-  const { Wrapper } = notesSession();
-  const denied = Promise.withResolvers<Collection<Note>>();
-  const restarted = Promise.withResolvers<Collection<Note>>();
-  const denial = Object.assign(new Error('Notes access denied'), { status: 403 });
-  const unavailable = Object.assign(new Error('Notes unavailable'), { status: 503 });
-  vi.spyOn(NotesClient, 'isListAccessDenied').mockImplementation((error) => error === denial);
-  const read = vi
-    .spyOn(NotesClient.prototype, 'getNotes')
-    .mockResolvedValueOnce(privatePage)
-    .mockReturnValueOnce(denied.promise)
-    .mockReturnValueOnce(restarted.promise);
-  const { result } = renderHook(() => useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }), {
-    wrapper: Wrapper,
-  });
-  await waitFor(() => expect(result.current.notes).toEqual(privatePage.data));
-  act(() => result.current.refetch());
-  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-  await act(async () => {
-    denied.reject(denial);
-    await Promise.resolve();
-    result.current.refetch();
-    restarted.reject(unavailable);
-  });
-  await waitFor(() => expect(result.current.error).toBe(unavailable));
-  expect(read).toHaveBeenCalledTimes(3);
-  expect(result.current.notes).toEqual([]);
-});
+it.each(['before', 'after'] as const)(
+  'clears cached Notes when a same-session refresh replaces the request %s its denial',
+  async (replacementTiming) => {
+    const { Wrapper } = notesSession();
+    const denied = Promise.withResolvers<Collection<Note>>();
+    const restarted = Promise.withResolvers<Collection<Note>>();
+    const denial = Object.assign(new Error('Notes access denied'), { status: 403 });
+    const unavailable = Object.assign(new Error('Notes unavailable'), { status: 503 });
+    vi.spyOn(NotesClient, 'isListAccessDenied').mockImplementation((error) => error === denial);
+    const read = vi
+      .spyOn(NotesClient.prototype, 'getNotes')
+      .mockResolvedValueOnce(privatePage)
+      .mockReturnValueOnce(denied.promise)
+      .mockReturnValueOnce(restarted.promise);
+    const { result } = renderHook(() => useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }), {
+      wrapper: Wrapper,
+    });
+    await waitFor(() => expect(result.current.notes).toEqual(privatePage.data));
+    act(() => result.current.refetch());
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    if (replacementTiming === 'before') {
+      act(() => result.current.refetch());
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    }
+    await act(async () => {
+      denied.reject(denial);
+      await Promise.resolve();
+      if (replacementTiming === 'after') result.current.refetch();
+      restarted.reject(unavailable);
+    });
+    await waitFor(() => expect(result.current.error).toBe(unavailable));
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(result.current.notes).toEqual([]);
+  },
+);
