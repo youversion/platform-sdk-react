@@ -10,40 +10,68 @@ const poses = [
 ];
 const SWIPE_DISTANCE = 100;
 const SWIPE_VELOCITY = 0.11;
-/** Matches the `.stack-card` transform duration in index.css. */
-const FLIGHT_MS = 240;
+/** Each step of sending a card to the back; matches the `.stack-card` transition in index.css. */
+const STEP_MS = 240;
 
 function reducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+/** Moves the first card to the back. */
+const toBack = ([first, ...rest]: readonly string[]) =>
+  first === undefined ? rest : [...rest, first];
+
 /**
- * A deck of verse images, each sized to its own proportions (square art and 9:16 wallpapers).
- * Release a dragged card and it slides straight behind the others; Next image lifts the top
- * card out to the left, then to the right on the next press, and tucks it behind.
+ * A deck of verse images, each at its own proportions (square art and 9:16 wallpapers). Swiping
+ * the top card, or pressing Next image, sends it to the back like shuffling a real deck: it
+ * slides out clear of the stack while the next card moves up, then drops behind, shrinking and
+ * fading as it tucks in at the bottom. Next image alternates sides: left, then right.
  */
 export function ImageStack({ images, alt }: { images: readonly VerseImage[]; alt: string }) {
   const [order, setOrder] = useState(() => images.map((image) => image.id));
-  const [leaving, setLeaving] = useState<{ id: string; direction: 1 | -1 } | null>(null);
+  // The card sliding out clear of the deck, and the cards dropping behind it afterward.
+  const [out, setOut] = useState<{ id: string; direction: 1 | -1 } | null>(null);
+  const [tucking, setTucking] = useState<readonly string[]>([]);
+  // Presses made while a card is still sliding out; each sends the next card once it clears.
+  const queued = useRef<(1 | -1)[]>([]);
+  const orderNow = useRef(order);
+  orderNow.current = order;
   const drag = useRef<{ x: number; time: number; dx: number; pointer: number } | null>(null);
   const topCard = useRef<HTMLDivElement | null>(null);
-  // Next image sends the top card out to alternating sides: left, then right, then left again.
   const nextSide = useRef<1 | -1>(-1);
-  const byId = new Map(images.map((image) => [image.id, image]));
-  const topId = order[0];
   const reduce = reducedMotion();
+  // While a card slides out, the card under it is already the one on top.
+  const shownOrder = out ? toBack(order) : order;
+  const topId = shownOrder[0];
 
-  function cycle(direction: 1 | -1) {
-    if (leaving || order.length < 2 || topId === undefined) return;
-    setLeaving({ id: topId, direction });
+  function slideOut(id: string, direction: 1 | -1) {
+    setOut({ id, direction });
     window.setTimeout(() => {
-      setOrder(([first, ...rest]) => (first === undefined ? rest : [...rest, first]));
-      setLeaving(null);
-    }, FLIGHT_MS);
+      // The card under it becomes the top; read it before the reorder renders.
+      const nextId = orderNow.current[1];
+      setOrder(toBack);
+      setOut(null);
+      setTucking((ids) => [...ids, id]);
+      window.setTimeout(() => setTucking((ids) => ids.filter((tucked) => tucked !== id)), STEP_MS);
+      const next = queued.current.shift();
+      if (next !== undefined && nextId !== undefined) slideOut(nextId, next);
+    }, STEP_MS);
+  }
+
+  function sendToBack(direction: 1 | -1) {
+    const id = order[0];
+    if (order.length < 2 || id === undefined) return;
+    if (reduce) {
+      setOrder(toBack);
+      return;
+    }
+    if (out) queued.current.push(direction);
+    else slideOut(id, direction);
   }
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
-    if (leaving || drag.current || order.length < 2 || event.button !== 0) return;
+    // The new top card can be grabbed while the last one is still sliding out.
+    if (drag.current || order.length < 2 || event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { x: event.clientX, time: Date.now(), dx: 0, pointer: event.pointerId };
   }
@@ -71,9 +99,9 @@ export function ImageStack({ images, alt }: { images: readonly VerseImage[]; alt
       card.style.transform = '';
       return;
     }
-    // Keep the card where it was let go; the reorder drops it to the back, and React's new
-    // pose transitions it from there into its place behind the stack.
-    setOrder(([first, ...rest]) => (first === undefined ? rest : [...rest, first]));
+    // The card carries on from where it was let go, out the side it was thrown, then tucks
+    // behind. The out pose replaces the drag transform on the next render.
+    sendToBack(state.dx > 0 ? 1 : -1);
   }
 
   return (
@@ -85,22 +113,32 @@ export function ImageStack({ images, alt }: { images: readonly VerseImage[]; alt
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
       >
-        {order.map((id, depth) => {
-          const image = byId.get(id);
-          if (!image) return null;
-          const isLeaving = leaving?.id === id;
-          // Every card keeps its own proportions at every depth, so a portrait wallpaper is
-          // already its size when it reaches the top; only its pose changes.
+        {/* Cards keep one DOM order: moving a node would cancel its transition, so `order`
+            only sets each card's depth and stacking. */}
+        {images.map((image) => {
+          const id = image.id;
+          const step = out?.id === id ? 'out' : tucking.includes(id) ? 'tuck' : null;
+          const depth = step === 'out' ? -1 : shownOrder.indexOf(id);
+          const pose = poses[depth] ?? poses[poses.length - 1];
           const ratio = image.width && image.height ? image.width / image.height : 1;
+          // Out, the card's near edge clears the deck's frame (half the deck plus half the
+          // card, with room for its tilt), so it is beside every card when it drops behind.
           const style: CSSProperties = {
             width: `min(100cqw, calc(100cqh * ${ratio}))`,
             height: `min(100cqh, calc(100cqw / ${ratio}))`,
-            zIndex: isLeaving ? order.length + 1 : order.length - depth,
-            opacity: depth < poses.length && !(isLeaving && reduce) ? 1 : 0,
+            zIndex: step === 'out' ? order.length + 1 : step === 'tuck' ? 0 : order.length - depth,
+            opacity: step === 'tuck' || depth >= poses.length ? 0 : 1,
+            // While it tucks behind, it stays visible longer and fades out as it settles.
+            transition:
+              step === 'tuck'
+                ? `transform ${STEP_MS}ms cubic-bezier(0.23, 1, 0.32, 1), opacity ${STEP_MS}ms cubic-bezier(0.77, 0, 0.175, 1)`
+                : undefined,
             transform:
-              isLeaving && !reduce
-                ? `translateX(${leaving.direction * 110}%) rotate(${leaving.direction * 10}deg)`
-                : (poses[depth] ?? poses[poses.length - 1]),
+              step === 'out' && out
+                ? `translateX(calc(${out.direction} * (50cqw + 56%))) rotate(${out.direction * 8}deg)`
+                : step === 'tuck'
+                  ? `${pose} scale(0.85)`
+                  : pose,
           };
           return (
             <div
@@ -125,8 +163,7 @@ export function ImageStack({ images, alt }: { images: readonly VerseImage[]; alt
           <button
             type="button"
             onClick={() => {
-              if (leaving) return;
-              cycle(nextSide.current);
+              sendToBack(nextSide.current);
               nextSide.current = nextSide.current === 1 ? -1 : 1;
             }}
             className="flex h-10 items-center gap-2 rounded-full border bg-background px-4 text-sm font-bold hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
