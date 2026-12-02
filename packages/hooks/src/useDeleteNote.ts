@@ -5,7 +5,12 @@ import { NotesClient } from '@youversion/platform-core';
 import { useApiClient } from './internal/useApiClient';
 import { useRefreshAfterNoteMutation } from './internal/useRefreshAfterNoteMutation';
 
-/** Deletes a note using the caller's captured access token. */
+/**
+ * Deletes a note using the caller's captured access token.
+ * When that token is verified for the signed-in account's `write_notes` access
+ * at the start, success refreshes its active chapter Notes and highlights in
+ * the same provider and marks its other matching cached reads stale.
+ */
 export function useDeleteNote(): (id: string, accessToken: string) => Promise<void> {
   const apiClient = useApiClient();
   const client = useMemo(() => new NotesClient(apiClient), [apiClient]);

@@ -114,7 +114,7 @@ export function BibleReaderSavedNotes({ notes, bookName, chapter }: SavedNotesPr
   return (
     <section
       aria-labelledby={headingId}
-      className="yv:flex yv:flex-col yv:gap-3.5 yv:border-t yv:border-border yv:bg-muted yv:px-4 yv:pt-9 yv:pb-6 yv:sm:px-6 yv:dark:bg-background"
+      className="yv:flex yv:flex-col yv:gap-3.5 yv:[border-block-start-width:1px] yv:border-border yv:bg-muted yv:[padding-inline:1rem] yv:[padding-block-start:2.25rem] yv:[padding-block-end:1.5rem] yv:sm:[padding-inline:1.5rem] yv:dark:bg-background"
     >
       <h2 id={headingId} className="yv:text-base yv:font-bold yv:leading-5">
         {t('notesPreviouslySaved')}

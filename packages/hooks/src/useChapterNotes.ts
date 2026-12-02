@@ -22,6 +22,7 @@ import { useHookOverride } from './useHookOverride';
 import type { UseNamedQueryResult } from './useQueryResult';
 
 export type ChapterNotesOptions = {
+  /** Bible version whose chapter Notes should be loaded. */
   version_id: number;
   /** Chapter-only USFM reference, e.g. `JHN.1`. Verse, range, or malformed references leave reads idle. */
   passage_id: string;

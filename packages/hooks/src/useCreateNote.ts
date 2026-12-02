@@ -5,7 +5,12 @@ import { NotesClient, type CreateNote, type Note } from '@youversion/platform-co
 import { useApiClient } from './internal/useApiClient';
 import { useRefreshAfterNoteMutation } from './internal/useRefreshAfterNoteMutation';
 
-/** Creates a note using the caller's captured access token. */
+/**
+ * Creates a note using the caller's captured access token.
+ * When that token is verified for the signed-in account's `write_notes` access
+ * at the start, success refreshes its active chapter Notes and highlights in
+ * the same provider and marks its other matching cached reads stale.
+ */
 export function useCreateNote(): (note: CreateNote, accessToken: string) => Promise<Note> {
   const apiClient = useApiClient();
   const client = useMemo(() => new NotesClient(apiClient), [apiClient]);

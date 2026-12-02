@@ -216,7 +216,7 @@ export function BibleReaderNotesComposer({
         </form>
 
         {!confirmDiscard && !hasChanges && savedNotes.length > 0 && (
-          <div className="yv:-mx-6 yv:-mb-6 yv:[margin-block-start:1.5rem]">
+          <div className="yv:[margin-inline:-1.5rem] yv:[margin-block-end:-1.5rem] yv:[margin-block-start:1.5rem]">
             <BibleReaderSavedNotes
               notes={savedNotes}
               bookName={bookName}

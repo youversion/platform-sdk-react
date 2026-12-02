@@ -575,13 +575,21 @@ export const OpensPreviouslySavedNotes: Story = {
     const root = await waitForShadowRoot(canvasElement);
     const first = await readerVerse(root, 1);
     const second = await readerVerse(root, 2);
-    const firstMarker = await within(first).findByRole('button', { name: 'Notas 1' });
-    const secondMarker = await within(second).findByRole('button', { name: 'Notas 2' });
+    const firstMarker = await within(first).findByRole('button', {
+      name: spanish.notesVerseIndicatorAccessibilityLabel.replace('{{verse}}', '1'),
+    });
+    const secondMarker = await within(second).findByRole('button', {
+      name: spanish.notesVerseIndicatorAccessibilityLabel.replace('{{verse}}', '2'),
+    });
     await expect(
-      within(await readerVerse(root, 4)).getByRole('button', { name: 'Notas 4' }),
+      within(await readerVerse(root, 4)).getByRole('button', {
+        name: spanish.notesVerseIndicatorAccessibilityLabel.replace('{{verse}}', '4'),
+      }),
     ).toBeVisible();
     await expect(
-      within(await readerVerse(root, 3)).queryByRole('button', { name: 'Notas 3' }),
+      within(await readerVerse(root, 3)).queryByRole('button', {
+        name: spanish.notesVerseIndicatorAccessibilityLabel.replace('{{verse}}', '3'),
+      }),
     ).toBeNull();
     const firstMark = firstMarker.querySelector('[data-slot="verse-indicator-mark"]');
     const secondMark = secondMarker.querySelector('[data-slot="verse-indicator-mark"]');
@@ -602,18 +610,19 @@ export const OpensPreviouslySavedNotes: Story = {
     await userEvent.click(secondMarker);
     const overlays = await readerOverlays(root);
     const drawer = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
-    const saved = within(drawer.getByRole('region', { name: 'Notas guardadas' }));
+    const saved = within(drawer.getByRole('region', { name: spanish.notesPreviouslySaved }));
     const range = within(saved.getByRole('article', { name: /John 1:1-2,4$/ }));
     const single = within(saved.getByRole('article', { name: /John 1:2$/ }));
     await expect(saved.getAllByRole('article')).toHaveLength(2);
     await waitFor(() => expect(range.getByText('One range and one verse')).toBeVisible());
-    await expect(range.getByText('Privada')).toBeVisible();
+    await expect(range.getByText(spanish.notesPrivate)).toBeVisible();
     await expect(single.getByText('One verse only')).toBeVisible();
-    await expect(single.getByText('Pública')).toBeVisible();
+    await expect(single.getByText(spanish.notesPublic)).toBeVisible();
     await expect(range.getByRole('heading').querySelector('strong')).toHaveTextContent(
       'John 1:1-2,4',
     );
-    const age = range.getByLabelText('hace 3 días');
+    const ageLabel = new Intl.RelativeTimeFormat('es', { numeric: 'auto' }).format(-3, 'day');
+    const age = range.getByLabelText(ageLabel);
     await expect(age).toHaveTextContent(
       new Intl.NumberFormat('es', {
         style: 'unit',
@@ -624,14 +633,16 @@ export const OpensPreviouslySavedNotes: Story = {
     const dot = age.previousElementSibling;
     if (!(dot instanceof HTMLElement)) throw new Error('Saved-note color dot is missing');
     await expect(getBackgroundColorChannels(dot)).toEqual([255, 236, 91, 255]);
-    await expect(single.getByLabelText('hace 3 días').previousElementSibling).toBeNull();
+    await expect(single.getByLabelText(ageLabel).previousElementSibling).toBeNull();
 
-    const editor = drawer.getByRole<HTMLTextAreaElement>('textbox', { name: 'Agregar nota…' });
+    const editor = drawer.getByRole<HTMLTextAreaElement>('textbox', {
+      name: spanish.notesPlaceholder,
+    });
     await fillEditor(editor, 'New thought');
-    await expect(drawer.queryByRole('region', { name: 'Notas guardadas' })).toBeNull();
+    await expect(drawer.queryByRole('region', { name: spanish.notesPreviouslySaved })).toBeNull();
     await fillEditor(editor, '');
-    await expect(drawer.getByRole('region', { name: 'Notas guardadas' })).toBeVisible();
-    await userEvent.click(drawer.getByRole('button', { name: 'Cancelar' }));
+    await expect(drawer.getByRole('region', { name: spanish.notesPreviouslySaved })).toBeVisible();
+    await userEvent.click(drawer.getByRole('button', { name: spanish.cancel }));
     await waitFor(() => expect(root.activeElement).toBe(secondMarker));
 
     await userEvent.click(firstMarker);
@@ -672,7 +683,7 @@ export const StandaloneNoteIndicators: Story = {
   play: withWritableSession(async ({ args, canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
     const marker = await within(await readerVerse(root, 2)).findByRole('button', {
-      name: 'Notas 2',
+      name: spanish.notesVerseIndicatorAccessibilityLabel.replace('{{verse}}', '2'),
     });
     marker.focus();
     const ranNative = await verifyNativeBrowserKey('{Enter}', async () => {
@@ -704,7 +715,7 @@ export const StandaloneNoteIndicators: Story = {
     await expect(root.querySelector('[data-slot="yv-bible-renderer"]')).toBe(passageElement);
     await userEvent.click(page.getByRole('button', { name: 'Toggle custom marker' }));
     const restored = await within(await readerVerse(root, 2)).findByRole('button', {
-      name: 'Notas 2',
+      name: spanish.notesVerseIndicatorAccessibilityLabel.replace('{{verse}}', '2'),
     });
     await expect(restored).toBe(marker);
     await expect(root.activeElement).toBe(marker);
@@ -1599,8 +1610,12 @@ export const RefreshRetainedChapterWhileNavigationLoads: Story = {
         if (noteSaved) postSaveReads.push(scope);
         if (scope === 'JHN.3') {
           destinationReads += 1;
-          if (destinationReads > 1) await releaseDestinationRevalidation.promise;
-          return highlightPage({ ...green, passage_id: 'JHN.3.16' });
+          const savedWhenRequested = noteSaved;
+          if (savedWhenRequested) await releaseDestinationRevalidation.promise;
+          return highlightPage({
+            ...(savedWhenRequested ? green : yellow),
+            passage_id: 'JHN.3.16',
+          });
         }
         return highlightPage(noteSaved ? green : yellow);
       }),
@@ -1640,10 +1655,14 @@ export const RefreshRetainedChapterWhileNavigationLoads: Story = {
       );
       const destination = await readerVerse(root, 16);
       await expect(destination).toBeVisible();
+      await waitFor(() => expect(postSaveReads).toContain('JHN.3'));
+      // A fresh request can start before or after the passage arrives. Its
+      // response must update paint; the pre-save prefetch cannot satisfy this.
+      await expect(getBackgroundColorChannels(destination)).not.toEqual([180, 255, 193, 255]);
+      releaseDestinationRevalidation.resolve();
       await waitFor(() =>
         expect(getBackgroundColorChannels(destination)).toEqual([180, 255, 193, 255]),
       );
-      await waitFor(() => expect(postSaveReads).toContain('JHN.3'));
       await selectVerses(root, [16]);
       const currentActions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
       await waitFor(() =>
@@ -2191,7 +2210,7 @@ export const SharedCopyAndDiscard: Story = {
       composer.getByRole<HTMLTextAreaElement>('textbox', { name: spanish.notesPlaceholder }),
       'A saved thought',
     );
-    await userEvent.click(composer.getByRole('button', { name: 'Cancelar' }));
+    await userEvent.click(composer.getByRole('button', { name: spanish.cancel }));
     const confirmation = within(
       await overlays.findByRole('dialog', { name: spanish.notesDiscardTitle }),
     );
