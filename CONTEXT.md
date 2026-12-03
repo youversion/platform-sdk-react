@@ -31,9 +31,10 @@ exactly one **color**.
 
 ## Passage
 
-A verse or contiguous verse range in one chapter of one Bible version,
-identified by a USFM string (`JHN.3.16`, `JHN.3.16-18`). A chapter USFM
-(`JHN.3`) is a passage *scope* used for querying, not a highlightable unit.
+A verse or selection of verses in one chapter of one Bible version, identified
+by a USFM string (`JHN.3.16`, `JHN.3.16-18`). A Note can attach a nonconsecutive
+selection (`JHN.3.16+JHN.3.18`). A chapter USFM
+(`JHN.3`) is a passage _scope_ used for querying, not a highlightable unit.
 
 ## Passage ID
 
@@ -107,6 +108,11 @@ content."). Hooks surface that `error`. UI does not throw, does not
 render an empty tree, does not swap in another version. Dev: one
 `console.warn` for a host-passed unusable `versionId`.
 
+`NotesClient` applies the same version filter to a supplied list `version_id`
+or a passage supplied to create or update a note. An excluded version is
+refused before the Notes request; language restrictions may require a
+version metadata request first. Notes without a passage remain account data.
+
 Language-only allowlists need `language_tag`. Content methods may fetch
 version metadata once; if metadata is missing, refuse (fail closed).
 `getVersion` itself is refused when the id is already unusable without
@@ -129,7 +135,8 @@ A highlight's fill, a 6-character lowercase hex string without `#`
 ## Verse selection
 
 The ephemeral set of verses the reader has tapped in `BibleReader`. Drives
-the verse action popover. Never persisted; cleared on navigation.
+the verse action popover; cleared on navigation. A Note draft captures its own
+passage snapshot for authorization and retries.
 
 ## Self-contained mode
 
@@ -173,8 +180,9 @@ round-trips an updated `highlights` prop.
 
 ## Verse action popover
 
-The floating action bar (YPE-642) that appears over a verse selection,
-offering highlight colors, copy, and share.
+The floating action bar for a verse selection, with highlight colors, Save,
+copy, and share as the default actions. The host can reorder or omit these
+actions and add its own.
 
 ## Highlights permission
 
@@ -209,3 +217,18 @@ survives the full-page redirect round-trip and expires (~10 min) so an
 abandoned round-trip can never silently apply a highlight during a much later
 sign-in. It is intent, not highlight data (highlights stay server-only,
 ADR-001); discarded on decline, cancel, failure, or successful apply.
+
+## Note
+
+An account-owned entry with text, Private or Public visibility, and an optional
+Bible passage and highlight color. A passage-only note has a passage and no text.
+
+## Note draft
+
+A Reader-owned unsaved note containing the captured passage, text, visibility,
+color, and one create identity shared by retries of that note.
+
+## Notes authorization
+
+The account-bound OAuth grant for reading (`read_notes`) or creating and updating
+(`write_notes`) notes. It is separate from the Highlights permission.

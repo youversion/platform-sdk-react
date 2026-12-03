@@ -1,4 +1,4 @@
-import { waitFor as storybookWaitFor } from 'storybook/test';
+import { userEvent as storybookUserEvent, waitFor as storybookWaitFor } from 'storybook/test';
 import { requireShadowRoot } from './dom-stubs';
 
 interface StorybookWaitOptions {
@@ -37,6 +37,28 @@ export function requireShadowContent(root: ShadowRoot): HTMLElement {
 
 export function waitForShadowContent(root: ShadowRoot): Promise<HTMLElement> {
   return waitFor(() => requireShadowContent(root));
+}
+
+/** Resolve CSS colors to sRGB bytes across browser serialization formats. */
+export function getColorChannels(color: string, ownerDocument: Document): number[] {
+  const context = ownerDocument.createElement('canvas').getContext('2d');
+  if (!context) throw new Error('2D canvas is unavailable');
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  return Array.from(context.getImageData(0, 0, 1, 1).data);
+}
+
+export function getBackgroundColorChannels(element: Element): number[] {
+  return getColorChannels(getComputedStyle(element).backgroundColor, element.ownerDocument);
+}
+
+export async function clickStoryElement(element: Element): Promise<void> {
+  if (__YV_STORYBOOK_VITEST__) {
+    const { userEvent } = await import('vitest/browser');
+    await userEvent.click(element);
+    return;
+  }
+  await storybookUserEvent.click(element);
 }
 
 async function pressNativeBrowserKey(keys: string): Promise<boolean> {

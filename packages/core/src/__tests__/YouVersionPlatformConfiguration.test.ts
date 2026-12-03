@@ -32,9 +32,12 @@ describe('YouVersionPlatformConfiguration storage contracts', () => {
     expect(storage?.getItem('refreshToken')).toBe('refresh-token');
     expect(YouVersionPlatformConfiguration.tokenExpiryDate).toEqual(expiryDate);
     expect(storage?.getItem('idToken')).toBeNull();
+    expect(
+      YouVersionPlatformConfiguration.getOAuthAccessToken('user-123', 'write_notes'),
+    ).toBeNull();
   });
 
-  it('removes a persisted session and profile on sign-out', () => {
+  it('removes the persisted session and profile and disables scoped access on sign-out', () => {
     const storage = getLocalStorage();
     expect(storage).not.toBeNull();
     clearStorage(storage);
@@ -42,15 +45,67 @@ describe('YouVersionPlatformConfiguration storage contracts', () => {
       'access-token',
       'refresh-token',
       new Date('2026-01-01T00:00:00Z'),
+      { scope: 'read_notes write_notes', userId: 'user-123' },
     );
     YouVersionPlatformConfiguration.saveUserInfo({ id: 'user-123' });
 
-    const sessionKeys = ['accessToken', 'refreshToken', 'expiryDate', 'userInfo'];
+    const sessionKeys = [
+      'accessToken',
+      'refreshToken',
+      'expiryDate',
+      'userInfo',
+      'youversion-auth-scope',
+    ];
     for (const key of sessionKeys) expect(storage?.getItem(key)).not.toBeNull();
+    expect(YouVersionPlatformConfiguration.getOAuthAccessToken('user-123', 'read_notes')).toBe(
+      'access-token',
+    );
+    expect(YouVersionPlatformConfiguration.getOAuthAccessToken('user-123', 'write_notes')).toBe(
+      'access-token',
+    );
 
+    const handoffKeys = [
+      'youversion-auth-state',
+      'youversion-auth-code-verifier',
+      'youversion-auth-redirect-uri',
+    ];
+    for (const key of handoffKeys) setStorageItem(storage, key, 'pending');
     YouVersionPlatformConfiguration.clearAuthTokens();
 
+    for (const key of handoffKeys) expect(storage?.getItem(key)).toBeNull();
     for (const key of sessionKeys) expect(storage?.getItem(key)).toBeNull();
+    expect(
+      YouVersionPlatformConfiguration.getOAuthAccessToken('user-123', 'read_notes'),
+    ).toBeNull();
+    expect(
+      YouVersionPlatformConfiguration.getOAuthAccessToken('user-123', 'write_notes'),
+    ).toBeNull();
+  });
+
+  it('authorizes note requests only after replacement tokens and profile belong to the same account', () => {
+    clearStorage(getLocalStorage());
+    const config = YouVersionPlatformConfiguration;
+    config.saveAuthData('a-access', 'a-refresh', null, {
+      scope: 'write_notes',
+      userId: 'account-a',
+    });
+    config.saveUserInfo({ id: 'account-a' });
+    expect(config.getOAuthAccessToken('account-a', 'write_notes')).toBe('a-access');
+    expect(config.getOAuthAccessToken('account-b', 'write_notes')).toBeNull();
+
+    config.saveAuthData('b-access', 'b-refresh', null, {
+      scope: 'write_notes',
+      userId: 'account-b',
+    });
+    expect(config.getOAuthAccessToken('account-a', 'write_notes')).toBeNull();
+    expect(config.getOAuthAccessToken('account-b', 'write_notes')).toBeNull();
+
+    config.saveUserInfo({ id: 'account-b' });
+    expect(config.getOAuthAccessToken('account-a', 'write_notes')).toBeNull();
+    expect(config.getOAuthAccessToken('account-b', 'write_notes')).toBe('b-access');
+
+    config.saveAuthData('unbound-access', 'unbound-refresh', null);
+    expect(config.getOAuthAccessToken('account-b', 'write_notes')).toBeNull();
   });
 
   it('fails closed when stored user information is malformed or untrusted', () => {
@@ -62,6 +117,21 @@ describe('YouVersionPlatformConfiguration storage contracts', () => {
 
     expect(setStorageItem(storage, 'userInfo', JSON.stringify({ id: 42 }))).toBe(true);
     expect(YouVersionPlatformConfiguration.storedUserInfo).toBeNull();
+  });
+
+  it('keeps legacy account reads without granting Notes scopes', () => {
+    const storage = getLocalStorage();
+    clearStorage(storage);
+    const config = YouVersionPlatformConfiguration;
+    config.saveAuthData('access', 'refresh', null);
+    config.saveUserInfo({ id: 'legacy-user' });
+    expect(config.getOAuthAccessToken('legacy-user')).toBe('access');
+    expect(config.getOAuthAccessToken('another-user')).toBeNull();
+    expect(config.getOAuthAccessToken(null)).toBeNull();
+    expect(config.getOAuthAccessToken('legacy-user', 'write_notes')).toBeNull();
+
+    expect(setStorageItem(storage, 'youversion-auth-scope', '')).toBe(true);
+    expect(config.getOAuthAccessToken('legacy-user')).toBeNull();
   });
 
   it('reports rejected storage writes and degrades safely when storage is unavailable', () => {

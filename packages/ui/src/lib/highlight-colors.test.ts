@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   HIGHLIGHT_COLORS,
   buildVerseActionSwatches,
+  highlightColorNameKey,
   highlightFillColorMix,
   highlightMixP,
   isPaletteHighlightColor,
@@ -10,6 +11,28 @@ import {
 } from './highlight-colors';
 
 describe('highlight-colors', () => {
+  it('highlightColorNameKey names each palette color in canonical order', () => {
+    expect(HIGHLIGHT_COLORS.map(highlightColorNameKey)).toEqual([
+      'highlightYellow',
+      'highlightGreen',
+      'highlightBlue',
+      'highlightOrange',
+      'highlightPink',
+      'highlightPurple',
+    ]);
+  });
+
+  it('highlightColorNameKey normalizes case and a leading #', () => {
+    expect(highlightColorNameKey('#FFEC5B')).toBe('highlightYellow');
+    expect(highlightColorNameKey('DFDCFF')).toBe('highlightPurple');
+  });
+
+  it('highlightColorNameKey returns null for non-palette and invalid colors', () => {
+    expect(highlightColorNameKey('fffe00')).toBeNull();
+    expect(highlightColorNameKey('gggggg')).toBeNull();
+    expect(highlightColorNameKey('')).toBeNull();
+  });
+
   it('isValidHighlightHex accepts 6-digit lowercase and uppercase hex', () => {
     expect(isValidHighlightHex('abcdef')).toBe(true);
     expect(isValidHighlightHex('ABCDEF')).toBe(true);

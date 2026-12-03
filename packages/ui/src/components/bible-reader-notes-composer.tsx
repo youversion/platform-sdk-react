@@ -1,0 +1,232 @@
+'use client';
+
+import { useId, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '@/i18n';
+import { BookmarkIcon } from './icons/bookmark';
+import { GlobeIcon } from './icons/globe';
+import { HIGHLIGHT_COLORS } from '@/lib/highlight-colors';
+import { getOwnShadowRoot, isElementFromOwnerDocument } from '@/lib/shadow-root-host';
+import { HighlightColorCircle } from './highlight-color-circle';
+import { Button } from './ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
+import { Textarea } from './ui/textarea';
+import type { NoteDraft, NoteDraftFields } from './use-bible-reader-note';
+
+type NotesComposerProps = {
+  draft: NoteDraft;
+  saving: boolean;
+  failed: boolean;
+  onChange: (fields: Partial<NoteDraftFields>) => void;
+  onSave: () => void;
+  onDismiss: (intent: 'cancel' | 'discard') => void;
+  theme: 'light' | 'dark';
+  restoreFocusTarget: HTMLElement | null;
+};
+
+export function BibleReaderNotesComposer({
+  draft,
+  saving,
+  failed,
+  onChange,
+  onSave,
+  onDismiss,
+  theme,
+  restoreFocusTarget,
+}: NotesComposerProps): ReactElement {
+  const { t } = useTranslation(undefined, { i18n });
+  const referenceId = useId();
+  const visibilityId = `${referenceId}-visibility`;
+  const discardDescriptionId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const stayButtonRef = useRef<HTMLButtonElement>(null);
+  const focusBeforeDiscard = useRef<HTMLElement | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const colorNames = {
+    ffec5b: t('highlightYellow'),
+    b4ffc1: t('highlightGreen'),
+    bbf4ff: t('highlightBlue'),
+    ffdca7: t('highlightOrange'),
+    ffcff8: t('highlightPink'),
+    dfdcff: t('highlightPurple'),
+  };
+
+  useLayoutEffect(() => {
+    if (confirmDiscard) {
+      stayButtonRef.current?.focus({ preventScroll: true });
+    } else {
+      focusBeforeDiscard.current?.focus({ preventScroll: true });
+      focusBeforeDiscard.current = null;
+    }
+  }, [confirmDiscard]);
+
+  function requestDismiss() {
+    if (saving) return;
+    if (confirmDiscard) {
+      setConfirmDiscard(false);
+      return;
+    }
+    if (draft.text || draft.visibility !== 'private' || draft.color) {
+      const content = formRef.current?.parentElement;
+      if (content) {
+        const active =
+          getOwnShadowRoot(content)?.activeElement ?? content.ownerDocument.activeElement;
+        if (
+          isElementFromOwnerDocument(active, content, 'HTMLElement') &&
+          content.contains(active)
+        ) {
+          focusBeforeDiscard.current = active;
+        }
+      }
+      setConfirmDiscard(true);
+    } else {
+      onDismiss('cancel');
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) requestDismiss();
+      }}
+    >
+      <DialogContent
+        theme={theme}
+        restoreFocusTarget={restoreFocusTarget}
+        {...(!confirmDiscard ? { 'aria-labelledby': referenceId } : {})}
+        aria-describedby={confirmDiscard ? discardDescriptionId : undefined}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          editorRef.current?.focus({ preventScroll: true });
+        }}
+        className="yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:overflow-y-auto"
+      >
+        <div className="yv:flex yv:items-start yv:gap-3 yv:[margin-block-end:1rem]">
+          {!confirmDiscard && <BookmarkIcon className="yv:shrink-0" aria-hidden="true" />}
+          <div className="yv:min-w-0 yv:flex-1">
+            <DialogTitle className="yv:text-base yv:font-semibold">
+              {confirmDiscard ? t('notesDiscardTitle') : t('notesSave')}
+            </DialogTitle>
+            {!confirmDiscard && (
+              <p
+                id={referenceId}
+                className="yv:text-[13px] yv:font-medium yv:text-muted-foreground"
+              >
+                <bdi dir="auto">{draft.selection.reference}</bdi>
+              </p>
+            )}
+          </div>
+          <div hidden={confirmDiscard} className="yv:shrink-0">
+            <button
+              type="button"
+              role="switch"
+              disabled={saving}
+              aria-label={t('notesVisibilityAriaLabel')}
+              aria-describedby={visibilityId}
+              aria-checked={draft.visibility === 'public'}
+              onClick={() =>
+                onChange({ visibility: draft.visibility === 'private' ? 'public' : 'private' })
+              }
+              className="yv:inline-flex yv:h-7 yv:cursor-pointer yv:items-center yv:gap-1.5 yv:rounded-full yv:border yv:border-input yv:bg-card yv:px-2 yv:text-xs yv:font-medium yv:transition-colors yv:hover:bg-secondary yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring yv:disabled:cursor-default yv:disabled:opacity-50"
+            >
+              {draft.visibility === 'private' ? (
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  className="yv:size-3 yv:shrink-0"
+                >
+                  <rect x="5" y="10" width="14" height="11" rx="2" />
+                  <path d="M8 10V6a4 4 0 0 1 8 0v4" />
+                </svg>
+              ) : (
+                <GlobeIcon aria-hidden="true" className="yv:size-3 yv:shrink-0" />
+              )}
+              <span id={visibilityId}>
+                {draft.visibility === 'private' ? t('notesPrivate') : t('notesPublic')}
+              </span>
+            </button>
+          </div>
+        </div>
+        <form
+          ref={formRef}
+          aria-busy={saving}
+          className={confirmDiscard ? 'yv:hidden' : 'yv:flex yv:flex-col yv:gap-4'}
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSave();
+          }}
+        >
+          <Textarea
+            ref={editorRef}
+            rows={1}
+            aria-label={t('notesPlaceholder')}
+            placeholder={t('notesPlaceholder')}
+            value={draft.text}
+            onInput={(event) => onChange({ text: event.currentTarget.value })}
+            readOnly={saving}
+            dir="auto"
+            className="yv:[min-block-size:3rem] yv:resize-none yv:rounded-[8px] yv:border-0 yv:bg-secondary yv:p-3 yv:text-[13px] yv:font-medium yv:leading-snug yv:shadow-none yv:focus-visible:ring-1 yv:md:text-[13px]"
+          />
+          <fieldset disabled={saving} className="yv:flex yv:flex-wrap yv:gap-2">
+            <legend className="yv:sr-only">{t('highlightColorsAriaLabel')}</legend>
+            {HIGHLIGHT_COLORS.map((color) => {
+              const selected = draft.color === color;
+              return (
+                <HighlightColorCircle
+                  key={color}
+                  color={color}
+                  selected={selected}
+                  toggle
+                  label={
+                    selected
+                      ? t('removeHighlightAriaLabel', { color: colorNames[color] })
+                      : t('addHighlightAriaLabel', { color: colorNames[color] })
+                  }
+                  onClick={() => onChange({ color: selected ? null : color })}
+                  theme={theme}
+                />
+              );
+            })}
+          </fieldset>
+          {failed && (
+            <p role="alert" className="yv:text-sm yv:text-destructive">
+              {t('generic.requestErrorBody')}
+            </p>
+          )}
+          <div className="yv:flex yv:items-center yv:justify-between yv:gap-2">
+            <Button type="button" variant="ghost" disabled={saving} onClick={requestDismiss}>
+              {t('cancel')}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {t('notesSave')}
+            </Button>
+          </div>
+        </form>
+
+        {confirmDiscard && (
+          <div className="yv:flex yv:flex-col yv:gap-4">
+            <DialogDescription
+              id={discardDescriptionId}
+              className="yv:text-sm yv:text-muted-foreground"
+            >
+              {t('notesDiscardMessage')}
+            </DialogDescription>
+            <div className="yv:flex yv:flex-wrap yv:justify-end yv:gap-2">
+              <Button ref={stayButtonRef} type="button" variant="ghost" onClick={requestDismiss}>
+                {t('cancel')}
+              </Button>
+              <Button type="button" variant="destructive" onClick={() => onDismiss('discard')}>
+                {t('notesDiscard')}
+              </Button>
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
