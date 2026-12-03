@@ -7,6 +7,11 @@ export const server = setupServer(...handlers);
 // Only setup MSW if INTEGRATION_TESTS env var is not set
 if (!process.env.INTEGRATION_TESTS) {
   const unhandled: string[] = [];
+  function assertNoUnhandledRequests() {
+    if (unhandled.length)
+      throw new Error(`Unhandled mocked HTTP: ${unhandled.splice(0).join(', ')}`);
+  }
+
   beforeAll(() => {
     server.listen({
       onUnhandledRequest(request, print) {
@@ -19,11 +24,15 @@ if (!process.env.INTEGRATION_TESTS) {
   afterEach(() => {
     server.resetHandlers();
     // A client may catch the network error. The missing mock must still fail its test.
-    if (unhandled.length)
-      throw new Error(`Unhandled mocked HTTP: ${unhandled.splice(0).join(', ')}`);
+    assertNoUnhandledRequests();
   });
 
   afterAll(() => {
-    server.close();
+    try {
+      // An in-flight request can be reported after the last test's cleanup.
+      assertNoUnhandledRequests();
+    } finally {
+      server.close();
+    }
   });
 }

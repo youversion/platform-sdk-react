@@ -16,12 +16,14 @@ export const noRelativeReverseImportsRule = defineRule({
     const from = posix.basename(packageDir);
     function check(source: ESTree.Expression | null) {
       if (!source) return;
-      const specifier =
-        source.type === 'Literal'
-          ? source.value
-          : source.type === 'TemplateLiteral' && source.expressions.length === 0
-            ? source.quasis[0]?.value.cooked
-            : undefined;
+      let specifier = source.type === 'Literal' ? source.value : undefined;
+      if (source.type === 'TemplateLiteral') {
+        const prefix = source.quasis[0]?.value.cooked;
+        // An interpolation can complete a segment, so only check whole directories.
+        specifier = source.expressions.length
+          ? prefix?.slice(0, prefix.lastIndexOf('/') + 1)
+          : prefix;
+      }
       if (typeof specifier !== 'string' || !specifier.startsWith('.')) return;
       const target = posix.resolve(posix.dirname(filename), specifier);
       const [to] = posix.relative(packages, target).split('/');
