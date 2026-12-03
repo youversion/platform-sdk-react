@@ -39,6 +39,11 @@ it('enforces SDK source restrictions without applying them to host examples', (t
       "import type { ReactElement } from 'react';",
       'export type { ReactElement };',
       "export type { Hook } from '../../hooks/src/index';",
+      "await import('../../hooks/src/index');",
+      'await import(`../../ui/src/index`);',
+      "await import('./local');",
+      'declare const entry: string;',
+      'await import(`../../hooks/src/${entry}`);',
     ],
     'packages/core/src/nested/check.ts': [
       "import '../hooks/local';",
@@ -52,6 +57,8 @@ it('enforces SDK source restrictions without applying them to host examples', (t
       "import { type ViewProps, render } from '../../ui/src/index';",
       'export type { View, ViewProps };',
       'export { render };',
+      "await import('../../ui/src/index');",
+      'await import(`../../core/src/index`);',
     ],
     'packages/ui/src/check.ts': [
       'export type Input = any;',
@@ -80,12 +87,15 @@ it('enforces SDK source restrictions without applying them to host examples', (t
       .sort(),
     [
       'packages/core/src/check.ts:1 typescript(no-require-imports)',
+      'packages/core/src/check.ts:10 anti-slop(no-relative-reverse-imports)',
+      'packages/core/src/check.ts:11 anti-slop(no-relative-reverse-imports)',
       'packages/core/src/check.ts:2 eslint(no-restricted-imports)',
       'packages/core/src/check.ts:5 anti-slop(no-relative-reverse-imports)',
       'packages/core/src/check.ts:6 anti-slop(no-relative-reverse-imports)',
       'packages/core/src/nested/check.ts:2 anti-slop(no-relative-reverse-imports)',
       'packages/hooks/src/check.ts:1 eslint(no-restricted-imports)',
       'packages/hooks/src/check.ts:5 anti-slop(no-relative-reverse-imports)',
+      'packages/hooks/src/check.ts:8 anti-slop(no-relative-reverse-imports)',
       'packages/ui/src/check.ts:1 typescript(no-explicit-any)',
     ],
   );

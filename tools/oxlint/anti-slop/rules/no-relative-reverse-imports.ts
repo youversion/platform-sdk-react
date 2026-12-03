@@ -14,9 +14,16 @@ export const noRelativeReverseImportsRule = defineRule({
     if (!packageDir) return {};
     const packages = posix.dirname(packageDir);
     const from = posix.basename(packageDir);
-    function check(source: ESTree.StringLiteral | null) {
-      if (!source || !source.value.startsWith('.')) return;
-      const target = posix.resolve(posix.dirname(filename), source.value);
+    function check(source: ESTree.Expression | null) {
+      if (!source) return;
+      const specifier =
+        source.type === 'Literal'
+          ? source.value
+          : source.type === 'TemplateLiteral' && source.expressions.length === 0
+            ? source.quasis[0]?.value.cooked
+            : undefined;
+      if (typeof specifier !== 'string' || !specifier.startsWith('.')) return;
+      const target = posix.resolve(posix.dirname(filename), specifier);
       const [to] = posix.relative(packages, target).split('/');
       if (to === 'ui' || (to === 'hooks' && from === 'core')) {
         context.report({ node: source, messageId: 'reverseImport', data: { from, to } });
@@ -25,6 +32,9 @@ export const noRelativeReverseImportsRule = defineRule({
     return {
       ImportDeclaration(node) {
         if (node.importKind !== 'type') check(node.source);
+      },
+      ImportExpression(node) {
+        check(node.source);
       },
       ExportNamedDeclaration(node) {
         if (node.exportKind !== 'type') check(node.source);
