@@ -1585,6 +1585,70 @@ export const MixedHighlightColors: Story = {
   }),
 };
 
+export const SaveRefreshesHistory: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: writableSession,
+  play: withWritableSession(async ({ canvasElement }) => {
+    const saved: NoteRequest[] = [];
+    const firstRead = deferred<void>();
+    let reads = 0;
+    getWorker().use(
+      http.get('*/v1/notes', () => {
+        reads += 1;
+        firstRead.resolve();
+        // A just-completed write can precede the chapter list's next snapshot.
+        return new HttpResponse(null, { status: saved.length > 1 ? 503 : 204 });
+      }),
+      http.post<never, NoteRequest>('*/v1/notes', async ({ request }) => {
+        const note = await request.json();
+        saved.push(note);
+        return HttpResponse.json({ ...note, id: `new-note-${saved.length - 1}` }, { status: 201 });
+      }),
+    );
+    const root = await waitForShadowRoot(canvasElement);
+    await firstRead.promise;
+    await selectVerses(root, [1]);
+    const { overlays, composer } = await openComposer(root, 'John 1:1');
+    await fillEditor(
+      composer.getByRole<HTMLTextAreaElement>('textbox'),
+      'New note in this session',
+    );
+    const previousReads = reads;
+    await userEvent.click(composer.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull());
+    await waitFor(() => expect(reads).toBe(previousReads + 1));
+    await selectVerses(root, [1]);
+    const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
+    await waitFor(() =>
+      expect(actions.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
+        'Previously Saved: 1',
+      ),
+    );
+    const reopened = await openComposer(root, 'John 1:1');
+    await expect(reopened.composer.getByText('New note in this session')).toBeVisible();
+    await expect(reopened.composer.getAllByRole('article')).toHaveLength(1);
+    await fillEditor(
+      reopened.composer.getByRole<HTMLTextAreaElement>('textbox'),
+      'Second note in this session',
+    );
+    await userEvent.click(reopened.composer.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull());
+    await waitFor(() => expect(reads).toBe(previousReads + 2));
+    await selectVerses(root, [1]);
+    const updatedActions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
+    await waitFor(() =>
+      expect(updatedActions.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
+        'Previously Saved: 2',
+      ),
+    );
+    const latest = await openComposer(root, 'John 1:1');
+    await expect(latest.composer.getAllByRole('article')).toHaveLength(2);
+    await expect(latest.composer.getByText('New note in this session')).toBeVisible();
+    await expect(latest.composer.getByText('Second note in this session')).toBeVisible();
+  }),
+};
+
 export const RefreshHighlights: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],

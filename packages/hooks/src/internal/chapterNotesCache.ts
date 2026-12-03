@@ -1,13 +1,23 @@
 import {
   getHttpStatus,
   NotesClient,
+  parseUsfmReference,
   YouVersionPlatformConfiguration,
   type ApiConfig,
   type Note,
 } from '@youversion/platform-core';
-import type { Query, QueryClient, QueryKey } from '@tanstack/react-query';
+import type { Query, QueryClient, QueryFilters, QueryKey } from '@tanstack/react-query';
 
-type ChapterNotesGrants = WeakMap<Query, { account: string; token: string; context: string }>;
+type ChapterNotesGrants = WeakMap<
+  Query,
+  {
+    account: string;
+    token: string;
+    context: string;
+    createdNotes?: Map<string, Note>;
+    denied?: boolean;
+  }
+>;
 
 // The CommonJS hook and test-utils provider bundles share a query client. They
 // also need the same grant map so the provider can evict Notes fetched by the hook.
@@ -21,6 +31,58 @@ interface ChapterNotesGrantsRegistry {
 const registry = globalThis as ChapterNotesGrantsRegistry;
 const chapterNotesGrants: ChapterNotesGrants = registry[CHAPTER_NOTES_GRANTS_KEY] ?? new WeakMap();
 registry[CHAPTER_NOTES_GRANTS_KEY] = chapterNotesGrants;
+
+export type ChapterNotesMutation =
+  | { type: 'create' | 'update'; note: Note }
+  | { type: 'delete'; id: string };
+
+/** Keep confirmed creates visible until the collection includes them. No extra reads or timers. */
+export function retainCreatedChapterNotes(
+  client: QueryClient,
+  filters: QueryFilters,
+  mutation: ChapterNotesMutation,
+): void {
+  for (const query of client.getQueryCache().findAll(filters)) {
+    const grant = chapterNotesGrants.get(query);
+    if (!grant || !YouVersionPlatformConfiguration.getOAuthAccessToken(grant.account, 'read_notes'))
+      continue;
+    const pending = (grant.createdNotes ??= new Map());
+    if (mutation.type === 'delete') {
+      if (pending.delete(mutation.id)) {
+        client.setQueryData<Note[]>(query.queryKey, (notes) =>
+          notes?.filter((note) => note.id !== mutation.id),
+        );
+      }
+      continue;
+    }
+    const previous = pending.get(mutation.note.id);
+    if (mutation.type === 'update' && !previous) continue;
+    const note: Note = {
+      ...mutation.note,
+      passage: mutation.note.passage === undefined ? previous?.passage : mutation.note.passage,
+    };
+    const overlaps =
+      note.passage?.version_id === query.queryKey.at(-2) &&
+      note.passage?.passage_id.split('+').some((id: string) => {
+        const reference = parseUsfmReference(id);
+        return reference && `${reference.book}.${reference.chapter}` === query.queryKey.at(-1);
+      });
+    if (!overlaps) {
+      pending.delete(note.id);
+      continue;
+    }
+    pending.set(note.id, note);
+    // A previously denied read must establish access again before displaying private data.
+    if (grant.denied) continue;
+    client.setQueryData<Note[]>(query.queryKey, (notes) => {
+      // An initial paged read must still finish before publishing its snapshot.
+      if (notes === undefined) return undefined;
+      return notes.some((entry) => entry.id === note.id)
+        ? notes.map((entry) => (entry.id === note.id ? note : entry))
+        : [note, ...notes];
+    });
+  }
+}
 
 /** Revalidate a tracked chapter when its verified token rotates, retaining settled data. */
 export function revalidateChapterNotesOnTokenChange(
@@ -55,6 +117,7 @@ interface PendingChapterNotesCleanup {
 
 interface TrackedChapterNotesRead {
   beginErrorCleanup(cause: unknown, signal: AbortSignal): PendingChapterNotesCleanup | undefined;
+  includeCreatedNotes(notes: Note[]): Note[];
 }
 
 /** Track one read and bind its error cleanup to the originating query and authorization. */
@@ -79,12 +142,33 @@ export function trackChapterNotesRead(
   ]);
   const filter = { queryKey, exact: true };
   const query = client.getQueryCache().find(filter);
-  if (query) chapterNotesGrants.set(query, { account, token, context });
+  const previous = query && chapterNotesGrants.get(query);
+  if (query)
+    chapterNotesGrants.set(query, {
+      account,
+      token,
+      context,
+      createdNotes:
+        previous?.account === account && previous.context === context
+          ? previous.createdNotes
+          : undefined,
+      denied:
+        previous?.account === account && previous.context === context ? previous.denied : undefined,
+    });
   const isRetired = () =>
     query !== undefined &&
     (client.getQueryCache().get(query.queryHash) !== query || !chapterNotesGrants.has(query));
 
   return {
+    includeCreatedNotes(notes) {
+      if (!query || isRetired()) return notes;
+      const grant = chapterNotesGrants.get(query);
+      if (grant) grant.denied = false;
+      const pending = grant?.createdNotes;
+      if (!pending?.size) return notes;
+      for (const note of notes) pending.delete(note.id);
+      return [...pending.values()].reverse().concat(notes);
+    },
     beginErrorCleanup(cause: unknown, signal: AbortSignal) {
       const status = getHttpStatus(cause);
       const deniedNotes =
@@ -122,9 +206,23 @@ export function trackChapterNotesRead(
                 if (!signal.aborted) void client.cancelQueries(filter);
                 return;
               }
+              for (const entry of client
+                .getQueryCache()
+                .findAll({ predicate: matchesAuthorization })) {
+                const grant = chapterNotesGrants.get(entry);
+                if (grant) {
+                  grant.createdNotes?.clear();
+                  grant.denied = true;
+                }
+              }
               client.setQueriesData<Note[]>({ predicate: matchesAuthorization }, []);
             },
           };
+        }
+        const grant = query && chapterNotesGrants.get(query);
+        if (grant) {
+          grant.createdNotes?.clear();
+          grant.denied = true;
         }
         client.setQueriesData<Note[]>(filter, []);
       }

@@ -24,7 +24,7 @@ export function useUpdateNote(): (
       if (!accessToken?.trim()) throw new Error('An access token is required to update a note');
       const refresh = prepareRefresh(accessToken);
       const saved = await client.updateNote(id, note, accessToken);
-      refresh?.();
+      refresh?.({ type: 'update', note: saved });
       return saved;
     },
     [client, prepareRefresh],

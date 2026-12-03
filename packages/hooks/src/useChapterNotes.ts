@@ -114,7 +114,7 @@ export function useChapterNotes(
         }
         throw error;
       }
-      return Array.from(notes.values());
+      return read.includeCreatedNotes(Array.from(notes.values()));
     },
     {
       enabled,

@@ -415,9 +415,15 @@ try {
     passage: { bible_id: 3034, passage_id: 'JHN.1.2+JHN.1.4' },
   });
 
+  // A confirmed save is immediately available even while the list endpoint is stale.
+  await page.getByRole('button', { name: 'Notes 2', exact: true }).click();
+  await composer(page, 'John 1:2').waitFor();
+  assert.equal(
+    await composer(page, 'John 1:2').getByText('Notes smoke', { exact: true }).count(),
+    1,
+  );
+
   // A background tab can process Bob's sign-out only after Bob has signed in again.
-  await selectVerses(page, [2]);
-  await beginNote(page);
   await editor(page).fill('Draft from the ended Bob session');
   await page.evaluate(() => window.delayStorageEvents());
   await signOut(other);

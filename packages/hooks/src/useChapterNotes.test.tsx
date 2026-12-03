@@ -415,3 +415,115 @@ it.each(['create', 'update', 'delete'] as const)(
     ).toBe(true);
   },
 );
+
+// Reader journeys cannot inspect inactive caches or create/delete before list confirmation.
+it('retains confirmed creates through stale lists without crossing chapters, and retires them on delete or access loss', async () => {
+  const { client, Wrapper } = notesSession();
+  const created: Note = {
+    id: 'new-note',
+    content: 'Just saved',
+    status: 'private',
+    passage: { version_id: 111, passage_id: 'JHN.1.1+JHN.1.4' },
+  };
+  const empty = { data: [], next_page_token: null };
+  const read = vi.spyOn(NotesClient.prototype, 'getNotes').mockResolvedValue(empty);
+  vi.spyOn(NotesClient.prototype, 'createNote').mockResolvedValue(created);
+  vi.spyOn(NotesClient.prototype, 'deleteNote').mockResolvedValue(undefined);
+  vi.spyOn(NotesClient.prototype, 'updateNote').mockResolvedValue({
+    id: created.id,
+    content: 'Updated before list confirmation',
+    status: 'private',
+  });
+  vi.spyOn(HighlightsClient.prototype, 'getHighlights').mockResolvedValue(empty);
+  const { result } = renderHook(
+    () => ({
+      chapter: useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }),
+      sibling: useChapterNotes({ version_id: 111, passage_id: 'JHN.2' }),
+      otherVersion: useChapterNotes({ version_id: 1, passage_id: 'JHN.1' }),
+      create: useCreateNote(),
+      delete: useDeleteNote(),
+      update: useUpdateNote(),
+    }),
+    { wrapper: Wrapper },
+  );
+  await waitFor(() => expect(result.current.chapter.notes).toEqual([]));
+  await waitFor(() => expect(result.current.sibling.notes).toEqual([]));
+  await waitFor(() => expect(result.current.otherVersion.notes).toEqual([]));
+  const create = () =>
+    result.current.create(
+      {
+        request_id: 'cache-create',
+        content: created.content,
+        status: 'private',
+        passage: created.passage,
+      },
+      'notes-token',
+    );
+  await act(async () => {
+    await create();
+  });
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(6));
+  expect(result.current.chapter.notes).toEqual([created]);
+  expect(result.current.sibling.notes).toEqual([]);
+  expect(result.current.otherVersion.notes).toEqual([]);
+  read.mockResolvedValueOnce({ data: [created], next_page_token: null });
+  act(() => result.current.chapter.refetch());
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(7));
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(result.current.chapter.notes).toEqual([created]);
+  act(() => result.current.chapter.refetch());
+  await waitFor(() => expect(result.current.chapter.notes).toEqual([]));
+  await act(async () => {
+    await create();
+  });
+  await waitFor(() => expect(result.current.chapter.notes).toEqual([created]));
+  await act(async () => {
+    await result.current.update(
+      created.id,
+      { content: 'Updated before list confirmation' },
+      'notes-token',
+    );
+  });
+  await waitFor(() =>
+    expect(result.current.chapter.notes).toEqual([
+      { ...created, content: 'Updated before list confirmation' },
+    ]),
+  );
+  await act(async () => {
+    await result.current.delete(created.id, 'notes-token');
+  });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(result.current.chapter.notes).toEqual([]);
+  await act(async () => {
+    await create();
+  });
+  await waitFor(() => expect(result.current.chapter.notes).toEqual([created]));
+  const denial = Object.assign(new Error('Notes access denied'), { status: 403 });
+  vi.spyOn(NotesClient, 'isListAccessDenied').mockImplementation((error) => error === denial);
+  read.mockRejectedValueOnce(denial);
+  act(() => result.current.chapter.refetch());
+  await waitFor(() => expect(result.current.chapter.notes).toBeNull());
+  act(() => result.current.chapter.refetch());
+  await waitFor(() => expect(result.current.chapter.notes).toEqual([]));
+  await act(async () => {
+    await create();
+  });
+  await waitFor(() => expect(result.current.chapter.notes).toEqual([created]));
+  act(() => {
+    config.clearAuthTokens();
+  });
+  await waitFor(() => expect(result.current.chapter.notes).toBeNull());
+  for (const query of client
+    .getQueryCache()
+    .findAll({ predicate: (query) => query.queryKey.includes('chapterNotes') })) {
+    expect(query.state.data ?? []).toEqual([]);
+  }
+  act(() => {
+    config.saveUserInfo({ id: 'notes-reader' });
+    config.saveAuthData('new-read-token', 'notes-refresh', new Date('2100-01-01'), {
+      userId: 'notes-reader',
+      scope: 'profile read_notes write_notes',
+    });
+  });
+  await waitFor(() => expect(result.current.chapter.notes).toEqual([]));
+});

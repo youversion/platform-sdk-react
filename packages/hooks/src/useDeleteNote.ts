@@ -20,7 +20,7 @@ export function useDeleteNote(): (id: string, accessToken: string) => Promise<vo
       if (!accessToken?.trim()) throw new Error('An access token is required to delete a note');
       const refresh = prepareRefresh(accessToken);
       await client.deleteNote(id, accessToken);
-      refresh?.();
+      refresh?.({ type: 'delete', id });
     },
     [client, prepareRefresh],
   );
