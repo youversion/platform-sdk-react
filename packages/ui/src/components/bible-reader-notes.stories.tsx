@@ -534,9 +534,33 @@ function SavedNotesComposerPreview({ theme }: { theme: 'light' | 'dark' }) {
 }
 
 export const ComposerWithSavedNotes: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
   render: (_args, { globals }) => (
     <SavedNotesComposerPreview theme={globals.theme === 'dark' ? 'dark' : 'light'} />
   ),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    const composer = within(await page.findByRole('dialog', { name: 'Romans 5:2' }));
+    const editor = composer.getByRole<HTMLTextAreaElement>('textbox');
+    await fillEditor(editor, 'First line');
+    const singleLineHeight = editor.clientHeight;
+    await fillEditor(editor, 'First line\nSecond line\nThird line');
+    await waitFor(() => expect(editor.clientHeight).toBeGreaterThan(singleLineHeight));
+    const threeLineHeight = editor.clientHeight;
+
+    await fillEditor(
+      editor,
+      Array.from({ length: 10 }, (_, index) => `Line ${index + 1}`).join('\n'),
+    );
+    await expect(Math.abs(editor.clientHeight - threeLineHeight)).toBeLessThanOrEqual(1);
+    await expect(editor.scrollHeight).toBeGreaterThan(editor.clientHeight);
+    await waitFor(() => expect(editor.scrollTop).toBeGreaterThan(0));
+    await expect(composer.getByRole('region', { name: 'Previously Saved' })).toBeVisible();
+    await expect(composer.getByRole('button', { name: 'Save' })).toBeVisible();
+
+    await fillEditor(editor, '');
+    await waitFor(() => expect(editor.clientHeight).toBe(singleLineHeight));
+  },
 };
 
 export const OpensPreviouslySavedNotes: Story = {

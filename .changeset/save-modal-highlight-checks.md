@@ -11,3 +11,6 @@ in the Save modal.
 
 Allow wheel and touch scrolling inside shadow-root modals while keeping the
 background scroll locked.
+
+Let the note editor grow to three lines, then scroll additional text inside the
+input so long drafts keep the modal's other controls within reach.

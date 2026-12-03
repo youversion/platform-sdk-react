@@ -64,6 +64,17 @@ export function BibleReaderNotesComposer({
   };
 
   useLayoutEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || globalThis.CSS?.supports?.('field-sizing', 'content')) {
+      return;
+    }
+    const scrollTop = editor.scrollTop;
+    editor.style.blockSize = 'auto';
+    editor.style.blockSize = `${editor.scrollHeight}px`;
+    editor.scrollTop = scrollTop;
+  }, [draft.text]);
+
+  useLayoutEffect(() => {
     if (confirmDiscard) {
       stayButtonRef.current?.focus({ preventScroll: true });
     } else {
@@ -181,7 +192,7 @@ export function BibleReaderNotesComposer({
             onInput={(event) => onChange({ text: event.currentTarget.value })}
             readOnly={saving}
             dir="auto"
-            className="yv:[min-block-size:3rem] yv:resize-none yv:rounded-[8px] yv:border-0 yv:bg-secondary yv:p-3 yv:text-[13px] yv:font-medium yv:leading-snug yv:shadow-none yv:focus-visible:ring-1 yv:md:text-[13px]"
+            className="yv:[min-block-size:3rem] yv:[max-block-size:calc(3lh+1.5rem)] yv:overflow-y-auto yv:resize-none yv:rounded-[8px] yv:border-0 yv:bg-secondary yv:p-3 yv:text-[13px] yv:font-medium yv:leading-snug yv:shadow-none yv:focus-visible:ring-1 yv:md:text-[13px]"
           />
           <fieldset disabled={saving} className="yv:flex yv:flex-wrap yv:gap-2">
             <legend className="yv:sr-only">{t('highlightColorsAriaLabel')}</legend>
