@@ -1,210 +1,459 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
+import { Dialog } from 'radix-ui';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
-  ApiClient,
+  BookOpen,
+  CircleX,
+  ImageOff,
+  LoaderCircle,
+  Search,
+  SearchX,
+  Share2,
+  X,
+} from 'lucide-react';
+import {
+  BibleCard,
   ImagesClient,
+  SearchClient,
   getHttpStatus,
+  parseUsfmReference,
   type Collection,
   type VerseImage,
 } from '@youversion/platform-react-ui';
-import { API_TIMEOUT_MS } from '../api-timeout';
+import { createApiClient } from '@/api-client';
+import { ContentTabs } from '@/components/content-tabs';
+import { Bone, revealImage } from '@/components/load-state';
+import { EmptyState, ErrorState, outlinePill } from '@/components/empty-state';
+import { DestinationPage } from '@/components/destination-page';
+import { LanguageMenu } from '@/components/language-menu';
+import { readableReference } from '@/components/passage-label';
+import { Button } from '@/components/ui/button';
+import { languages, versionForLanguage, type Language } from '@/languages';
+import { formatHash } from '@/routes';
 
-const DEFAULT_PASSAGE_ID = 'JHN.3.16';
 const LIST_PAGE_SIZE = 12;
 
-type ImagesDemoState =
-  | { kind: 'loading'; passageId: string }
-  | { kind: 'empty'; passageId: string }
-  | { kind: 'list'; passageId: string; page: Collection<VerseImage> }
-  | { kind: 'detail'; passageId: string; page: Collection<VerseImage>; image: VerseImage }
-  | { kind: 'error'; passageId: string; message: string };
-
-function createImagesClient(): ImagesClient {
-  const appKey = import.meta.env.VITE_YVP_APP_KEY?.trim();
-  if (!appKey) {
-    throw new Error('Missing VITE_YVP_APP_KEY (set YVP_APP_KEY in the monorepo root .env)');
-  }
-  const apiHost = import.meta.env.VITE_YVP_API_HOST ?? 'api.youversion.com';
-  return new ImagesClient(new ApiClient({ appKey, apiHost, timeout: API_TIMEOUT_MS }));
-}
-
-function formatCaughtError(cause: unknown): string {
-  const message = cause instanceof Error ? cause.message : String(cause);
-  const status = getHttpStatus(cause);
-  return status != null ? `HTTP ${status}: ${message}` : message;
-}
-
-function thumbUrl(imageUrl: string): string {
-  const url = new URL(imageUrl);
-  url.searchParams.set('size', 'thumb');
+function imageUrl(image: VerseImage, size: 'card' | 'full'): string {
+  const url = new URL(image.image_url);
+  url.searchParams.set('size', size);
   return url.toString();
 }
 
-export function ImagesPage() {
-  const [state, setState] = useState<ImagesDemoState>({
-    kind: 'loading',
-    passageId: DEFAULT_PASSAGE_ID,
+async function loadImages(
+  query: string,
+  pageToken: string | null,
+  language: Language,
+): Promise<Collection<VerseImage>> {
+  const api = createApiClient();
+  const images = new ImagesClient(api);
+  if (!query || parseUsfmReference(query) !== null) {
+    return images.getImages({
+      passage_id: query || undefined,
+      language_ranges: [language.tag],
+      page_size: LIST_PAGE_SIZE,
+      page_token: pageToken,
+    });
+  }
+  // Search keeps to the language of the Bible version it searches.
+  const results = await new SearchClient(api).searchImages(query, language.versionId, {
+    pageSize: LIST_PAGE_SIZE,
+    pageToken: pageToken ?? undefined,
   });
-  const [detailBusy, setDetailBusy] = useState(false);
-  const [detailError, setDetailError] = useState<string | null>(null);
-  const detailRequestId = useRef(0);
+  return {
+    data: await Promise.all(results.images.map((hit) => images.getImage(hit.id))),
+    next_page_token: results.nextPageToken,
+  };
+}
 
-  useEffect(() => {
-    let cancelled = false;
+export function ImagesPage({
+  imageId,
+  active,
+  onReadInBible,
+}: {
+  imageId: string | null;
+  active: boolean;
+  onReadInBible: (passageId: string, versionId: number) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [request, setRequest] = useState<{ query: string; language: Language }>({
+    query: '',
+    language: languages[0],
+  });
+  // The full-size artwork can fail on its own after the details load; Try again reloads it.
+  const [brokenArtwork, setBrokenArtwork] = useState<string | null>(null);
+  const [artworkAttempt, setArtworkAttempt] = useState(0);
+  // Share feedback belongs to the image it was for, so it clears when another image opens.
+  const [action, setAction] = useState<{ imageId: string; message: string } | null>(null);
+  const opener = useRef<HTMLAnchorElement | null>(null);
+  const searchInput = useRef<HTMLInputElement | null>(null);
 
-    void (async () => {
-      try {
-        const client = createImagesClient();
-        const page = await client.getImages({
-          passage_id: DEFAULT_PASSAGE_ID,
-          page_size: LIST_PAGE_SIZE,
-        });
-        if (cancelled) return;
-        if (page.data.length === 0) {
-          setState({ kind: 'empty', passageId: DEFAULT_PASSAGE_ID });
-          return;
-        }
-        setState({ kind: 'list', passageId: DEFAULT_PASSAGE_ID, page });
-      } catch (err) {
-        if (cancelled) return;
-        setState({
-          kind: 'error',
-          passageId: DEFAULT_PASSAGE_ID,
-          message: formatCaughtError(err),
-        });
-      }
-    })();
+  // List pages and image details go through the shared query cache, so revisiting a search or
+  // reopening an image doesn't request it again. A new search or language is a new list.
+  const list = useInfiniteQuery({
+    queryKey: ['images', request.language.tag, request.query],
+    queryFn: ({ pageParam }: { pageParam: string | null }) =>
+      loadImages(request.query, pageParam, request.language),
+    initialPageParam: null,
+    getNextPageParam: (page) => page.next_page_token,
+  });
+  const items = [
+    ...new Map(
+      (list.data?.pages ?? []).flatMap((page) => page.data).map((image) => [image.id, image]),
+    ).values(),
+  ];
+  const loading = list.isFetching;
+  // A first page that fails replaces the gallery; a later page that fails offers Try again in
+  // the Load more slot, where the reader is looking.
+  const listFailed = list.isError && !list.isFetching && !list.isFetchNextPageError;
+  // The last image opened stays in the viewer while it closes, so the exit animation shows it
+  // rather than the loading placeholder.
+  const [lastImageId, setLastImageId] = useState(imageId);
+  if (imageId !== null && imageId !== lastImageId) setLastImageId(imageId);
+  const shownId = imageId ?? lastImageId;
+  const detail = useQuery({
+    queryKey: ['image', shownId],
+    queryFn: () => new ImagesClient(createApiClient()).getImage(shownId ?? ''),
+    enabled: shownId !== null,
+  });
+  const actionMessage = action?.imageId === shownId ? action.message : '';
 
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setRequest({ ...request, query: query.trim() });
+  }
 
-  async function openDetail(page: Collection<VerseImage>, imageId: string) {
-    const requestId = ++detailRequestId.current;
-    setDetailError(null);
-    setDetailBusy(true);
+  function closeViewer() {
+    window.location.hash = formatHash({
+      destination: 'content',
+      view: { kind: 'images', imageId: null },
+    });
+  }
+
+  async function share(image: VerseImage) {
+    const url = imageUrl(image, 'full');
     try {
-      const image = await createImagesClient().getImage(imageId);
-      if (requestId !== detailRequestId.current) return;
-      setState({
-        kind: 'detail',
-        passageId: DEFAULT_PASSAGE_ID,
-        page,
-        image,
-      });
-    } catch (err) {
-      if (requestId !== detailRequestId.current) return;
-      setDetailError(formatCaughtError(err));
-    } finally {
-      if (requestId === detailRequestId.current) {
-        setDetailBusy(false);
+      if (navigator.share) {
+        await navigator.share({ title: readableReference(image.passage_id), url });
+      } else {
+        await navigator.clipboard.writeText(url);
+        setAction({ imageId: image.id, message: 'Image link copied' });
       }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      setAction({ imageId: image.id, message: 'Could not share this image. Please try again.' });
     }
   }
 
-  function backToList(page: Collection<VerseImage>) {
-    detailRequestId.current += 1;
-    setDetailBusy(false);
-    setDetailError(null);
-    setState({ kind: 'list', passageId: DEFAULT_PASSAGE_ID, page });
-  }
+  // An image opened from the gallery shows at once from the list, so it can morph into the viewer.
+  const selected =
+    (shownId === null ? null : detail.data) ?? items.find((image) => image.id === shownId) ?? null;
+  const viewerOpen = active && imageId !== null;
+  // The card starts in the image's language when the demo has a Bible in it. A version picked
+  // in the card applies to that image, and Read in Bible opens the version the card shows.
+  const [pickedVersion, setPickedVersion] = useState<{ imageId: string; versionId: number }>();
+  const cardVersionId =
+    selected === null
+      ? request.language.versionId
+      : pickedVersion?.imageId === selected.id
+        ? pickedVersion.versionId
+        : (versionForLanguage(selected.language_tag) ?? request.language.versionId);
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-6 md:p-12">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-lg font-semibold">Images API smoke</h1>
-        <p className="text-sm text-muted-foreground">
-          Core <code>ImagesClient.getImages</code> / <code>getImage</code> against passage{' '}
-          <code>{DEFAULT_PASSAGE_ID}</code>. Not a product UI.
-        </p>
-      </header>
-
-      {state.kind === 'loading' ? <p className="text-sm">Loading list…</p> : null}
-
-      {state.kind === 'error' ? (
-        <p className="text-sm text-destructive" role="alert">
-          {state.message}
-        </p>
-      ) : null}
-
-      {state.kind === 'empty' ? (
-        <p className="text-sm text-muted-foreground">No images for this passage.</p>
-      ) : null}
-
-      {state.kind === 'list' || state.kind === 'detail' ? (
-        <>
-          <p className="text-sm text-muted-foreground">
-            {state.page.data.length} shown
-            {state.page.total_size != null ? ` · total_size ${state.page.total_size}` : null}
-            {state.page.next_page_token ? ' · more pages available' : ' · last page'}
-          </p>
-          <ul className="flex flex-col gap-2">
-            {state.page.data.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  className="w-full rounded border px-3 py-2 text-start text-sm hover:bg-muted disabled:opacity-50"
-                  disabled={detailBusy}
-                  onClick={() => void openDetail(state.page, item.id)}
-                >
-                  <div className="font-mono text-xs break-all">{item.id}</div>
-                  <div className="text-muted-foreground">
-                    {item.passage_id} · {item.language_tag} · {item.width}×{item.height}
-                  </div>
-                  <div className="truncate font-mono text-xs text-muted-foreground">
-                    {item.image_url}
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-
-      {detailBusy ? <p className="text-sm">Loading detail…</p> : null}
-      {detailError ? (
-        <p className="text-sm text-destructive" role="alert">
-          Detail: {detailError}
-        </p>
-      ) : null}
-
-      {state.kind === 'detail' ? (
-        <section className="flex flex-col gap-3 rounded border p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">Detail</h2>
-            <button
-              type="button"
-              className="text-sm underline"
-              onClick={() => backToList(state.page)}
-            >
-              Back to list
-            </button>
-          </div>
-          <dl className="grid gap-1 text-sm">
-            <div>
-              <dt className="text-muted-foreground">id</dt>
-              <dd className="font-mono text-xs break-all">{state.image.id}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">passage_id</dt>
-              <dd>{state.image.passage_id}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">attribution</dt>
-              <dd>{state.image.attribution || '(empty)'}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">image_url</dt>
-              <dd className="font-mono text-xs break-all">{state.image.image_url}</dd>
-            </div>
-          </dl>
-          <img
-            src={thumbUrl(state.image.image_url)}
-            alt=""
-            className="max-h-64 w-auto self-start rounded"
+    <DestinationPage title="Content" wide>
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+        <ContentTabs current="images" />
+        {/* The 48px controls hang 9px above and below the 30px tabs, so the row stays the tabs'
+            height: the tabs sit where Videos and Examples put them, and the controls center on
+            them. */}
+        <div className="flex w-full gap-2 sm:-my-[9px] sm:w-auto">
+          <LanguageMenu
+            value={request.language}
+            onChange={(language) => setRequest({ ...request, language })}
           />
-        </section>
+          <form
+            role="search"
+            onSubmit={search}
+            className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-full border px-3 focus-within:ring-2 focus-within:ring-ring sm:w-90 sm:flex-none"
+          >
+            <Button
+              type="submit"
+              size="icon-sm"
+              variant="ghost"
+              className="rounded-full"
+              aria-label="Search images"
+            >
+              <Search aria-hidden="true" />
+            </Button>
+            <input
+              ref={searchInput}
+              aria-label="Search by verse reference"
+              placeholder="Search by verse reference"
+              className="min-w-0 flex-1 bg-transparent text-base outline-none"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            {query ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                onClick={() => {
+                  setQuery('');
+                  if (request.query) setRequest({ ...request, query: '' });
+                  searchInput.current?.focus();
+                }}
+              >
+                <CircleX className="size-5" aria-hidden="true" />
+              </button>
+            ) : null}
+          </form>
+        </div>
+      </div>
+      {listFailed ? (
+        <ErrorState
+          subject="images"
+          offlineHint="browse verse images"
+          retry={() => void list.refetch()}
+        />
       ) : null}
-    </div>
+      {loading && items.length === 0 ? (
+        <div
+          role="status"
+          aria-label="Loading images"
+          className="skeleton-in grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-4 xl:grid-cols-6"
+        >
+          {Array.from({ length: 12 }, (_, index) => (
+            <div key={index} className="flex flex-col gap-2">
+              <Bone className="aspect-square w-full rounded-lg" />
+              <Bone className="h-3 w-1/2 rounded-full" />
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {!loading && !listFailed && items.length === 0 ? (
+        <EmptyState
+          icon={<SearchX aria-hidden="true" />}
+          title={request.query ? `No images for “${request.query}”` : 'No images yet'}
+          description="Try a verse reference like JHN.3.16, or a word like “hope”."
+          action={
+            request.query ? (
+              <button
+                type="button"
+                className={outlinePill}
+                onClick={() => {
+                  setQuery('');
+                  setRequest({ ...request, query: '' });
+                }}
+              >
+                Clear search
+              </button>
+            ) : undefined
+          }
+        />
+      ) : null}
+      <ul
+        aria-label="Verse images"
+        className="load-in grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-4 xl:grid-cols-6"
+      >
+        {items.map((image) => (
+          <li key={image.id}>
+            <a
+              href={formatHash({
+                destination: 'content',
+                view: { kind: 'images', imageId: image.id },
+              })}
+              onClick={(event) => {
+                opener.current = event.currentTarget;
+              }}
+              className="group flex flex-col gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+              aria-label={`View image for ${readableReference(image.passage_id)}`}
+            >
+              <span className="block rounded-lg bg-muted">
+                <img
+                  {...revealImage}
+                  src={imageUrl(image, 'card')}
+                  alt=""
+                  loading="lazy"
+                  className="reveal-image aspect-square w-full rounded-lg border object-contain group-hover:brightness-90"
+                />
+              </span>
+              <span className="flex items-center gap-1.5 text-xs font-medium">
+                <BookOpen className="size-4 shrink-0" aria-hidden="true" />
+                {readableReference(image.passage_id)}
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {loading && items.length > 0 ? (
+        // Same height as Load more images, so the page doesn't jump while the next page loads.
+        <div
+          role="status"
+          aria-label="Loading more images"
+          className="flex h-9 items-center justify-center"
+        >
+          <LoaderCircle className="size-6 animate-spin text-muted-foreground" aria-hidden="true" />
+        </div>
+      ) : !loading && !listFailed && list.hasNextPage ? (
+        <Button
+          variant="outline"
+          className="self-center rounded-full"
+          onClick={() => void list.fetchNextPage()}
+        >
+          {list.isFetchNextPageError ? "Couldn't load more. Try again" : 'Load more images'}
+        </Button>
+      ) : null}
+      <Dialog.Root
+        open={viewerOpen}
+        onOpenChange={(open) => {
+          if (!open) closeViewer();
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="viewer-overlay fixed inset-0 z-40 bg-black/55" />
+          <Dialog.Content
+            className="viewer-dialog fixed inset-x-3 top-1/2 z-50 mx-auto grid max-h-[calc(100dvh-2rem)] max-w-5xl -translate-y-1/2 gap-6 overflow-auto rounded-[calc(var(--radius-xl)+1.25rem)] bg-background p-5 text-foreground shadow-2xl outline-none md:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] md:gap-10 md:rounded-[calc(var(--radius-xl)+2rem)] md:p-8"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (active)
+                (opener.current?.isConnected ? opener.current : searchInput.current)?.focus();
+            }}
+          >
+            {selected ? (
+              // A square frame keeps the layout steady; the artwork sits inside it at its own
+              // proportions, with its own rounded corners.
+              brokenArtwork === selected.id ? (
+                <ErrorState
+                  subject="the artwork"
+                  offlineHint="view this artwork"
+                  retry={() => {
+                    setBrokenArtwork(null);
+                    setArtworkAttempt((count) => count + 1);
+                  }}
+                  className="aspect-square w-full rounded-xl border"
+                />
+              ) : (
+                <div className="relative aspect-square w-full rounded-xl bg-muted">
+                  <img
+                    key={`${selected.id}:${artworkAttempt}`}
+                    onError={() => setBrokenArtwork(selected.id)}
+                    src={imageUrl(selected, 'full')}
+                    alt={`Verse artwork for ${readableReference(selected.passage_id)}`}
+                    width={selected.width}
+                    height={selected.height}
+                    className="absolute inset-0 m-auto h-auto max-h-full w-auto max-w-full rounded-xl"
+                  />
+                </div>
+              )
+            ) : detail.isError ? null : (
+              <Bone className="aspect-square rounded-xl" />
+            )}
+            <div className="flex min-w-0 flex-col gap-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Dialog.Title className="text-xl font-semibold">Verse image</Dialog.Title>
+                  <Dialog.Description className="mt-1 text-sm text-muted-foreground">
+                    {selected?.attribution ? `Artwork ${selected.attribution}` : 'Image details'}
+                  </Dialog.Description>
+                </div>
+                <Dialog.Close asChild>
+                  <Button
+                    size="icon-lg"
+                    variant="secondary"
+                    className="rounded-full"
+                    aria-label="Close image viewer"
+                  >
+                    <X aria-hidden="true" />
+                  </Button>
+                </Dialog.Close>
+              </div>
+              {selected === null && !detail.isError ? (
+                <div
+                  role="status"
+                  aria-label="Loading image"
+                  className="skeleton-in flex flex-col gap-5"
+                >
+                  <div className="flex flex-col gap-3">
+                    <Bone className="h-3 w-32" />
+                    <Bone className="h-9 w-28 rounded-full" />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <Bone className="h-4 w-full" />
+                    <Bone className="h-4 w-full" />
+                    <Bone className="h-4 w-2/3" />
+                  </div>
+                  <div className="flex gap-3 pt-4">
+                    <Bone className="h-12 flex-1 rounded-full" />
+                    <Bone className="h-12 w-28 rounded-full" />
+                  </div>
+                </div>
+              ) : null}
+              {selected === null && detail.isError ? (
+                getHttpStatus(detail.error) === 404 ? (
+                  <EmptyState
+                    icon={<ImageOff aria-hidden="true" />}
+                    title="Image not found"
+                    description="This image may have been removed, or the link is out of date."
+                  />
+                ) : (
+                  <ErrorState
+                    subject="this image"
+                    offlineHint="view this image"
+                    retry={() => void detail.refetch()}
+                  />
+                )
+              ) : null}
+              {selected ? (
+                <>
+                  <h3 className="-mb-2 text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
+                    Verses in this image
+                  </h3>
+                  {parseUsfmReference(selected.passage_id) !== null ? (
+                    // Starts in the image's own language when the demo has a Bible in it;
+                    // the version picker lets the reader switch. The wrapper keeps the card
+                    // at its content height instead of growing to fill the column. On phones,
+                    // where the actions sit under it, it keeps a typical verse's height while
+                    // it loads, so Read in Bible and Share don't jump when the verse arrives.
+                    <div className="max-md:min-h-[16rem]">
+                      <BibleCard
+                        key={selected.id}
+                        reference={selected.passage_id}
+                        versionId={cardVersionId}
+                        onVersionChange={(versionId) =>
+                          setPickedVersion({ imageId: selected.id, versionId })
+                        }
+                        showVersionPicker
+                        maxWidth="100%"
+                      />
+                    </div>
+                  ) : null}
+                  <div className="mt-auto flex flex-wrap gap-3 pt-4">
+                    <Button
+                      className="h-12 flex-1 rounded-full text-base font-bold"
+                      disabled={parseUsfmReference(selected.passage_id) === null}
+                      onClick={() => onReadInBible(selected.passage_id, cardVersionId)}
+                    >
+                      <BookOpen aria-hidden="true" />
+                      Read in Bible
+                    </Button>
+                    <Button
+                      className="h-12 rounded-full text-base"
+                      variant="outline"
+                      onClick={() => void share(selected)}
+                    >
+                      <Share2 aria-hidden="true" />
+                      Share
+                    </Button>
+                  </div>
+                  <p role="status" className="text-sm text-muted-foreground">
+                    {actionMessage}
+                  </p>
+                </>
+              ) : null}
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </DestinationPage>
   );
 }

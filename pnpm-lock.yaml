@@ -86,6 +86,9 @@ importers:
 
   examples/vite-react:
     dependencies:
+      '@tanstack/react-query':
+        specifier: 5.101.4
+        version: 5.101.4(react@19.1.2)
       '@youversion/platform-react-ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -95,6 +98,12 @@ importers:
       clsx:
         specifier: 2.1.1
         version: 2.1.1
+      grab-bcv:
+        specifier: 0.1.11
+        version: 0.1.11
+      hls.js:
+        specifier: ^1.7.4
+        version: 1.7.4
       lucide-react:
         specifier: ^0.511.0
         version: 0.511.0(react@19.1.2)
@@ -112,7 +121,7 @@ importers:
         version: 3.3.1
     devDependencies:
       '@tailwindcss/vite':
-        specifier: ^4.1.15
+        specifier: ^4.2.1
         version: 4.2.1(vite@7.3.3(@types/node@24.11.0)(jiti@2.6.1)(lightningcss@1.31.1)(terser@5.44.0)(yaml@2.8.1))
       '@types/node':
         specifier: ^24.10.1
@@ -126,12 +135,15 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^5.1.1
         version: 5.1.4(vite@7.3.3(@types/node@24.11.0)(jiti@2.6.1)(lightningcss@1.31.1)(terser@5.44.0)(yaml@2.8.1))
+      playwright:
+        specifier: 1.56.1
+        version: 1.56.1
       shadcn:
         specifier: ^3.8.5
         version: 3.8.5(@types/node@24.11.0)(typescript@7.0.2)
       tailwindcss:
-        specifier: ^4.1.15
-        version: 4.1.15
+        specifier: ^4.2.1
+        version: 4.2.1
       tw-animate-css:
         specifier: ^1.4.0
         version: 1.4.0
@@ -4879,6 +4891,10 @@ packages:
     resolution: {integrity: sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==}
     engines: {node: '>= 0.4'}
 
+  grab-bcv@0.1.11:
+    resolution: {integrity: sha512-UuiHAsOzWE8Ea9ayqiiDlPJ7j167xBb17PH8v8fkWZr9WYQqb+AikoQlF7YtV6ul33UQuuH55YPidAhR4m0rwQ==}
+    engines: {node: '>=18.0.0'}
+
   graceful-fs@4.2.11:
     resolution: {integrity: sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ==}
 
@@ -4910,6 +4926,9 @@ packages:
 
   headers-polyfill@5.0.1:
     resolution: {integrity: sha512-1TJ6Fih/b8h5TIcv+1+Hw0PDQWJTKDKzFZzcKOiW1wJza3XoAQlkCuXLbymPYB8+ZQyw8mHvdw560e8zVFIWyA==}
+
+  hls.js@1.7.4:
+    resolution: {integrity: sha512-3GlxGdPvT2YHvQYOt+yOzT/DEior/qJVNIylHA77kgeoBTdQQqi70GwefNEUmHQeNGyjC8U62+bruqW/Tpm+tg==}
 
   hono@4.12.5:
     resolution: {integrity: sha512-3qq+FUBtlTHhtYxbxheZgY8NIFnkkC/MR8u5TTsr7YZ3wixryQ3cCwn3iZbg8p8B88iDBBAYSfZDS75t8MN7Vg==}
@@ -11953,6 +11972,8 @@ snapshots:
 
   gopd@1.2.0: {}
 
+  grab-bcv@0.1.11: {}
+
   graceful-fs@4.2.11: {}
 
   grapheme-splitter@1.0.4: {}
@@ -11975,6 +11996,8 @@ snapshots:
     dependencies:
       '@types/set-cookie-parser': 2.4.10
       set-cookie-parser: 3.1.0
+
+  hls.js@1.7.4: {}
 
   hono@4.12.5: {}
 
