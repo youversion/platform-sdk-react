@@ -288,6 +288,17 @@ export const WithHighlights: Story = {
   },
 };
 
+/**
+ * The sun, eyebrow, and reference form one lockup in the interface's
+ * direction, whatever direction the Scripture runs.
+ */
+async function expectReferenceInLockup(root: ShadowRoot, interfaceDirection: 'ltr' | 'rtl') {
+  const eyebrow = root.querySelector('[data-slot="eyebrow"]')?.getBoundingClientRect();
+  const reference = root.querySelector('[data-slot="reference"] bdi')?.getBoundingClientRect();
+  const edge = interfaceDirection === 'ltr' ? 'left' : 'right';
+  await expect(Math.abs((reference?.[edge] ?? Infinity) - (eyebrow?.[edge] ?? 0))).toBeLessThan(2);
+}
+
 export const RtlInterfaceWithLtrScripture: Story = {
   args: {
     versionId: 111,
@@ -313,6 +324,7 @@ export const RtlInterfaceWithLtrScripture: Story = {
     await expect(card).toHaveAttribute('dir', 'rtl');
     await expect(renderer).toHaveAttribute('dir', 'ltr');
     await expect(root.querySelector('[data-slot="copyright"]')).toHaveAttribute('dir', 'ltr');
+    await expectReferenceInLockup(root, 'rtl');
     await expect(icon?.getBoundingClientRect().left ?? 0).toBeGreaterThan(
       action?.getBoundingClientRect().left ?? 0,
     );
@@ -333,6 +345,37 @@ const arabicPassage = {
   reference: 'إشعياء 43:19',
 };
 
+const arabicScriptureHandlers = [
+  http.get('*/v1/bibles/111/passages/ISA.43.19', () => HttpResponse.json(arabicPassage)),
+  http.get('*/v1/bibles/111', () => HttpResponse.json(arabicVersion)),
+  ...globalHandlers,
+];
+
+/** An Arabic app showing Arabic Scripture: the whole card runs right to left. */
+export const RtlInterfaceAndScripture: Story = {
+  args: {
+    versionId: 111,
+  },
+  globals: {
+    interfaceDirection: 'rtl',
+    locale: 'ar',
+  },
+  tags: ['integration'],
+  parameters: {
+    msw: { handlers: arabicScriptureHandlers },
+  },
+  play: async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const canvas = within(await waitForShadowContent(root));
+    await canvas.findByText(/جميع الحقوق محفوظة/);
+
+    await expect(root.querySelector('section[data-yv-sdk]')).toHaveAttribute('dir', 'rtl');
+    await expect(root.querySelector('[data-slot="eyebrow"]')).toHaveTextContent('آية اليوم');
+    await expect(root.querySelector('[data-slot="copyright"]')).toHaveAttribute('dir', 'rtl');
+    await expectReferenceInLockup(root, 'rtl');
+  },
+};
+
 /**
  * RTL Scripture inside an LTR interface. The copyright follows the
  * Scripture's direction so it lines up with the verse it attributes.
@@ -348,13 +391,7 @@ export const RtlScriptureWithLtrInterface: Story = {
   },
   tags: ['integration'],
   parameters: {
-    msw: {
-      handlers: [
-        http.get('*/v1/bibles/111/passages/ISA.43.19', () => HttpResponse.json(arabicPassage)),
-        http.get('*/v1/bibles/111', () => HttpResponse.json(arabicVersion)),
-        ...globalHandlers,
-      ],
-    },
+    msw: { handlers: arabicScriptureHandlers },
   },
   play: async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
@@ -363,6 +400,7 @@ export const RtlScriptureWithLtrInterface: Story = {
 
     await expect(root.querySelector('section[data-yv-sdk]')).toHaveAttribute('dir', 'ltr');
     await expect(root.querySelector('[data-slot="copyright"]')).toHaveAttribute('dir', 'rtl');
+    await expectReferenceInLockup(root, 'ltr');
   },
 };
 

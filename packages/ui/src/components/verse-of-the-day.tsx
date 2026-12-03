@@ -245,6 +245,7 @@ function VerseOfTheDayImplementation({
             ) : null}
             <div className="yv:grow yv:flex yv:flex-col">
               <p
+                data-slot="eyebrow"
                 className={
                   'trim-both yv:line-clamp-1 yv:text-muted-foreground yv:uppercase yv:text-xs yv:font-medium yv:select-none'
                 }
@@ -252,11 +253,13 @@ function VerseOfTheDayImplementation({
                 {t('verseOfTheDay')}
               </p>
               {referenceText && !errorPassage && !errorVerseOfTheDay ? (
+                // The reference aligns with the eyebrow in the interface's
+                // direction; only its text runs in the Scripture's direction.
                 <p
-                  dir={resolvedScriptureDirection}
+                  data-slot="reference"
                   className="yv:text-black yv:dark:text-white yv:font-medium yv:text-sm"
                 >
-                  <bdi dir="auto">{referenceText}</bdi>
+                  <bdi dir={resolvedScriptureDirection}>{referenceText}</bdi>
                 </p>
               ) : null}
             </div>
