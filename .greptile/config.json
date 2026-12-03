@@ -14,8 +14,15 @@
     },
     {
       "id": "core-response-compatibility",
-      "scope": ["packages/core/src/**", "packages/core/package.json"],
-      "rule": "When an API parser, transform, public response type or public export changes, trace a documented payload or supported caller through it. For unintended breaks, cite the contract or fixture showing rejected data, lost fields, a caller that no longer type-checks or a supported import that no longer resolves. For an intentional breaking change, check that the major changeset explains who is affected and how to migrate. A sibling SDK difference alone does not establish a bug."
+      "scope": [
+        "packages/core/src/**",
+        "packages/core/package.json",
+        "packages/core/scripts/minify-browser-css.mjs",
+        "packages/core/tsup.config.ts",
+        "packages/core/tsconfig.build.json",
+        "packages/core/tsconfig.json"
+      ],
+      "rule": "When an API parser, transform, public response type or public export changes, trace a documented payload or supported caller through it. For build changes, trace a supported import through the exports map to the file the package ships. For unintended breaks, cite the contract or fixture showing rejected data, lost fields, a caller that no longer type-checks or a supported import that no longer resolves. For an intentional breaking change, check that the major changeset explains who is affected and how to migrate. A sibling SDK difference alone does not establish a bug."
     },
     {
       "id": "package-dependency-direction",
