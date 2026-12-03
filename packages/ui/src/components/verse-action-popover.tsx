@@ -174,6 +174,8 @@ type VerseActionPopoverProps = {
   actionItems?: readonly VerseActionPopoverItem[];
   /** Append Save to a custom action list when `onSave` is available. */
   includeSave?: boolean;
+  /** Number of distinct saved notes overlapping the selected verses. */
+  savedNoteCount?: number;
   onHighlight: (color: string) => void;
   onClearHighlight: (color: string) => void;
   /** Enables the Save action. The Reader opens its Notes composer here. */
@@ -203,13 +205,15 @@ type ActionButtonProps = {
   label: string;
   onClick: () => void;
   onClickCapture?: () => void;
+  description?: string;
 };
 
-function ActionButton({ icon, label, onClick, onClickCapture }: ActionButtonProps) {
+function ActionButton({ icon, label, onClick, onClickCapture, description }: ActionButtonProps) {
   return (
     <button
       type="button"
       aria-label={label}
+      aria-description={description}
       onClick={onClick}
       onClickCapture={onClickCapture}
       className={cn(
@@ -238,6 +242,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
   highlightsEnabled = true,
   actionItems,
   includeSave = false,
+  savedNoteCount = 0,
   onHighlight,
   onClearHighlight,
   onSave,
@@ -378,11 +383,16 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
     showCaret: !docked,
     colorCircles,
     actionItems: visibleActionItems,
+    savedNoteCount,
     scrollAllActions: actionItems !== undefined,
   };
   const frozenView = useRef(live);
   if (open) frozenView.current = live;
   const view = open ? live : frozenView.current;
+  const savedNoteCountLabel =
+    view.savedNoteCount > 0
+      ? new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language).format(view.savedNoteCount)
+      : undefined;
 
   // Radix renders no Anchor element when given a virtual ref. Use the actual
   // verse in that case, including the frozen anchor while closed, so document
@@ -623,7 +633,24 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                     return (
                       <ActionButton
                         key={item}
-                        icon={<BookmarkIcon className="yv:size-5" />}
+                        icon={
+                          <span className="yv:relative yv:inline-flex">
+                            <BookmarkIcon className="yv:size-5" />
+                            {savedNoteCountLabel && (
+                              <span
+                                data-slot="saved-note-count"
+                                className="yv:absolute yv:[inset-block-start:-0.375rem] yv:[inset-inline-end:-0.5rem] yv:flex yv:h-4 yv:min-w-4 yv:items-center yv:justify-center yv:rounded-full yv:bg-foreground yv:px-1 yv:text-[10px] yv:leading-none yv:text-background"
+                              >
+                                {savedNoteCountLabel}
+                              </span>
+                            )}
+                          </span>
+                        }
+                        description={
+                          savedNoteCountLabel
+                            ? `${t('notesPreviouslySaved')}: ${savedNoteCountLabel}`
+                            : undefined
+                        }
                         label={t('notesSave')}
                         onClick={() => onSave?.(focusRestoreTargetRef.current)}
                         onClickCapture={markOverlayAction}

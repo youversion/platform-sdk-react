@@ -50,6 +50,8 @@ export function BibleReaderNotesComposer({
   const focusBeforeDiscard = useRef<HTMLElement | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const hasChanges = hasNoteDraftChanges(draft);
+  // An interrupted save may already exist on the server and still needs a retry.
+  const canSave = hasChanges || draft.recovery !== undefined;
   const showInheritedColors = !draft.colorChanged && draft.color === (draft.initialColor ?? null);
   const selectedColors = new Set(
     (showInheritedColors ? draft.initialColors : undefined) ?? (draft.color ? [draft.color] : []),
@@ -123,7 +125,7 @@ export function BibleReaderNotesComposer({
           event.preventDefault();
           editorRef.current?.focus({ preventScroll: true });
         }}
-        className="yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:overflow-y-auto"
+        className="yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:rounded-[24px] yv:overflow-y-auto"
       >
         <div className="yv:flex yv:items-start yv:gap-3 yv:[margin-block-end:1rem]">
           {!confirmDiscard && <BookmarkIcon className="yv:shrink-0" aria-hidden="true" />}
@@ -180,20 +182,9 @@ export function BibleReaderNotesComposer({
           className={confirmDiscard ? 'yv:hidden' : 'yv:flex yv:flex-col yv:gap-4'}
           onSubmit={(event) => {
             event.preventDefault();
-            onSave();
+            if (canSave && !saving) onSave();
           }}
         >
-          <Textarea
-            ref={editorRef}
-            rows={1}
-            aria-label={t('notesPlaceholder')}
-            placeholder={t('notesPlaceholder')}
-            value={draft.text}
-            onInput={(event) => onChange({ text: event.currentTarget.value })}
-            readOnly={saving}
-            dir="auto"
-            className="yv:[min-block-size:3rem] yv:[max-block-size:calc(3lh+1.5rem)] yv:overflow-y-auto yv:resize-none yv:rounded-[8px] yv:border-0 yv:bg-secondary yv:p-3 yv:text-[13px] yv:font-medium yv:leading-snug yv:shadow-none yv:focus-visible:ring-1 yv:md:text-[13px]"
-          />
           <fieldset disabled={saving} className="yv:flex yv:flex-wrap yv:gap-2">
             <legend className="yv:sr-only">{t('highlightColorsAriaLabel')}</legend>
             {HIGHLIGHT_COLORS.map((color) => {
@@ -201,6 +192,7 @@ export function BibleReaderNotesComposer({
               return (
                 <HighlightColorCircle
                   key={color}
+                  size="large"
                   color={color}
                   selected={selected}
                   toggle
@@ -219,6 +211,7 @@ export function BibleReaderNotesComposer({
               .map((color) => (
                 <HighlightColorCircle
                   key={color}
+                  size="large"
                   color={color}
                   selected
                   toggle
@@ -228,16 +221,37 @@ export function BibleReaderNotesComposer({
                 />
               ))}
           </fieldset>
+          <Textarea
+            ref={editorRef}
+            rows={1}
+            aria-label={t('notesPlaceholder')}
+            placeholder={t('notesPlaceholder')}
+            value={draft.text}
+            onInput={(event) => onChange({ text: event.currentTarget.value })}
+            readOnly={saving}
+            dir="auto"
+            className="yv:[min-block-size:3rem] yv:[max-block-size:calc(3lh+1.5rem)] yv:overflow-y-auto yv:resize-none yv:rounded-[8px] yv:border-0 yv:bg-secondary yv:p-3 yv:text-[13px] yv:font-medium yv:leading-snug yv:shadow-none yv:focus-visible:ring-1 yv:md:text-[13px]"
+          />
           {failed && (
             <p role="alert" className="yv:text-sm yv:text-destructive">
               {t('generic.requestErrorBody')}
             </p>
           )}
           <div className="yv:flex yv:items-center yv:justify-between yv:gap-2">
-            <Button type="button" variant="ghost" disabled={saving} onClick={requestDismiss}>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={saving}
+              onClick={requestDismiss}
+              className="yv:[block-size:48px] yv:rounded-full yv:text-base"
+            >
               {t('cancel')}
             </Button>
-            <Button type="submit" disabled={saving}>
+            <Button
+              type="submit"
+              disabled={saving || !canSave}
+              className="yv:[block-size:48px] yv:[min-inline-size:81px] yv:rounded-full yv:px-6 yv:text-base"
+            >
               {t('notesSave')}
             </Button>
           </div>

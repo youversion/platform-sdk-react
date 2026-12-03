@@ -1247,6 +1247,9 @@ function Content() {
                 onSave={notes.available && selectionMatchesScope ? handleSaveNote : undefined}
                 onCopy={handleCopy}
                 onShare={handleShare}
+                savedNoteCount={
+                  selectionMatchesScope ? noteIndicators.getSavedNotes(selectedVerses).length : 0
+                }
                 includeSave={includeSave}
                 actionItems={verseActionItems?.map((item) =>
                   isBuiltInVerseAction(item)

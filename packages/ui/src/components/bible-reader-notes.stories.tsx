@@ -170,6 +170,11 @@ async function openComposer(root: ShadowRoot, reference: string) {
   return { overlays, composer: within(composer) };
 }
 
+async function dismissPristineComposer() {
+  const nativeKeys = await verifyNativeBrowserKey('{Escape}', () => Promise.resolve());
+  if (!nativeKeys) await userEvent.keyboard('{Escape}');
+}
+
 async function expectSwatchBorder(swatch: HTMLElement | undefined, expectedColor: string) {
   if (!swatch) throw new Error('Reader highlight swatch is missing');
   const { ownerDocument } = swatch;
@@ -239,13 +244,15 @@ export const SavePassage: Story = {
     await expect(composer.getByRole('textbox', { name: 'Add Note…' })).toHaveValue('');
     await expect(composer.getByRole('switch', { name: 'Visibility' })).not.toBeChecked();
     await expect(composer.getByRole('switch')).toHaveAccessibleDescription('Private');
+    await expect(composer.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await userEvent.click(composer.getByRole('switch'));
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await expect(await saved.promise).toEqual({
       authorization: 'Bearer notes-story-token',
       body: {
         request_id: expect.stringMatching(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i),
         content: '',
-        status: 'private',
+        status: 'public',
         passage: { bible_id: 111, passage_id: 'JHN.1.1+JHN.1.3-4' },
       },
     });
@@ -322,7 +329,9 @@ export const EditAndRetry: Story = {
     await fillEditor(editor, 'First thought ');
     editor.focus();
     await verifyNativeBrowserKey('{Shift>}{Tab}{/Shift}', async () => {
-      await expect(root.activeElement).toBe(composer.getByRole('switch'));
+      await expect(root.activeElement).toBe(
+        colors.getByRole('button', { name: 'Add purple highlight' }),
+      );
     });
     await verifyNativeBrowserKey('{Tab}', async () => {
       await expect(root.activeElement).toBe(editor);
@@ -541,8 +550,20 @@ export const ComposerWithSavedNotes: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement.ownerDocument.body);
     const composer = within(await page.findByRole('dialog', { name: 'Romans 5:2' }));
+    await waitFor(() => expect(composer.getByRole('button', { name: 'Cancel' })).toBeVisible());
+    await expect(composer.queryByRole('button', { name: 'Close' })).toBeNull();
+    const save = composer.getByRole('button', { name: 'Save' });
+    await expect(save).toBeVisible();
+    await expect(save).toBeDisabled();
     const editor = composer.getByRole<HTMLTextAreaElement>('textbox');
+    const colors = composer.getByRole('group', { name: 'Highlight colors' });
+    await expect(colors.getBoundingClientRect().bottom).toBeLessThan(
+      editor.getBoundingClientRect().top,
+    );
+    await expect(getComputedStyle(within(colors).getAllByRole('button')[0]!).width).toBe('36px');
+    await expect(getComputedStyle(editor.closest('[role=dialog]')!).borderRadius).toBe('24px');
     await fillEditor(editor, 'First line');
+    await expect(save).toBeEnabled();
     const singleLineHeight = editor.clientHeight;
     await fillEditor(editor, 'First line\nSecond line\nThird line');
     await waitFor(() => expect(editor.clientHeight).toBeGreaterThan(singleLineHeight));
@@ -557,9 +578,26 @@ export const ComposerWithSavedNotes: Story = {
     await waitFor(() => expect(editor.scrollTop).toBeGreaterThan(0));
     await expect(composer.getByRole('region', { name: 'Previously Saved' })).toBeVisible();
     await expect(composer.getByRole('button', { name: 'Save' })).toBeVisible();
+    await expect(composer.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    await expect(
+      composer.getByRole('button', { name: 'Save' }).getBoundingClientRect().height,
+    ).toBe(48);
 
     await fillEditor(editor, '');
     await waitFor(() => expect(editor.clientHeight).toBe(singleLineHeight));
+    await expect(composer.getByRole('region', { name: 'Previously Saved' })).toBeVisible();
+    await expect(composer.getByRole('button', { name: 'Save' })).toBeVisible();
+    await expect(save).toBeDisabled();
+    await userEvent.click(composer.getByRole('switch'));
+    await expect(save).toBeEnabled();
+    await expect(composer.getByRole('button', { name: 'Save' })).toBeVisible();
+    await expect(composer.getByRole('region', { name: 'Previously Saved' })).toBeVisible();
+    await userEvent.click(composer.getByRole('switch'));
+    await expect(save).toBeDisabled();
+    await userEvent.click(within(colors).getByRole('button', { name: 'Add green highlight' }));
+    await expect(save).toBeEnabled();
+    await userEvent.click(within(colors).getByRole('button', { name: 'Remove green highlight' }));
+    await expect(save).toBeDisabled();
   },
 };
 
@@ -676,6 +714,7 @@ export const OpensPreviouslySavedNotes: Story = {
     });
     await fillEditor(editor, 'New thought');
     await expect(drawer.getByRole('region', { name: spanish.notesPreviouslySaved })).toBeVisible();
+    await expect(drawer.getByRole('button', { name: spanish.notesSave })).toBeVisible();
     await expect(saved.getAllByRole('article')).toHaveLength(2);
     await fillEditor(editor, '');
     await expect(drawer.getByRole('region', { name: spanish.notesPreviouslySaved })).toBeVisible();
@@ -690,7 +729,7 @@ export const OpensPreviouslySavedNotes: Story = {
         name: spanish.removeHighlightAriaLabel.replace('{{color}}', spanish.highlightGreen),
       }),
     );
-    await userEvent.click(drawer.getByRole('button', { name: spanish.cancel }));
+    await dismissPristineComposer();
     await waitFor(() => expect(root.activeElement).toBe(secondMarker));
 
     await userEvent.click(firstMarker);
@@ -707,7 +746,7 @@ export const OpensPreviouslySavedNotes: Story = {
     await expect(
       firstDrawer.getByRole('region', { name: spanish.notesPreviouslySaved }),
     ).toBeVisible();
-    // Opening an already highlighted passage hasn't edited this new draft.
+    // Closing an untouched draft doesn't ask to discard.
     await userEvent.click(firstDrawer.getByRole('button', { name: spanish.cancel }));
     await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
 
@@ -721,6 +760,37 @@ export const OpensPreviouslySavedNotes: Story = {
     await userEvent.click(customDrawer.getByRole('button', { name: spanish.cancel }));
     await userEvent.click(overlays.getByRole('button', { name: spanish.notesDiscard }));
     await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+  }),
+};
+
+export const SavedNoteCount: Story = {
+  ...OpensPreviouslySavedNotes,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: withWritableSession(async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    await within(await readerVerse(root, 2)).findByRole('button');
+    // One gapped note spans verses 1, 2 and 4; verse 2 also has its own note.
+    for (const { toggle, count } of [
+      { toggle: [1], count: 1 },
+      { toggle: [4], count: 1 },
+      { toggle: [2], count: 2 },
+      { toggle: [1, 4], count: 2 },
+      { toggle: [3, 2], count: 0 },
+    ]) {
+      await selectVerses(root, toggle);
+      const overlays = await readerOverlays(root);
+      const actions = within(
+        await overlays.findByRole('dialog', { name: 'Acciones del versículo' }),
+      );
+      const save = actions.getByRole('button', { name: spanish.notesSave });
+      await waitFor(() => {
+        const badge = save.querySelector('[data-slot="saved-note-count"]');
+        return expect(badge?.textContent ?? '').toBe(count > 0 ? String(count) : '');
+      });
+      if (count > 0)
+        await expect(save).toHaveAccessibleDescription(`${spanish.notesPreviouslySaved}: ${count}`);
+      else await expect(save).not.toHaveAttribute('aria-description');
+    }
   }),
 };
 
@@ -787,7 +857,7 @@ export const ScrollableSavedNotes: Story = {
     await verifyNativeBrowserKey('{PageDown}', async () => {
       await waitFor(() => expect(dialog.scrollTop).toBeGreaterThan(0));
     });
-    await userEvent.click(composer.getByRole('button', { name: 'Cancel' }));
+    await dismissPristineComposer();
     await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull());
   }),
 };
@@ -1404,6 +1474,11 @@ export const MixedHighlightColors: Story = {
         colors.getByRole('button', { name: `Remove ${color} highlight` }),
       ).toHaveAttribute('aria-pressed', 'true');
     }
+    await expect(untouched.composer.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await fillEditor(
+      untouched.composer.getByRole<HTMLTextAreaElement>('textbox'),
+      'Keep the existing colors',
+    );
     await userEvent.click(untouched.composer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(untouched.overlays.queryByRole('dialog')).toBeNull());
     await expect(requests).toHaveLength(1);
@@ -1481,7 +1556,7 @@ export const RefreshHighlights: Story = {
         mixed.composer.getByRole('button', { name: `Remove ${color} highlight` }),
       ).toHaveAttribute('aria-pressed', 'true');
     }
-    await userEvent.click(mixed.composer.getByRole('button', { name: 'Cancel' }));
+    await dismissPristineComposer();
     await waitFor(() =>
       expect(mixed.overlays.queryByRole('dialog', { name: 'John 1:1-2' })).toBeNull(),
     );
@@ -1496,7 +1571,7 @@ export const RefreshHighlights: Story = {
     );
     await selectVerses(root, [1]);
     const untouched = await openComposer(root, 'John 1:1');
-    await userEvent.click(untouched.composer.getByRole('button', { name: 'Cancel' }));
+    await dismissPristineComposer();
     await waitFor(() =>
       expect(untouched.overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull(),
     );
@@ -1509,7 +1584,7 @@ export const RefreshHighlights: Story = {
     await expect(
       reopened.composer.getByRole('button', { name: 'Remove green highlight' }),
     ).toHaveAttribute('aria-pressed', 'true');
-    await userEvent.click(reopened.composer.getByRole('button', { name: 'Cancel' }));
+    await dismissPristineComposer();
     await waitFor(() =>
       expect(reopened.overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull(),
     );
@@ -1748,6 +1823,7 @@ export const RefreshDisplayedChapterAfterNavigation: Story = {
     );
     await selectVerses(root, [2]);
     const { overlays, composer } = await openComposer(root, 'John 1:2');
+    await userEvent.click(composer.getByRole('switch'));
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await expect((await noteSent.promise).passage).toEqual({
       bible_id: 111,
@@ -1808,9 +1884,13 @@ export const CancelRetainsDraftAcrossNavigation: Story = {
     const renderedPassage = () => root.querySelector('[data-slot="yv-bible-renderer"]');
     await selectVerses(root, [1, 4]);
     const { composer, overlays } = await openComposer(root, 'John 1:1, John 1:4');
+    await userEvent.click(composer.getByRole('switch'));
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(composer.getByRole('alert')).toBeVisible());
 
+    // Keep the pending save retryable even after reverting the local fields.
+    await userEvent.click(composer.getByRole('switch'));
+    await expect(composer.getByRole('button', { name: 'Save' })).toBeEnabled();
     navigation.request({ versionId: 111, passageId: 'JHN.3' });
     await waitFor(() => expect(renderedPassage()).toHaveTextContent('Nicodemus'));
     await userEvent.click(composer.getByRole('button', { name: 'Cancel' }));
@@ -1838,7 +1918,7 @@ export const CancelRetainsDraftAcrossNavigation: Story = {
       request_id: expect.stringMatching(/^[\da-f-]{36}$/i),
       passage: { bible_id: 111, passage_id: 'JHN.1.1+JHN.1.4' },
       content: '',
-      status: 'private',
+      status: 'public',
     };
     await expect(attempts).toEqual([request, request]);
     await expect(attempts[1]?.request_id).toBe(attempts[0]?.request_id);
@@ -2243,11 +2323,12 @@ export const ExplicitSignOutClearsTheRecoveredDraft: Story = {
       }
       const { composer } = await openComposer(root, 'John 1:1, John 1:4');
       await expect(composer.getByRole('textbox', { name: 'Add Note…' })).toHaveValue('');
+      await userEvent.click(composer.getByRole('switch'));
       await userEvent.click(composer.getByRole('button', { name: 'Save' }));
       await expect(await saved.promise).toEqual({
         request_id: expect.stringMatching(/^[\da-f-]{36}$/i),
         content: '',
-        status: 'private',
+        status: 'public',
         passage: { bible_id: 111, passage_id: 'JHN.1.1+JHN.1.4' },
       });
       await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
