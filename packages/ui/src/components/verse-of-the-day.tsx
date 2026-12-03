@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { BibleTextView } from '@/components/verse';
 import {
   DEFAULT_LICENSE_FREE_BIBLE_VERSION,
+  getPassageAttribution,
   type Highlight,
   type TextDirection,
 } from '@youversion/platform-core';
@@ -185,6 +186,10 @@ function VerseOfTheDayImplementation({
   const theme = background || providerTheme;
 
   const isLoading = loadingPassage || loadingVerseOfTheDay || loadingVersion;
+  const attribution =
+    !isLoading && !errorPassage && !errorVerseOfTheDay && version
+      ? getPassageAttribution(version)
+      : null;
 
   // Latched at this component's first mount, not at BibleTextView's. VOTD
   // delays mounting the child until load finishes; latching only there would
@@ -307,6 +312,16 @@ function VerseOfTheDayImplementation({
               </ReuseShadowBoundary>
             )}
           </AnimatedHeight>
+
+          {attribution ? (
+            <p
+              data-slot="copyright"
+              dir={resolvedScriptureDirection}
+              className="yv:whitespace-pre-line yv:text-[0.625rem] yv:leading-[1.2] yv:font-semibold yv:text-muted-foreground"
+            >
+              <bdi dir="auto">{attribution.text}</bdi>
+            </p>
+          ) : null}
 
           {showBibleAppAttribution ? (
             <div

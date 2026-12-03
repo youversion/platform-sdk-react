@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, within, userEvent, spyOn } from 'storybook/test';
+import { http, HttpResponse } from 'msw';
 
 import { VerseOfTheDay } from './verse-of-the-day';
 import {
@@ -12,6 +13,7 @@ import { ScriptureStoryDataProvider } from '@/test/scripture-story-data';
 import { createVotdRecovery } from '@/test/shadow-recovery-mocks';
 import { ShadowRecoveryStoryProvider } from '@/test/shadow-recovery-provider';
 import { globalHandlers } from '@/test/mocks/handlers';
+import mockBibles from '@/test/mock-data/bibles.json';
 
 const votdRecovery = createVotdRecovery();
 
@@ -269,6 +271,7 @@ export const Large: Story = {
 
 export const Minimal: Story = {
   args: {
+    versionId: 111,
     showSunIcon: false,
     showShareButton: false,
     showBibleAppAttribution: false,
@@ -309,9 +312,57 @@ export const RtlInterfaceWithLtrScripture: Story = {
 
     await expect(card).toHaveAttribute('dir', 'rtl');
     await expect(renderer).toHaveAttribute('dir', 'ltr');
+    await expect(root.querySelector('[data-slot="copyright"]')).toHaveAttribute('dir', 'ltr');
     await expect(icon?.getBoundingClientRect().left ?? 0).toBeGreaterThan(
       action?.getBoundingClientRect().left ?? 0,
     );
+  },
+};
+
+const arabicVersion = {
+  ...mockBibles.individual['111'],
+  localized_abbreviation: 'SVD',
+  language_tag: 'ar',
+  copyright: 'الكتاب المقدس، ترجمة فان دايك\nجميع الحقوق محفوظة لجمعية الكتاب المقدس',
+};
+
+const arabicPassage = {
+  id: 'ISA.43.19',
+  content:
+    '<div dir="rtl"><div class="p"><span class="v" v="19">19</span>هأَنَذَا صَانِعٌ أَمْرًا جَدِيدًا. الآنَ يَنْبُتُ. أَلاَ تَعْرِفُونَهُ؟ أَجْعَلُ فِي الْبَرِّيَّةِ طَرِيقًا، فِي الْقَفْرِ أَنْهَارًا.</div></div>',
+  reference: 'إشعياء 43:19',
+};
+
+/**
+ * RTL Scripture inside an LTR interface. The copyright follows the
+ * Scripture's direction so it lines up with the verse it attributes.
+ */
+export const RtlScriptureWithLtrInterface: Story = {
+  args: {
+    versionId: 111,
+    size: 'lg',
+  },
+  globals: {
+    interfaceDirection: 'ltr',
+    locale: 'en',
+  },
+  tags: ['integration'],
+  parameters: {
+    msw: {
+      handlers: [
+        http.get('*/v1/bibles/111/passages/ISA.43.19', () => HttpResponse.json(arabicPassage)),
+        http.get('*/v1/bibles/111', () => HttpResponse.json(arabicVersion)),
+        ...globalHandlers,
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const canvas = within(await waitForShadowContent(root));
+    await canvas.findByText(/جميع الحقوق محفوظة/);
+
+    await expect(root.querySelector('section[data-yv-sdk]')).toHaveAttribute('dir', 'ltr');
+    await expect(root.querySelector('[data-slot="copyright"]')).toHaveAttribute('dir', 'rtl');
   },
 };
 
