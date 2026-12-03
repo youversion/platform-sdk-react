@@ -7,6 +7,7 @@ import { YouVersionUserInfoJSONSchema, type YouVersionUserInfoJSON } from './sch
 import { parsePermissionList } from './permissions';
 import type { AuthenticationScopes } from './types';
 import { versionFilterState } from './version-filter-state';
+import { getInstallationId, setInstallationId } from './installation-id';
 import { getLocalStorage, removeStorageItem, setStorageItem } from './web-storage';
 import {
   clearOAuthHandoff,
@@ -55,34 +56,11 @@ function invalidateAuthorization(storage: Storage | null, state: string | null |
  */
 export class YouVersionPlatformConfiguration {
   private static _appKey: string | null = null;
-  private static _installationId: string | null = null;
   private static _apiHost: string = 'api.youversion.com';
   private static _refreshTokenKey: string | null = null;
   private static _expiryDateKey: string | null = null;
   private static _signInPromptMessage: string | undefined = undefined;
   private static _appName: string | undefined = undefined;
-
-  private static getOrSetInstallationId(): string {
-    const storage = getLocalStorage();
-    // An id that can't be persisted isn't an installation id — it would be a
-    // fresh value per process, shared by every user of an SSR server. Callers
-    // treat '' as absent and omit the header.
-    if (!storage) {
-      return '';
-    }
-
-    const existingId = storage.getItem('x-yvp-installation-id');
-    if (existingId) {
-      return existingId;
-    }
-
-    const newId = globalThis.crypto?.randomUUID
-      ? globalThis.crypto.randomUUID()
-      : `yvp-${new Date().toISOString()}-${Math.random().toString(36).slice(2, 10)}`;
-    // A store that rejects the write (Safari private mode) leaves us just as
-    // unable to persist as no store at all.
-    return setStorageItem(storage, 'x-yvp-installation-id', newId) ? newId : '';
-  }
 
   /**
    * Persists the session tokens; a `null` value clears the corresponding key.
@@ -431,14 +409,11 @@ export class YouVersionPlatformConfiguration {
   }
 
   static get installationId(): string {
-    if (!this._installationId) {
-      this._installationId = this.getOrSetInstallationId();
-    }
-    return this._installationId;
+    return getInstallationId();
   }
 
   static set installationId(value: string | null) {
-    this._installationId = value || this.getOrSetInstallationId();
+    setInstallationId(value);
   }
 
   static get apiHost(): string {

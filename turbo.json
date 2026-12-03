@@ -17,7 +17,9 @@
         "VITE_YVP_AUTH_REDIRECT_URL",
         "VITE_YVP_API_TIMEOUT_MS",
         "VITE_YVP_DEFAULT_LANGUAGE_ID",
-        "VITE_YVP_LOCALE"
+        "VITE_YVP_LOCALE",
+        "VITE_YVP_VIDEO_ORGANIZATION_ID",
+        "YVP_VIDEO_ORGANIZATION_ID"
       ],
       "cache": true
     },
@@ -32,7 +34,9 @@
         "VITE_YVP_AUTH_REDIRECT_URL",
         "VITE_YVP_API_TIMEOUT_MS",
         "VITE_YVP_DEFAULT_LANGUAGE_ID",
-        "VITE_YVP_LOCALE"
+        "VITE_YVP_LOCALE",
+        "VITE_YVP_VIDEO_ORGANIZATION_ID",
+        "YVP_VIDEO_ORGANIZATION_ID"
       ],
       "cache": false,
       "persistent": true

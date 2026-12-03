@@ -29,6 +29,7 @@ export function ThemeProvider({
     const applyTheme = (resolved: 'light' | 'dark') => {
       root.classList.remove('light', 'dark');
       root.classList.add(resolved);
+      root.dataset.theme = resolved;
     };
 
     if (theme !== 'system') {

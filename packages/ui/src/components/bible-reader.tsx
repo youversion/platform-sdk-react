@@ -1149,6 +1149,7 @@ function Content() {
           activeElement === event.currentTarget.ownerDocument.body ? null : activeElement;
       }}
     >
+      {/* The SDK preflight gives every element the sans font, so each <bdi> names the serif. */}
       <h1
         dir={resolvedScriptureDirection}
         className="yv:flex yv:gap-2 yv:flex-col yv:justify-center yv:items-center yv:text-muted-foreground yv:font-medium"
@@ -1159,13 +1160,17 @@ function Content() {
           )}
         >
           {bookData?.title ? (
-            <bdi dir="auto">{bookData.title}</bdi>
+            <bdi dir="auto" className="yv:font-serif">
+              {bookData.title}
+            </bdi>
           ) : (
             <LoaderIcon className="yv:size-6 yv:animate-spin yv:text-muted-foreground" />
           )}
         </span>
         <span className="yv:font-serif yv:leading-none yv:block yv:text-[2.5rem] yv:font-normal yv:tabular-nums">
-          <bdi dir="auto">{chapterLabel || chapter || '-'}</bdi>
+          <bdi dir="auto" className="yv:font-serif">
+            {chapterLabel || chapter || '-'}
+          </bdi>
         </span>
       </h1>
 

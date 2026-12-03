@@ -189,8 +189,58 @@ function checkScopes(params, expected) {
   assert.deepEqual(params.get('scope').split(' ').sort(), [...expected].sort());
 }
 
-const hostedButton = (source) => source.locator('header').getByRole('button', { name: /sign in/i });
-const signedInAs = (source, name) => source.locator('header').getByText(name, { exact: true });
+// The app's account controls live on its Profile screen. Screens switch by hash, which keeps the
+// reader mounted with its selection, so these helpers visit Profile and return to Bible.
+const appOrigin = new URL(app).origin;
+
+async function onProfile(source, target) {
+  const deadline = Date.now() + 8_000;
+  for (;;) {
+    try {
+      // Retry across OAuth redirects, which replace the document mid-check.
+      await source.evaluate((origin) => {
+        if (window.location.origin === origin && window.location.hash !== '#/profile')
+          window.location.hash = '#/profile';
+      }, appOrigin);
+      await target(source).waitFor({ timeout: 500 });
+      return;
+    } catch (error) {
+      if (Date.now() > deadline) throw error;
+    }
+  }
+}
+
+async function toBible(source) {
+  await source.evaluate(() => {
+    window.location.hash = '#/bible';
+  });
+}
+
+const signInButton = (source) =>
+  source.getByRole('button', { name: /sign in/i }).and(source.locator('button:enabled'));
+const signOutButton = (source) => source.getByRole('button', { name: 'Sign out' });
+
+async function signedOut(source) {
+  await onProfile(source, signInButton);
+  await toBible(source);
+}
+
+async function signedInAs(source, name) {
+  await onProfile(source, (page) => page.getByText(name, { exact: true }).first());
+  await toBible(source);
+}
+
+async function signIn(source) {
+  await onProfile(source, signInButton);
+  await signInButton(source).click();
+}
+
+async function signOut(source) {
+  await onProfile(source, signOutButton);
+  await signOutButton(source).click();
+  await signedOut(source);
+}
+
 const menu = (source) => source.getByRole('dialog', { name: 'Verse actions' });
 const editor = (source) => source.getByRole('textbox', { name: 'Add Note…' });
 const composer = (source, reference) =>
@@ -212,7 +262,7 @@ async function beginNote(source) {
 }
 
 const readerScopes = ['openid', 'profile', 'read_notes', 'write_notes'];
-const navbarScopes = ['openid', 'profile', 'email'];
+const profileScopes = ['openid', 'profile', 'email'];
 
 try {
   await page.goto(app, { waitUntil: 'domcontentloaded' });
@@ -250,9 +300,9 @@ try {
   checkScopes(highlightParams, readerScopes);
   assert.equal(highlightParams.get('requested_permissions'), 'highlights');
   await competing.waitForURL(/error=access_denied/);
-  await hostedButton(competing).and(competing.locator('button:enabled')).waitFor();
+  await signedOut(competing);
   await competing.goto(app, { waitUntil: 'domcontentloaded' });
-  await hostedButton(competing).waitFor();
+  await signedOut(competing);
   await selectVerses(competing, [4, 2]);
   await beginNote(competing);
   const noteAuthorized = prepareSignIn(competing, writer);
@@ -272,14 +322,13 @@ try {
   );
   assert.deepEqual(highlightWrites, []);
   await composer(competing, 'John 1:2, John 1:4').getByRole('button', { name: 'Cancel' }).click();
-  await competing.locator('header').getByRole('button', { name: 'Sign out' }).click();
-  await hostedButton(competing).waitFor();
+  await signOut(competing);
   await competing.close();
 
-  const navbar = prepareSignIn(page, alice);
-  await hostedButton(page).click();
-  checkScopes(await navbar, navbarScopes);
-  await signedInAs(page, 'Alice').waitFor();
+  const profile = prepareSignIn(page, alice);
+  await signIn(page);
+  checkScopes(await profile, profileScopes);
+  await signedInAs(page, 'Alice');
   assert.equal(await editor(page).count(), 0);
 
   // A successful OAuth return that only grants read_notes cannot open a writer.
@@ -309,7 +358,7 @@ try {
       url.searchParams.get('state') === unavailableParams.get('state'),
   );
   await page.waitForLoadState('domcontentloaded');
-  await signedInAs(page, 'Alice').waitFor();
+  await signedInAs(page, 'Alice');
   await menu(page).waitFor();
   assert.deepEqual(await selectedVerses(page), [1, 4]);
   assert.equal(notes.length, 0);
@@ -317,30 +366,29 @@ try {
   // Alice's old authorization comes back after Bob replaces her session in another tab.
   const other = await context.newPage();
   await other.goto(app, { waitUntil: 'domcontentloaded' });
-  await signedInAs(other, 'Alice').waitFor();
+  await signedInAs(other, 'Alice');
   const releaseOld = Promise.withResolvers();
   const stale = prepareSignIn(page, { ...alice, granted: writer.granted }, releaseOld.promise);
   const continueOld = menu(page)
     .getByRole('button', { name: 'Save', exact: true })
     .click({ noWaitAfter: true });
   checkScopes(await stale, readerScopes);
-  await other.locator('header').getByRole('button', { name: 'Sign out' }).click();
+  await signOut(other);
   const replacement = prepareSignIn(other, bob);
-  await hostedButton(other).click();
-  checkScopes(await replacement, navbarScopes);
-  await signedInAs(other, 'Bob').waitFor();
+  await signIn(other);
+  checkScopes(await replacement, profileScopes);
+  await signedInAs(other, 'Bob');
   releaseOld.resolve();
   await continueOld;
   await page.waitForURL(/code=/);
-  await signedInAs(page, 'Bob').waitFor();
+  await signedInAs(page, 'Bob');
   assert.equal(await editor(page).count(), 0);
   assert.equal(notes.length, 0);
 
-  // Custom actions can opt into Notes while keeping their existing actions.
-  await page.getByRole('button', { name: 'Show custom actions' }).click();
   // Bob's successful grant resumes his exact new selection and waits for Save.
   await selectVerses(page, [4, 2]);
-  assert.equal(await menu(page).getByRole('button', { name: 'Mark verses' }).count(), 1);
+  // The app's custom action list opts into Notes while keeping its own action.
+  assert.equal(await menu(page).getByRole('button', { name: 'Custom Action' }).count(), 1);
   const accepted = prepareSignIn(page, writer);
   await beginNote(page);
   checkScopes(await accepted, readerScopes);
@@ -372,7 +420,7 @@ try {
   await beginNote(page);
   await editor(page).fill('Draft from the ended Bob session');
   await page.evaluate(() => window.delayStorageEvents());
-  await other.locator('header').getByRole('button', { name: 'Sign out' }).click();
+  await signOut(other);
   await selectVerses(other, [1]);
   await beginNote(other);
   const signedInAgain = prepareSignIn(other, {
@@ -387,20 +435,20 @@ try {
   assert.equal(await editor(page).inputValue(), 'Draft from the ended Bob session');
   assert.ok(await page.evaluate(() => window.deliverStorageEvents()), 'Expected queued sign-out');
   await editor(page).waitFor({ state: 'hidden' });
-  await signedInAs(page, 'Bob').waitFor();
+  await signedInAs(page, 'Bob');
   assert.deepEqual(await selectedVerses(page), []);
 
   await selectVerses(page, [2]);
   await beginNote(page);
   assert.equal(await editor(page).inputValue(), '');
   await editor(page).fill('Unsaved Bob draft');
-  await other.locator('header').getByRole('button', { name: 'Sign out' }).click();
+  await signOut(other);
   await editor(page).waitFor({ state: 'hidden' });
-  await hostedButton(page).waitFor();
+  await signedOut(page);
   assert.equal(notes.length, 1);
 
   console.log(
-    'Reader Notes smoke passed (configured callback route, decline, competing highlight intent, token-service recovery, exact create, stale callback, same-account re-sign-in, sign-out, navbar scopes, and narrow layout).',
+    'Reader Notes smoke passed (configured callback route, decline, competing highlight intent, token-service recovery, exact create, stale callback, same-account re-sign-in, sign-out, Profile scopes, and narrow layout).',
   );
 } finally {
   await browser.close();
