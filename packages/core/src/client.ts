@@ -1,6 +1,7 @@
 import * as z from 'zod/mini';
 import { object } from './schemas/object';
 import type { ApiConfig } from './types';
+import { getInstallationId } from './installation-id';
 import { SDK_VERSION_HEADER_NAME, buildSdkVersionHeaderValue } from './version';
 
 type PrimitiveQueryParam = string | number | boolean;
@@ -65,10 +66,11 @@ export class ApiClient {
     }
     this.baseURL = 'https://' + apiHost;
     this.timeout = config.timeout || 10000;
+    const installationId = config.installationId || getInstallationId();
     this.defaultHeaders = {
       'Content-Type': 'application/json',
       'X-YVP-App-Key': this.config.appKey,
-      'X-YVP-Installation-Id': this.config.installationId || 'web-sdk-default',
+      ...(installationId && { 'X-YVP-Installation-Id': installationId }),
       [SDK_VERSION_HEADER_NAME]: buildSdkVersionHeaderValue(),
       ...config.additionalHeaders,
     };
