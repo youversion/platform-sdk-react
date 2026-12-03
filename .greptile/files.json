@@ -30,7 +30,7 @@
     },
     {
       "path": "packages/core/AGENTS.md",
-      "scope": ["packages/core/src/**"],
+      "scope": ["packages/core/src/**", "packages/core/package.json"],
       "description": "Schema-first API validation and environment-specific entry points."
     },
     {

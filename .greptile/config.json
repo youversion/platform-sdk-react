@@ -14,8 +14,8 @@
     },
     {
       "id": "core-response-compatibility",
-      "scope": ["packages/core/src/**"],
-      "rule": "When an API parser, transform or public response type changes, trace a documented payload or supported caller through it. For unintended breaks, cite the affected method and the contract or fixture showing rejected data, lost fields or a caller that no longer type-checks. For an intentional breaking change, check that the major changeset explains who is affected and how to migrate. A sibling SDK difference alone does not establish a bug."
+      "scope": ["packages/core/src/**", "packages/core/package.json"],
+      "rule": "When an API parser, transform, public response type or public export changes, trace a documented payload or supported caller through it. For unintended breaks, cite the contract or fixture showing rejected data, lost fields, a caller that no longer type-checks or a supported import that no longer resolves. For an intentional breaking change, check that the major changeset explains who is affected and how to migrate. A sibling SDK difference alone does not establish a bug."
     },
     {
       "id": "package-dependency-direction",
