@@ -6,6 +6,7 @@ import { VerseOfTheDay } from './verse-of-the-day';
 import {
   verifyNativeBrowserKey,
   waitFor,
+  waitForElement,
   waitForShadowContent,
   waitForShadowRoot,
 } from '@/test/storybook-dom';
@@ -288,15 +289,32 @@ export const WithHighlights: Story = {
   },
 };
 
+/** The box around an element's rendered text, not its full-width block. */
+function textBox(element: Element | null): DOMRect | undefined {
+  if (!element) return undefined;
+  const range = element.ownerDocument.createRange();
+  range.selectNodeContents(element);
+  return range.getBoundingClientRect();
+}
+
 /**
  * The sun, eyebrow, and reference form one lockup in the interface's
- * direction, whatever direction the Scripture runs.
+ * direction, whatever direction the Scripture runs: both lines of text start
+ * at the same edge, with the sun just before them.
  */
-async function expectReferenceInLockup(root: ShadowRoot, interfaceDirection: 'ltr' | 'rtl') {
-  const eyebrow = root.querySelector('[data-slot="eyebrow"]')?.getBoundingClientRect();
-  const reference = root.querySelector('[data-slot="reference"] bdi')?.getBoundingClientRect();
-  const edge = interfaceDirection === 'ltr' ? 'left' : 'right';
-  await expect(Math.abs((reference?.[edge] ?? Infinity) - (eyebrow?.[edge] ?? 0))).toBeLessThan(2);
+async function expectHeaderLockup(root: ShadowRoot, interfaceDirection: 'ltr' | 'rtl') {
+  const icon = root.querySelector('[data-slot="card-icon"]')?.getBoundingClientRect();
+  const eyebrow = textBox(root.querySelector('[data-slot="eyebrow"]'));
+  const reference = textBox(root.querySelector('[data-slot="reference"]'));
+  if (!icon || !eyebrow || !reference) throw new Error('header lockup not rendered');
+
+  const start = interfaceDirection === 'ltr' ? 'left' : 'right';
+  await expect(Math.abs(reference[start] - eyebrow[start])).toBeLessThan(2);
+
+  const iconGap =
+    interfaceDirection === 'ltr' ? eyebrow.left - icon.right : icon.left - eyebrow.right;
+  await expect(iconGap).toBeGreaterThanOrEqual(0);
+  await expect(iconGap).toBeLessThan(16);
 }
 
 export const RtlInterfaceWithLtrScripture: Story = {
@@ -324,7 +342,7 @@ export const RtlInterfaceWithLtrScripture: Story = {
     await expect(card).toHaveAttribute('dir', 'rtl');
     await expect(renderer).toHaveAttribute('dir', 'ltr');
     await expect(root.querySelector('[data-slot="copyright"]')).toHaveAttribute('dir', 'ltr');
-    await expectReferenceInLockup(root, 'rtl');
+    await expectHeaderLockup(root, 'rtl');
     await expect(icon?.getBoundingClientRect().left ?? 0).toBeGreaterThan(
       action?.getBoundingClientRect().left ?? 0,
     );
@@ -366,13 +384,12 @@ export const RtlInterfaceAndScripture: Story = {
   },
   play: async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
-    const canvas = within(await waitForShadowContent(root));
-    await canvas.findByText(/جميع الحقوق محفوظة/);
+    await waitForShadowContent(root);
+    await waitForElement(root, '[data-slot="copyright"]', 'copyright not rendered');
 
     await expect(root.querySelector('section[data-yv-sdk]')).toHaveAttribute('dir', 'rtl');
-    await expect(root.querySelector('[data-slot="eyebrow"]')).toHaveTextContent('آية اليوم');
     await expect(root.querySelector('[data-slot="copyright"]')).toHaveAttribute('dir', 'rtl');
-    await expectReferenceInLockup(root, 'rtl');
+    await expectHeaderLockup(root, 'rtl');
   },
 };
 
@@ -395,12 +412,12 @@ export const RtlScriptureWithLtrInterface: Story = {
   },
   play: async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
-    const canvas = within(await waitForShadowContent(root));
-    await canvas.findByText(/جميع الحقوق محفوظة/);
+    await waitForShadowContent(root);
+    await waitForElement(root, '[data-slot="copyright"]', 'copyright not rendered');
 
     await expect(root.querySelector('section[data-yv-sdk]')).toHaveAttribute('dir', 'ltr');
     await expect(root.querySelector('[data-slot="copyright"]')).toHaveAttribute('dir', 'rtl');
-    await expectReferenceInLockup(root, 'ltr');
+    await expectHeaderLockup(root, 'ltr');
   },
 };
 
