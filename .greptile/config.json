@@ -4,7 +4,12 @@
   "rules": [
     {
       "id": "test-proves-claimed-behavior",
-      "scope": ["packages/**/*.test.ts", "packages/**/*.test.tsx", "packages/**/*.stories.tsx"],
+      "scope": [
+        "packages/**/*.test.ts",
+        "packages/**/*.test.tsx",
+        "packages/**/*.stories.tsx",
+        "examples/vite-react/e2e/**/*.spec.js"
+      ],
       "rule": "For a changed regression assertion, show a specific broken behavior that would still satisfy it and the smallest observable check that distinguishes the two. If the existing journey already distinguishes them, leave no comment."
     },
     {

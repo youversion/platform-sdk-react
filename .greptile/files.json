@@ -20,7 +20,12 @@
     },
     {
       "path": "docs/testing.md",
-      "scope": ["packages/**/*.test.ts", "packages/**/*.test.tsx", "packages/**/*.stories.tsx"],
+      "scope": [
+        "packages/**/*.test.ts",
+        "packages/**/*.test.tsx",
+        "packages/**/*.stories.tsx",
+        "examples/vite-react/e2e/**/*.spec.js"
+      ],
       "description": "Observable contracts and package-specific test boundaries."
     },
     {
