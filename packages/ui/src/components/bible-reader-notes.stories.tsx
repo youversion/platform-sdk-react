@@ -514,7 +514,13 @@ export const SavedNoteCards: Story = {
   ),
 };
 
-function SavedNotesComposerPreview({ theme }: { theme: 'light' | 'dark' }) {
+function SavedNotesComposerPreview({
+  theme,
+  savedNotes = savedNotesPreview,
+}: {
+  theme: 'light' | 'dark';
+  savedNotes?: AttachedNote[];
+}) {
   const [draft, setDraft] = useState<NoteDraft>({
     selection: { versionId: 111, book: 'ROM', chapter: '5', verses: [2], reference: 'Romans 5:2' },
     requestId: '12b88fba-ce03-4334-b695-5deec7ef0af0',
@@ -535,7 +541,7 @@ function SavedNotesComposerPreview({ theme }: { theme: 'light' | 'dark' }) {
         failed={false}
         theme={theme}
         restoreFocusTarget={null}
-        savedNotes={savedNotesPreview}
+        savedNotes={savedNotes}
         bookName="Romans"
       />
     </>
@@ -598,6 +604,71 @@ export const ComposerWithSavedNotes: Story = {
     await expect(save).toBeEnabled();
     await userEvent.click(within(colors).getByRole('button', { name: 'Remove green highlight' }));
     await expect(save).toBeDisabled();
+  },
+};
+
+const expandableSavedNotesPreview = [
+  { id: 'long-note', lines: 10 },
+  { id: 'short-note', lines: 1 },
+  { id: 'six-line-note', lines: 6 },
+  { id: 'another-long-note', lines: 9 },
+].map(
+  ({ id, lines }): AttachedNote => ({
+    note: {
+      ...rangeNote,
+      id,
+      status: 'private',
+      passage: { version_id: 111, passage_id: 'ROM.5.2' },
+      content: Array.from({ length: lines }, (_, index) => `${id} line ${index + 1}`).join('\n'),
+    },
+    verses: [2],
+  }),
+);
+
+export const ExpandableNoteHistory: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  render: (_args, { globals }) => (
+    <SavedNotesComposerPreview
+      theme={globals.theme === 'dark' ? 'dark' : 'light'}
+      savedNotes={expandableSavedNotesPreview}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    const composer = within(await page.findByRole('dialog', { name: 'Romans 5:2' }));
+    const cards = composer.getAllByRole('article');
+    const first = within(cards[0]!);
+    const short = within(cards[1]!);
+    const boundary = within(cards[2]!);
+    const other = within(cards[3]!);
+    const text = first.getByText(/long-note line 1/);
+    const lineHeight = Number.parseFloat(getComputedStyle(text).lineHeight);
+    await expect(Math.abs(text.clientHeight - lineHeight * 6)).toBeLessThanOrEqual(1);
+    await expect(text.scrollHeight).toBeGreaterThan(text.clientHeight);
+    const more = first.getByRole('button', { name: 'More' });
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await expect(more).toHaveAttribute('aria-controls', text.id);
+    await expect(short.queryByRole('button', { name: 'More' })).toBeNull();
+    await expect(boundary.queryByRole('button', { name: 'More' })).toBeNull();
+
+    const editor = composer.getByRole<HTMLTextAreaElement>('textbox');
+    await fillEditor(editor, 'Keep this unsaved thought');
+    await userEvent.click(more);
+    await waitFor(() => expect(first.queryByRole('button', { name: 'More' })).toBeNull());
+    await expect(text.clientHeight).toBe(text.scrollHeight);
+    await expect(canvasElement.ownerDocument.activeElement).toBe(text);
+    await expect(editor).toHaveValue('Keep this unsaved thought');
+    await expect(other.getByRole('button', { name: 'More' })).toBeVisible();
+
+    const otherMore = other.getByRole('button', { name: 'More' });
+    otherMore.focus();
+    const nativeKey = await verifyNativeBrowserKey('{Enter}', () =>
+      waitFor(() => expect(other.queryByRole('button', { name: 'More' })).toBeNull()),
+    );
+    if (!nativeKey) await userEvent.click(otherMore);
+    const otherText = other.getByText(/another-long-note line 1/);
+    await expect(otherText.clientHeight).toBe(otherText.scrollHeight);
+    await expect(composer.getByRole('button', { name: 'Save' })).toBeEnabled();
   },
 };
 

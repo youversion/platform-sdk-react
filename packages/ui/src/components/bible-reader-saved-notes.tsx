@@ -1,10 +1,11 @@
 'use client';
 
-import { useId, type ReactElement } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { highlightFillColorMix } from '@/lib/highlight-colors';
 import { buildVerseReference } from '@/lib/verse-share';
+import { cn } from '@/lib/utils';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
@@ -33,6 +34,57 @@ function relativeAge(created: string, locale: string) {
           )
         : label,
   };
+}
+
+function SavedNoteText({ text, moreLabel }: { text: string; moreLabel: string }): ReactElement {
+  const textId = useId();
+  const textRef = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [truncated, setTruncated] = useState(false);
+
+  useLayoutEffect(() => {
+    const paragraph = textRef.current;
+    if (!paragraph || expanded) return;
+    const measure = () => setTruncated(paragraph.scrollHeight > paragraph.clientHeight + 1);
+    measure();
+    if (!('ResizeObserver' in globalThis)) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(paragraph);
+    return () => observer.disconnect();
+  }, [text, expanded]);
+
+  useLayoutEffect(() => {
+    if (expanded) textRef.current?.focus({ preventScroll: true });
+  }, [expanded]);
+
+  return (
+    <div className="yv:rounded-[8px] yv:bg-(--yv-gray-10) yv:p-4 yv:dark:bg-muted">
+      <p
+        ref={textRef}
+        id={textId}
+        dir="auto"
+        tabIndex={expanded ? -1 : undefined}
+        className={cn(
+          'yv:text-base yv:leading-6 yv:whitespace-pre-wrap yv:[overflow-wrap:anywhere] yv:focus:outline-none',
+          !expanded && 'yv:line-clamp-6',
+        )}
+      >
+        {text}
+      </p>
+      {!expanded && truncated && (
+        <Button
+          type="button"
+          variant="link"
+          aria-expanded={false}
+          aria-controls={textId}
+          className="yv:[margin-block-start:0.5rem] yv:[block-size:auto] yv:[min-block-size:24px] yv:p-0 yv:text-foreground yv:underline"
+          onClick={() => setExpanded(true)}
+        >
+          {moreLabel}
+        </Button>
+      )}
+    </div>
+  );
 }
 
 function SavedNoteCard({
@@ -78,16 +130,7 @@ function SavedNoteCard({
           {note.status === 'public' ? t('notesPublic') : t('notesPrivate')}
         </Badge>
       </div>
-      {note.content && (
-        <div className="yv:rounded-[8px] yv:bg-(--yv-gray-10) yv:p-4 yv:dark:bg-muted">
-          <p
-            dir="auto"
-            className="yv:line-clamp-3 yv:text-base yv:leading-6 yv:whitespace-pre-wrap yv:[overflow-wrap:anywhere]"
-          >
-            {note.content}
-          </p>
-        </div>
-      )}
+      {note.content && <SavedNoteText text={note.content} moreLabel={t('showMore', 'More')} />}
       {(note.color || note.created_dt) && (
         <div className="yv:flex yv:[min-block-size:24px] yv:items-center yv:justify-end yv:gap-1 yv:text-[10px] yv:font-medium yv:leading-4 yv:text-muted-foreground">
           {note.color && (
