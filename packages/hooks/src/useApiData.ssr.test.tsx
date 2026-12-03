@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as core from '@youversion/platform-core';
 import { YouVersionProvider } from './context/YouVersionProvider';
 import { useChapter } from './useChapter';
+import { useApiClient } from './internal/useApiClient';
 
 function Chapter() {
   const { chapter, loading } = useChapter(111, 'MAT', 1);
@@ -32,5 +33,26 @@ describe('useApiData — server-side rendering', () => {
     expect(html).toContain('loading');
     expect(getChapter).not.toHaveBeenCalled();
     getChapter.mockRestore();
+  });
+
+  it('builds a client that omits the installation id header instead of a placeholder', async () => {
+    let client: core.ApiClient | undefined;
+    function CaptureClient() {
+      client = useApiClient();
+      return null;
+    }
+    renderToString(
+      <YouVersionProvider appKey="test-app-key">
+        <CaptureClient />
+      </YouVersionProvider>,
+    );
+
+    const fetchMock = vi.fn<typeof fetch>(async () => Response.json({}));
+    vi.stubGlobal('fetch', fetchMock);
+    await client?.get('/probe');
+
+    const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(headers.get('x-yvp-app-key')).toBe('test-app-key');
+    expect(headers.has('x-yvp-installation-id')).toBe(false);
   });
 });

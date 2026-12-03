@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { ApiClient, getHttpStatus, type ApiResponse } from '../index';
+import {
+  ApiClient,
+  YouVersionPlatformConfiguration,
+  getHttpStatus,
+  type ApiResponse,
+} from '../index';
 import { server } from './setup';
 
 describe('ApiClient contracts', () => {
@@ -39,6 +44,43 @@ describe('ApiClient contracts', () => {
       const overridden = await wrapper.get<{ sdk: string }>('/test');
       expect(overridden.sdk).toBe('ReactNativeSDK=1.2.3');
     } finally {
+      if (process.env.INTEGRATION_TESTS) {
+        server.resetHandlers();
+        server.close();
+      }
+    }
+  });
+
+  it('sends a persisted installation id, or omits the header where none can be persisted', async () => {
+    if (process.env.INTEGRATION_TESTS) server.listen();
+    try {
+      server.use(
+        http.get('https://test_placeholder.youversion.com/install', ({ request }) =>
+          HttpResponse.json({ id: request.headers.get('x-yvp-installation-id') }),
+        ),
+      );
+      const installId = (config: { installationId?: string } = {}) =>
+        new ApiClient({ apiHost: 'test_placeholder.youversion.com', appKey: 'k', ...config })
+          .get<{ id: string | null }>('/install')
+          .then((body) => body.id);
+
+      vi.stubGlobal('localStorage', undefined);
+      YouVersionPlatformConfiguration.installationId = null;
+      expect(await installId()).toBeNull();
+      expect(await installId({ installationId: '' })).toBeNull();
+      expect(await installId({ installationId: 'explicit-id' })).toBe('explicit-id');
+
+      const stored = new Map([['x-yvp-installation-id', 'persisted-id']]);
+      vi.stubGlobal('localStorage', {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => stored.set(key, value),
+        removeItem: (key: string) => stored.delete(key),
+      });
+      YouVersionPlatformConfiguration.installationId = null;
+      expect(await installId()).toBe('persisted-id');
+    } finally {
+      vi.unstubAllGlobals();
+      YouVersionPlatformConfiguration.installationId = null;
       if (process.env.INTEGRATION_TESTS) {
         server.resetHandlers();
         server.close();
