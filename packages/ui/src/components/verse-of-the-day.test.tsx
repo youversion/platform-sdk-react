@@ -206,55 +206,6 @@ describe('VerseOfTheDay - share', () => {
   });
 });
 
-describe('VerseOfTheDay - copyright attribution', () => {
-  const copyright =
-    'The Holy Bible, New International Version® NIV®\nCopyright © Biblica, Inc.®';
-  const versionWithCopyright = {
-    ...mockVersion,
-    copyright,
-    promotional_content: 'Promotional attribution',
-  };
-
-  it.each(['default', 'lg'] as const)(
-    'shows the version copyright on the %s card, even without the Bible App logo',
-    (size) => {
-      const { container } = renderVotd(
-        <VerseOfTheDay dayOfYear={1} size={size} showBibleAppAttribution={false} />,
-        stubOverrides({ version: versionWithCopyright }),
-      );
-
-      expect(container.querySelector('[data-slot="copyright"]')).toHaveTextContent(
-        'The Holy Bible, New International Version® NIV® Copyright © Biblica, Inc.®',
-      );
-      expect(screen.queryByText('Promotional attribution')).not.toBeInTheDocument();
-    },
-  );
-
-  it.each(['ltr', 'rtl'] as const)(
-    'aligns the copyright with %s Scripture rather than the interface',
-    (scriptureDirection) => {
-      const { container } = renderVotd(
-        <VerseOfTheDay dayOfYear={1} scriptureDirection={scriptureDirection} />,
-        stubOverrides({ version: versionWithCopyright }),
-      );
-
-      expect(container.querySelector('[data-slot="copyright"]')).toHaveAttribute(
-        'dir',
-        scriptureDirection,
-      );
-    },
-  );
-
-  it('hides the copyright when the passage fails to load', () => {
-    const { container } = renderVotd(
-      <VerseOfTheDay dayOfYear={1} />,
-      stubOverrides({ version: versionWithCopyright, passageError: new Error('Passage failed') }),
-    );
-
-    expect(container.querySelector('[data-slot="copyright"]')).not.toBeInTheDocument();
-  });
-});
-
 describe('VerseOfTheDay - host highlights (controlled mode)', () => {
   const YELLOW = 'fffe00';
   const GREEN = '5dff79';
@@ -426,4 +377,50 @@ it('reports denied and unavailable Verse of the Day clipboard access', async ({
   await user.click(screen.getByRole('button', { name: en.share }));
   await waitFor(() => expect(alert).toHaveBeenCalledWith(en.unableToShare));
   expect(writes).toHaveLength(1);
+});
+
+const copyright = 'The Holy Bible, New International Version® NIV®\nCopyright © Biblica, Inc.®';
+const versionWithCopyright = {
+  ...mockVersion,
+  copyright,
+  promotional_content: 'Promotional attribution',
+};
+
+it.each(['default', 'lg'] as const)(
+  'shows the version copyright on the %s card, even without the Bible App logo',
+  (size) => {
+    const { container } = renderVotd(
+      <VerseOfTheDay dayOfYear={1} size={size} showBibleAppAttribution={false} />,
+      stubOverrides({ version: versionWithCopyright }),
+    );
+
+    expect(container.querySelector('[data-slot="copyright"]')).toHaveTextContent(
+      'The Holy Bible, New International Version® NIV® Copyright © Biblica, Inc.®',
+    );
+    expect(screen.queryByText('Promotional attribution')).not.toBeInTheDocument();
+  },
+);
+
+it.each(['ltr', 'rtl'] as const)(
+  'aligns the copyright with %s Scripture rather than the interface',
+  (scriptureDirection) => {
+    const { container } = renderVotd(
+      <VerseOfTheDay dayOfYear={1} scriptureDirection={scriptureDirection} />,
+      stubOverrides({ version: versionWithCopyright }),
+    );
+
+    expect(container.querySelector('[data-slot="copyright"]')).toHaveAttribute(
+      'dir',
+      scriptureDirection,
+    );
+  },
+);
+
+it('hides the copyright when the passage fails to load', () => {
+  const { container } = renderVotd(
+    <VerseOfTheDay dayOfYear={1} />,
+    stubOverrides({ version: versionWithCopyright, passageError: new Error('Passage failed') }),
+  );
+
+  expect(container.querySelector('[data-slot="copyright"]')).not.toBeInTheDocument();
 });
