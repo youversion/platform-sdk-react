@@ -235,8 +235,6 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
   open: requestedOpen,
   onOpenChange,
   activeHighlights,
-  selectedVerses,
-  highlightedVerses,
   anchorElement,
   scrollRoot,
   highlightsEnabled = true,
@@ -365,8 +363,6 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
 
   const colorCircles = buildVerseActionSwatches({
     activeHighlights,
-    selectedVerses,
-    highlightedVerses,
   });
 
   // Snapshot of the anchor and everything the Content renders. While open we

@@ -7,10 +7,8 @@ import { useRefreshAfterNoteMutation } from './internal/useRefreshAfterNoteMutat
 
 /**
  * Creates a note using the caller's captured access token.
- * When that token is verified for the signed-in account's `write_notes` access
- * at the start, success refreshes its active chapter Notes and highlights in
- * the same provider and marks its other matching cached reads stale. Confirmed
- * creates stay visible until the chapter collection includes them.
+ * Successful writes refresh matching highlights. Creates update chapter Notes
+ * directly; updates and deletes re-read them. Requires verified account access.
  */
 export function useCreateNote(): (note: CreateNote, accessToken: string) => Promise<Note> {
   const apiClient = useApiClient();

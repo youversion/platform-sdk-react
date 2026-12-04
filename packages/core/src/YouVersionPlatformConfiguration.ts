@@ -203,7 +203,7 @@ export class YouVersionPlatformConfiguration {
    * callback, which receives no credentials.
    * Returns an unsubscribe function.
    */
-  public static subscribeToAuthSessionChanges(listener: () => void): () => void {
+  public static subscribeToAuthSessionChanges(this: void, listener: () => void): () => void {
     const browser = globalThis.window;
     const onStorage = (event: StorageEvent) => {
       if (YouVersionPlatformConfiguration.isAuthSessionEvent(event)) listener();

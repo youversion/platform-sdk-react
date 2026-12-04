@@ -14,7 +14,6 @@ type ChapterNotesGrants = WeakMap<
     account: string;
     token: string;
     context: string;
-    createdNotes?: Map<string, Note>;
     denied?: boolean;
   }
 >;
@@ -36,52 +35,41 @@ export type ChapterNotesMutation =
   | { type: 'create' | 'update'; note: Note }
   | { type: 'delete'; id: string };
 
-/** Keep confirmed creates visible until the collection includes them. No extra reads or timers. */
-export function retainCreatedChapterNotes(
+/** Publish the confirmed create; the next complete read remains authoritative. */
+export async function publishCreatedChapterNote(
   client: QueryClient,
   filters: QueryFilters,
-  mutation: ChapterNotesMutation,
-): void {
+  note: Note,
+): Promise<void> {
+  // Let an initial paged read finish collecting older notes. The read merges
+  // confirmed creates published while it was pending; settled refreshes cancel.
+  await client.cancelQueries({
+    ...filters,
+    predicate: (query) =>
+      (!filters.predicate || filters.predicate(query)) && query.state.data !== undefined,
+  });
   for (const query of client.getQueryCache().findAll(filters)) {
     const grant = chapterNotesGrants.get(query);
-    if (!grant || !YouVersionPlatformConfiguration.getOAuthAccessToken(grant.account, 'read_notes'))
+    if (
+      !grant ||
+      grant.denied ||
+      YouVersionPlatformConfiguration.getOAuthAccessToken(grant.account, 'read_notes') !==
+        grant.token
+    )
       continue;
-    const pending = (grant.createdNotes ??= new Map());
-    if (mutation.type === 'delete') {
-      if (pending.delete(mutation.id)) {
-        client.setQueryData<Note[]>(query.queryKey, (notes) =>
-          notes?.filter((note) => note.id !== mutation.id),
-        );
-      }
-      continue;
-    }
-    const previous = pending.get(mutation.note.id);
-    if (mutation.type === 'update' && !previous) continue;
-    const note: Note = {
-      ...mutation.note,
-      passage: mutation.note.passage === undefined ? previous?.passage : mutation.note.passage,
-    };
     const overlaps =
       note.passage?.version_id === query.queryKey.at(-2) &&
-      note.passage?.passage_id.split('+').some((id: string) => {
+      note.passage?.passage_id.split('+').some((id) => {
         const reference = parseUsfmReference(id);
         return reference && `${reference.book}.${reference.chapter}` === query.queryKey.at(-1);
       });
-    if (!overlaps) {
-      pending.delete(note.id);
-      continue;
-    }
-    pending.set(note.id, note);
-    // A previously denied read must establish access again before displaying private data.
-    if (grant.denied) continue;
-    client.setQueryData<Note[]>(query.queryKey, (notes) => {
-      // An initial paged read must still finish before publishing its snapshot.
-      if (notes === undefined) return undefined;
-      return notes.some((entry) => entry.id === note.id)
-        ? notes.map((entry) => (entry.id === note.id ? note : entry))
-        : [note, ...notes];
-    });
+    if (!overlaps) continue;
+    client.setQueryData<Note[]>(query.queryKey, (notes = []) => [
+      note,
+      ...notes.filter((entry) => entry.id !== note.id),
+    ]);
   }
+  await client.invalidateQueries({ ...filters, refetchType: 'none' });
 }
 
 /** Revalidate a tracked chapter when its verified token rotates, retaining settled data. */
@@ -116,8 +104,8 @@ interface PendingChapterNotesCleanup {
 }
 
 interface TrackedChapterNotesRead {
+  complete(): void;
   beginErrorCleanup(cause: unknown, signal: AbortSignal): PendingChapterNotesCleanup | undefined;
-  includeCreatedNotes(notes: Note[]): Note[];
 }
 
 /** Track one read and bind its error cleanup to the originating query and authorization. */
@@ -130,7 +118,7 @@ export function trackChapterNotesRead(
   // Locale and Bible filters partition results without granting Notes access.
   const headers = new Headers({
     'X-YVP-App-Key': config.appKey,
-    'X-YVP-Installation-Id': config.installationId || 'web-sdk-default',
+    ...(config.installationId && { 'X-YVP-Installation-Id': config.installationId }),
     ...config.additionalHeaders,
   });
   const context = JSON.stringify([
@@ -148,10 +136,6 @@ export function trackChapterNotesRead(
       account,
       token,
       context,
-      createdNotes:
-        previous?.account === account && previous.context === context
-          ? previous.createdNotes
-          : undefined,
       denied:
         previous?.account === account && previous.context === context ? previous.denied : undefined,
     });
@@ -160,14 +144,9 @@ export function trackChapterNotesRead(
     (client.getQueryCache().get(query.queryHash) !== query || !chapterNotesGrants.has(query));
 
   return {
-    includeCreatedNotes(notes) {
-      if (!query || isRetired()) return notes;
-      const grant = chapterNotesGrants.get(query);
+    complete() {
+      const grant = query && !isRetired() && chapterNotesGrants.get(query);
       if (grant) grant.denied = false;
-      const pending = grant?.createdNotes;
-      if (!pending?.size) return notes;
-      for (const note of notes) pending.delete(note.id);
-      return [...pending.values()].reverse().concat(notes);
     },
     beginErrorCleanup(cause: unknown, signal: AbortSignal) {
       const status = getHttpStatus(cause);
@@ -211,7 +190,6 @@ export function trackChapterNotesRead(
                 .findAll({ predicate: matchesAuthorization })) {
                 const grant = chapterNotesGrants.get(entry);
                 if (grant) {
-                  grant.createdNotes?.clear();
                   grant.denied = true;
                 }
               }
@@ -221,7 +199,6 @@ export function trackChapterNotesRead(
         }
         const grant = query && chapterNotesGrants.get(query);
         if (grant) {
-          grant.createdNotes?.clear();
           grant.denied = true;
         }
         client.setQueriesData<Note[]>(filter, []);

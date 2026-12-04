@@ -29,10 +29,6 @@ export type ChapterNotesOptions = {
 };
 export type UseChapterNotesResult = UseNamedQueryResult<'notes', Note[]>;
 
-function subscribeToAuthSessionChanges(listener: () => void): () => void {
-  return YouVersionPlatformConfiguration.subscribeToAuthSessionChanges(listener);
-}
-
 /** Reads a complete chapter's Notes snapshot for the identified account with `read_notes`. */
 export function useChapterNotes(
   { version_id, passage_id }: ChapterNotesOptions,
@@ -43,7 +39,7 @@ export function useChapterNotes(
   const scope = useUserScope();
   const account = auth?.userInfo?.userId || null;
   const token = useSyncExternalStore(
-    subscribeToAuthSessionChanges,
+    YouVersionPlatformConfiguration.subscribeToAuthSessionChanges,
     () => account && YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes'),
     () => null,
   );
@@ -52,11 +48,10 @@ export function useChapterNotes(
   const apiClient = useApiClient();
   const client = useMemo(() => new NotesClient(apiClient), [apiClient]);
   const chapter = parseUsfmReference(passage_id);
-  const accountKey = useMemo(() => [...keyBase, 'chapterNotes', scope], [keyBase, scope]);
   const revision = auth?.accountRevision ?? 0;
   const chapterKey = useMemo(
-    () => [...accountKey, revision, version_id, passage_id],
-    [accountKey, revision, version_id, passage_id],
+    () => [...keyBase, 'chapterNotes', scope, revision, version_id, passage_id],
+    [keyBase, scope, revision, version_id, passage_id],
   );
   const enabled =
     !override &&
@@ -84,6 +79,7 @@ export function useChapterNotes(
         config: apiClient.config,
         revision,
       });
+      const initialSnapshot = queryClient.getQueryData<Note[]>(chapterKey);
       const notes = new Map<string, Note>();
       const visited = new Set<string>();
       let page_token: string | null = null;
@@ -114,7 +110,14 @@ export function useChapterNotes(
         }
         throw error;
       }
-      return read.includeCreatedNotes(Array.from(notes.values()));
+      // A save can publish a confirmed create before this initial read finishes.
+      // Merge that one read with the cache; later complete reads replace it normally.
+      if (initialSnapshot === undefined) {
+        for (const note of queryClient.getQueryData<Note[]>(chapterKey) ?? [])
+          notes.set(note.id, note);
+      }
+      read.complete();
+      return Array.from(notes.values());
     },
     {
       enabled,

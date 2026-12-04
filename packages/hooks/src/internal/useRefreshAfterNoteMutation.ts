@@ -6,7 +6,7 @@ import { QueryClientContext } from './QueryClientContext';
 import { useQueryKeyBase } from './useQueryKeyBase';
 import { useUserScope } from './useUserScope';
 import { refreshQueries } from './refreshQueries';
-import { retainCreatedChapterNotes, type ChapterNotesMutation } from './chapterNotesCache';
+import { publishCreatedChapterNote, type ChapterNotesMutation } from './chapterNotesCache';
 
 // Locale and Bible filters change a read's representation, not which account's
 // writes it reflects. Keep all other headers in the match, including app and
@@ -25,7 +25,7 @@ function refreshScope(key: readonly unknown[]): string {
 /** Capture the provider and account whose active reads a successful write should refresh. */
 export function useRefreshAfterNoteMutation(): (
   accessToken: string,
-) => ((mutation?: ChapterNotesMutation) => void) | undefined {
+) => ((mutation: ChapterNotesMutation) => void) | undefined {
   const queryClient = useContext(QueryClientContext);
   const keyBase = useQueryKeyBase();
   const account = useUserScope();
@@ -51,9 +51,11 @@ export function useRefreshAfterNoteMutation(): (
               query.queryKey[keyBase.length + 1] === account &&
               refreshScope(query.queryKey) === scope,
           };
-          if (resource === 'chapterNotes' && mutation)
-            retainCreatedChapterNotes(queryClient, filters, mutation);
-          void refreshQueries(queryClient, filters, true);
+          if (resource === 'chapterNotes' && mutation.type === 'create') {
+            void publishCreatedChapterNote(queryClient, filters, mutation.note);
+          } else {
+            void refreshQueries(queryClient, filters, true);
+          }
         }
       };
     },

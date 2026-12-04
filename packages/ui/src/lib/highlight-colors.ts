@@ -123,8 +123,6 @@ export type VerseActionSwatch = {
 export type BuildVerseActionSwatchesInput = {
   /** Distinct valid colors on the current selection (ANY rule). */
   activeHighlights: ReadonlySet<string>;
-  selectedVerses: readonly number[];
-  highlightedVerses: Readonly<HighlightedVerses>;
 };
 
 /**

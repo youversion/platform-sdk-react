@@ -56,7 +56,7 @@ const draftSchema = z.object({
   colorChanged: z.optional(z.boolean()),
   recovery: z.optional(
     z.object({
-      submitted: z.object(editableFields),
+      submitted: z.object({ ...editableFields, clearColor: z.optional(z.boolean()) }),
       savedNote: z.optional(z.object({ id: z.string(), contentMayExist: z.boolean() })),
     }),
   ),
@@ -521,7 +521,8 @@ export function useBibleReaderNote({
     const saving = { draft, phase: 'save' } as const;
     show(saving);
     const { selection, text, color, visibility, requestId, ownerId, recovery } = draft;
-    const submitted = recovery?.submitted ?? { text, color, visibility };
+    const clearColor = !!draft.colorChanged && color === null;
+    const submitted = recovery?.submitted ?? { text, color, visibility, clearColor };
     let savedNote = recovery?.savedNote;
     let patchToken: string | null = null;
     const isCurrent = () =>
@@ -541,7 +542,7 @@ export function useBibleReaderNote({
             ),
           },
         };
-        if (submitted.color) request.color = submitted.color;
+        if (submitted.color || submitted.clearColor) request.color = submitted.color;
         const note = await createNote(request, token);
         if (!isCurrent()) return;
         // Only edits made after an uncertain create need reconciliation. A
@@ -549,7 +550,8 @@ export function useBibleReaderNote({
         if (
           submitted.text !== text ||
           submitted.visibility !== visibility ||
-          submitted.color !== color
+          submitted.color !== color ||
+          !!submitted.clearColor !== clearColor
         ) {
           savedNote = { id: note.id, contentMayExist: note.content.length > 0 };
         }

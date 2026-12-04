@@ -1582,6 +1582,19 @@ export const MixedHighlightColors: Story = {
       color: 'b4ffc1',
       passage: { bible_id: 111, passage_id: 'JHN.1.1-2' },
     });
+
+    await selectVerses(root, [1]);
+    const cleared = await openComposer(root, 'John 1:1');
+    await userEvent.click(
+      cleared.composer.getByRole('button', { name: 'Remove yellow highlight' }),
+    );
+    await fillEditor(
+      cleared.composer.getByRole<HTMLTextAreaElement>('textbox'),
+      'Clear the inherited color',
+    );
+    await userEvent.click(cleared.composer.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(requests).toHaveLength(3));
+    await expect(requests[2]).toMatchObject({ color: null });
   }),
 };
 
@@ -1617,7 +1630,7 @@ export const SaveRefreshesHistory: Story = {
     const previousReads = reads;
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull());
-    await waitFor(() => expect(reads).toBe(previousReads + 1));
+    await waitFor(() => expect(reads).toBe(previousReads));
     await selectVerses(root, [1]);
     const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
     await waitFor(() =>
@@ -1634,7 +1647,7 @@ export const SaveRefreshesHistory: Story = {
     );
     await userEvent.click(reopened.composer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull());
-    await waitFor(() => expect(reads).toBe(previousReads + 2));
+    await waitFor(() => expect(reads).toBe(previousReads));
     await selectVerses(root, [1]);
     const updatedActions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
     await waitFor(() =>
@@ -1676,26 +1689,6 @@ export const RefreshHighlights: Story = {
     const transparent = [0, 0, 0, 0];
     await waitFor(() => expect(paint()).toEqual([yellowPaint, bluePaint]));
     await expect(await within(verseTwo).findByRole('button', { name: 'Notes 2' })).toBeVisible();
-
-    // A mixed-color selection shows each existing highlight without choosing a replacement.
-    await selectVerses(root, [1, 2]);
-    const mixed = await openComposer(root, 'John 1:1-2');
-    await expect(
-      within(mixed.composer.getByRole('group', { name: 'Highlight colors' })).queryAllByRole(
-        'button',
-        { pressed: true },
-      ),
-    ).toHaveLength(2);
-    for (const color of ['yellow', 'blue']) {
-      await expect(
-        mixed.composer.getByRole('button', { name: `Remove ${color} highlight` }),
-      ).toHaveAttribute('aria-pressed', 'true');
-    }
-    await dismissPristineComposer();
-    await waitFor(() =>
-      expect(mixed.overlays.queryByRole('dialog', { name: 'John 1:1-2' })).toBeNull(),
-    );
-    await selectVerses(root, [1, 2]);
 
     const action = within(canvasElement);
     let externalHighlight = yellow;

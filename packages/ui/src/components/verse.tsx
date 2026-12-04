@@ -652,7 +652,7 @@ function BibleTextHtml({
       {indicatorChapter &&
         indicatorTargets?.html === html &&
         indicatorTargets.scope === indicatorScope &&
-        (standaloneNotes ? (
+        (standaloneNotes?.onPress ? (
           <NoteIndicatorPortals
             chapter={indicatorChapter}
             labels={indicatorTargets.labels}
@@ -1034,18 +1034,16 @@ const BibleTextViewImplementation = forwardRef<HTMLDivElement, BibleTextViewImpl
 BibleTextViewImplementation.displayName = 'BibleTextViewImplementation';
 
 function BibleTextViewRoot({
-  standalone,
   ref,
   ...props
 }: BibleTextViewProps & {
-  standalone: boolean;
   ref: React.Ref<HTMLDivElement>;
 }) {
   // Capture controlled-highlight posture before the shadow content mounts.
   const isHighlightsControlled = useHighlightsControlledLatch(props.highlights, 'BibleTextView');
   const standaloneNotes = useMemo(
-    () => (standalone ? { onPress: props.onNoteIndicatorPress } : null),
-    [standalone, props.onNoteIndicatorPress],
+    () => ({ onPress: props.onNoteIndicatorPress }),
+    [props.onNoteIndicatorPress],
   );
   return (
     <ShadowIsolationBoundary theme={props.theme} portalStrategy="local-top-layer">
@@ -1062,12 +1060,6 @@ function BibleTextViewRoot({
 
 /** A styled standalone Bible renderer with optional Notes indicators. */
 export const BibleTextView = forwardRef<HTMLDivElement, BibleTextViewProps>((props, ref) => (
-  <BibleTextViewRoot {...props} ref={ref} standalone />
+  <BibleTextViewRoot {...props} ref={ref} />
 ));
 BibleTextView.displayName = 'BibleTextView';
-
-/** @internal BibleReader owns Notes loading and supplies its indicator props. */
-export const ReaderBibleTextView = forwardRef<HTMLDivElement, BibleTextViewProps>((props, ref) => (
-  <BibleTextViewRoot {...props} ref={ref} standalone={false} />
-));
-ReaderBibleTextView.displayName = 'ReaderBibleTextView';
