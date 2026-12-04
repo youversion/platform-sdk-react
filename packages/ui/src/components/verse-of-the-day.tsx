@@ -11,6 +11,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { copyTextToClipboard } from '@/lib/clipboard';
+import { cn } from '@/lib/utils';
 import { YvComponentStyles } from '@/lib/yv-styles-components';
 import { AnimatedHeight } from '@/components/animated-height';
 import { BibleAppLogoLockup } from '@/components/bible-app-logo-lockup';
@@ -273,7 +274,8 @@ function VerseOfTheDayImplementation({
               >
                 <Button
                   aria-label={t('share')}
-                  className={size === 'lg' ? 'yv:-me-3' : 'yv:-me-2'}
+                  // Press feedback on touch-down: touch has no hover.
+                  className={cn(size === 'lg' ? 'yv:-me-3' : 'yv:-me-2', 'yv:active:scale-[0.97]')}
                   onClick={() => void handleShareVerse()}
                   disabled={!!(errorPassage || errorVerseOfTheDay)}
                   size="icon"

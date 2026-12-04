@@ -272,7 +272,7 @@ const VerseFootnoteButton = memo(function VerseFootnoteButton({
   // it inherits the verse body text color (matching the recolored verse label);
   // otherwise it keeps its default muted-gray marker color.
   const iconClassName = cn(
-    'yv:inline-flex yv:align-middle yv:cursor-pointer yv:ms-1!',
+    'yv:inline-flex yv:align-middle yv:cursor-pointer yv:select-none yv:touch-manipulation yv:ms-1!',
     isHighlighted ? 'yv:text-inherit' : 'yv:text-(--yv-gray-20)',
   );
 
