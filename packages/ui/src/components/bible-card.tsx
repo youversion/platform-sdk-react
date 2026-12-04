@@ -104,7 +104,7 @@ function BibleCardHeaderReference({
   return (
     <h2
       dir={direction}
-      className="yv:font-bold yv:tracking-widest yv:text-xs yv:uppercase yv:text-foreground yv:[overflow-wrap:anywhere]"
+      className="yv:min-w-0 yv:font-bold yv:tracking-widest yv:text-xs yv:uppercase yv:text-foreground yv:[overflow-wrap:break-word]"
     >
       {/* One isolate, like Verse of the Day's reference, so in right-to-left
           Scripture the abbreviation follows the reference instead of preceding it. */}
@@ -256,14 +256,18 @@ function BibleCardImplementation({
     >
       {/* Default/number: fill the shell. Keep shared card-content (600px) only for full-bleed. */}
       <div className={maxWidth === '100%' ? 'yv:card-content' : 'yv:w-full'}>
-        {/* The version button wraps below the reference only when the reference would get less than 6rem. */}
+        {/*
+          The reference keeps at least its longest word's width (up to the full
+          row), so the version button wraps below it instead of splitting words.
+          Only a word wider than the whole card breaks.
+        */}
         <div className="yv:flex yv:flex-wrap yv:gap-2 yv:w-full yv:justify-between yv:items-center yv:mb-4">
           {/*
             The error branch stays separate rather than folding into the loading
             branch, which would spin forever on error.
           */}
           {passage && !passageError ? (
-            <div className="yv:grow yv:basis-0 yv:min-w-24 yv:flex yv:items-center yv:gap-1.5">
+            <div className="yv:grow yv:basis-0 yv:max-w-full yv:flex yv:items-center yv:gap-1.5">
               <BibleCardHeaderReference
                 passage={passage}
                 version={version}
