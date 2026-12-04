@@ -158,15 +158,33 @@ function BibleCardVersionPicker({
   );
 }
 
+// A copyright longer than this many lines beside the logo moves the logo underneath.
+const COPYRIGHT_LINES_BESIDE_LOGO = 4;
+// An average copyright character is about 0.75ch wide (`ch` is the width of "0").
+const COPYRIGHT_AVERAGE_CHAR_CH = 0.75;
+
 function BibleCardFooter({ attribution }: { attribution?: string | null }): React.ReactNode {
+  const text = attribution || '';
+  const copyrightStyle: CSSProperties = {
+    flexBasis: `${(text.length * COPYRIGHT_AVERAGE_CHAR_CH) / COPYRIGHT_LINES_BESIDE_LOGO}ch`,
+  };
   return (
-    <div className="yv:grid yv:grid-cols-[minmax(0,1fr)_auto] yv:gap-4 yv:items-center yv:mt-4">
-      {/* Copyright text can hold a bare URL; let it break so the logo stays in the card. */}
-      <p className="yv:text-balance yv:text-muted-foreground yv:justify-self-start yv:font-bold yv:text-[0.5rem] yv:[overflow-wrap:anywhere]">
-        <bdi dir="auto">{attribution || ''}</bdi>
+    <div className="yv:flex yv:flex-wrap yv:items-center yv:gap-x-4 yv:gap-y-2 yv:mt-4">
+      {/*
+        The copyright's flex basis is about the width it needs to fit in four
+        lines. When that and the logo do not fit side by side, the logo wraps
+        underneath and the copyright takes the full width, so a long copyright is
+        never squeezed into a tall, narrow column. Copyright text can hold a bare
+        URL; let it break so the logo stays in the card.
+      */}
+      <p
+        style={copyrightStyle}
+        className="yv:grow yv:min-w-0 yv:text-balance yv:text-muted-foreground yv:font-bold yv:text-[0.5rem] yv:leading-[1.2] yv:[overflow-wrap:anywhere]"
+      >
+        <bdi dir="auto">{text}</bdi>
       </p>
 
-      <div className="yv:justify-self-end">
+      <div className="yv:ms-auto">
         <BibleAppLogoLockup fontSize={12} />
       </div>
     </div>

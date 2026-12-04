@@ -37,7 +37,8 @@ export function BibleTextPlaceholder({
       <YvReaderStyles />
       <div aria-hidden="true" className="yv:invisible yv:[grid-area:1/1]">
         <section data-slot="yv-bible-renderer" style={style}>
-          {TYPICAL_VERSE_TEXT}
+          {/* A `.p` paragraph like the loaded passage, so it gets the same indent and bottom margin. */}
+          <div className="p">{TYPICAL_VERSE_TEXT}</div>
         </section>
       </div>
       <LoaderIcon
