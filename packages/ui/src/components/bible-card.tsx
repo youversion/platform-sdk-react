@@ -138,7 +138,7 @@ function BibleCardVersionPicker({
         {({ version, loading }) => (
           <Button
             variant="secondary"
-            className="yv:font-bold yv:text-xs yv:active:scale-[0.97]"
+            className="yv:font-bold yv:text-xs yv:motion-safe:active:scale-[0.97]"
             disabled={loading}
             data-yv-theme={theme}
           >

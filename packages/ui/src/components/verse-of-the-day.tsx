@@ -275,7 +275,10 @@ function VerseOfTheDayImplementation({
                 <Button
                   aria-label={t('share')}
                   // Press feedback on touch-down: touch has no hover.
-                  className={cn(size === 'lg' ? 'yv:-me-3' : 'yv:-me-2', 'yv:active:scale-[0.97]')}
+                  className={cn(
+                    size === 'lg' ? 'yv:-me-3' : 'yv:-me-2',
+                    'yv:motion-safe:active:scale-[0.97]',
+                  )}
                   onClick={() => void handleShareVerse()}
                   disabled={!!(errorPassage || errorVerseOfTheDay)}
                   size="icon"
