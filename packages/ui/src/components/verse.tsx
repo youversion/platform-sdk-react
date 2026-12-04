@@ -628,9 +628,11 @@ function BibleTextHtml({
       el.querySelectorAll('.yv-vlbl, .va').forEach((label) => {
         if (!isElementFromOwnerDocument(label, el, 'HTMLElement')) return;
         label.style.color = isHighlighted ? 'inherit' : '';
+        const anchor = label.querySelector<HTMLElement>('[data-slot="verse-number-anchor"]');
+        if (anchor) anchor.style.color = isHighlighted ? 'inherit' : '';
       });
     });
-  }, [html, selectedVerses, highlightedVerses, currentTheme]);
+  }, [html, selectedVerses, highlightedVerses, currentTheme, indicatorScope]);
 
   // Not wrapped in useCallback — this component is not memoized, so the
   // handler always captures the latest selectedVerses via closure.

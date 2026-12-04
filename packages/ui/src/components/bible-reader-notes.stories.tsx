@@ -684,7 +684,7 @@ export const OpensPreviouslySavedNotes: Story = {
       handlers: [
         http.get('*/v1/highlights', () =>
           HttpResponse.json({
-            data: [yellow, { ...yellow, passage_id: 'JHN.1.4', color: 'fffe00' }],
+            data: [yellow, { ...yellow, passage_id: 'JHN.1.4', color: '000000' }],
           }),
         ),
         http.get('*/v1/notes', ({ request }) => {
@@ -752,6 +752,18 @@ export const OpensPreviouslySavedNotes: Story = {
     await expect(secondMarker.getBoundingClientRect().width).toBeGreaterThanOrEqual(24);
     await expect(secondMarker.getBoundingClientRect().width).toBeGreaterThan(
       secondMark.getBoundingClientRect().width,
+    );
+    const darkVerse = await readerVerse(root, 4);
+    const darkMarker = within(darkVerse).getByRole('button');
+    const darkNumber = darkMarker.parentElement;
+    if (!darkNumber) throw new Error('Dark-highlight verse number is missing');
+    await waitFor(() => expect(getBackgroundColorChannels(darkVerse)).toEqual([0, 0, 0, 255]));
+    await expect(getComputedStyle(darkNumber).color).toBe('rgb(255, 255, 255)');
+    await expect(getComputedStyle(firstMarker.parentElement!).color).toBe(
+      getComputedStyle(first).color,
+    );
+    await expect(getComputedStyle(secondMarker.parentElement!).color).toBe(
+      getComputedStyle(second).color,
     );
 
     await userEvent.click(secondMarker);
