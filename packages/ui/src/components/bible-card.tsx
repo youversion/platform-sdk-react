@@ -19,6 +19,7 @@ import { UNTITLED_SERIF_FONT } from '@/lib/verse-html-utils';
 import { useDelayedLoading } from '@/lib/use-delayed-loading';
 import { LoaderIcon } from './icons/loader';
 import { AnimatedHeight } from './animated-height';
+import { BibleTextPlaceholder } from './bible-text-placeholder';
 import { useInterfaceDirection } from '@/lib/direction';
 import { useResolvedScriptureDirection } from '@/lib/scripture-direction';
 import { ReuseShadowBoundary, ShadowIsolationBoundary } from '@/lib/shadow-isolation';
@@ -103,10 +104,13 @@ function BibleCardHeaderReference({
   return (
     <h2
       dir={direction}
-      className="yv:font-bold yv:tracking-widest yv:text-xs yv:uppercase yv:text-foreground"
+      className="yv:min-w-0 yv:font-bold yv:tracking-widest yv:text-xs yv:uppercase yv:text-foreground yv:[overflow-wrap:break-word]"
     >
-      <bdi dir="auto">{passage.reference}</bdi>{' '}
-      <bdi dir="auto">{version?.localized_abbreviation}</bdi>
+      {/* One isolate, like Verse of the Day's reference, so in right-to-left
+          Scripture the abbreviation follows the reference instead of preceding it. */}
+      <bdi dir="auto">
+        {passage.reference} {version?.localized_abbreviation}
+      </bdi>
     </h2>
   );
 }
@@ -134,15 +138,18 @@ function BibleCardVersionPicker({
         {({ version, loading }) => (
           <Button
             variant="secondary"
-            className="yv:font-bold yv:text-xs"
+            className="yv:font-bold yv:text-xs yv:motion-safe:active:scale-[0.97]"
             disabled={loading}
             data-yv-theme={theme}
           >
-            {loading ? (
-              <LoaderIcon className="yv:size-4 yv:animate-spin" aria-hidden="true" />
-            ) : (
-              <bdi dir="auto">{version?.localized_abbreviation || t('selectVersion')}</bdi>
-            )}
+            {/* At least as wide as a typical abbreviation, so the button keeps its width when the version arrives. */}
+            <span className="yv:min-w-[3ch] yv:flex yv:justify-center">
+              {loading ? (
+                <LoaderIcon className="yv:size-4 yv:animate-spin" aria-hidden="true" />
+              ) : (
+                <bdi dir="auto">{version?.localized_abbreviation || t('selectVersion')}</bdi>
+              )}
+            </span>
           </Button>
         )}
       </BibleVersionPicker.Trigger>
@@ -151,14 +158,33 @@ function BibleCardVersionPicker({
   );
 }
 
+// A copyright longer than this many lines beside the logo moves the logo underneath.
+const COPYRIGHT_LINES_BESIDE_LOGO = 4;
+// An average copyright character is about 0.75ch wide (`ch` is the width of "0").
+const COPYRIGHT_AVERAGE_CHAR_CH = 0.75;
+
 function BibleCardFooter({ attribution }: { attribution?: string | null }): React.ReactNode {
+  const text = attribution || '';
+  const copyrightStyle: CSSProperties = {
+    flexBasis: `${(text.length * COPYRIGHT_AVERAGE_CHAR_CH) / COPYRIGHT_LINES_BESIDE_LOGO}ch`,
+  };
   return (
-    <div className="yv:grid yv:grid-cols-[1fr_auto] yv:gap-4 yv:items-center yv:mt-4">
-      <p className="yv:text-balance yv:text-muted-foreground yv:justify-self-start yv:font-bold yv:text-[0.5rem]">
-        <bdi dir="auto">{attribution || ''}</bdi>
+    <div className="yv:flex yv:flex-wrap yv:items-center yv:gap-x-4 yv:gap-y-2 yv:mt-4">
+      {/*
+        The copyright's flex basis is about the width it needs to fit in four
+        lines. When that and the logo do not fit side by side, the logo wraps
+        underneath and the copyright takes the full width, so a long copyright is
+        never squeezed into a tall, narrow column. Copyright text can hold a bare
+        URL; let it break so the logo stays in the card.
+      */}
+      <p
+        style={copyrightStyle}
+        className="yv:grow yv:min-w-0 yv:text-balance yv:text-muted-foreground yv:font-bold yv:text-[0.5rem] yv:leading-[1.2] yv:[overflow-wrap:anywhere]"
+      >
+        <bdi dir="auto">{text}</bdi>
       </p>
 
-      <div className="yv:justify-self-end">
+      <div className="yv:ms-auto">
         <BibleAppLogoLockup fontSize={12} />
       </div>
     </div>
@@ -181,6 +207,7 @@ function BibleCardImplementation({
   initialVersionDefault,
   isHighlightsControlled,
 }: BibleCardImplementationProps): React.ReactNode {
+  const { t } = useTranslation(undefined, { i18n });
   const interfaceDirection = useInterfaceDirection();
   // Controlled only when both versionId + onVersionChange are provided.
   // versionId alone seeds uncontrolled state, preserving backwards compatibility
@@ -229,13 +256,18 @@ function BibleCardImplementation({
     >
       {/* Default/number: fill the shell. Keep shared card-content (600px) only for full-bleed. */}
       <div className={maxWidth === '100%' ? 'yv:card-content' : 'yv:w-full'}>
-        <div className="yv:flex yv:w-full yv:justify-between yv:items-center yv:mb-4">
+        {/*
+          The reference keeps at least its longest word's width (up to the full
+          row), so the version button wraps below it instead of splitting words.
+          Only a word wider than the whole card breaks.
+        */}
+        <div className="yv:flex yv:flex-wrap yv:gap-2 yv:w-full yv:justify-between yv:items-center yv:mb-4">
           {/*
             The error branch stays separate rather than folding into the loading
             branch, which would spin forever on error.
           */}
           {passage && !passageError ? (
-            <div className="yv:grow yv:flex yv:items-center yv:gap-1.5">
+            <div className="yv:grow yv:basis-0 yv:max-w-full yv:flex yv:items-center yv:gap-1.5">
               <BibleCardHeaderReference
                 passage={passage}
                 version={version}
@@ -248,7 +280,10 @@ function BibleCardImplementation({
           ) : passageError ? (
             <BibleCardHeaderError />
           ) : (
-            <LoaderIcon className="yv:size-3 yv:animate-spin yv:text-muted-foreground" />
+            // As tall as the reference heading that replaces it.
+            <div className="yv:flex yv:h-4 yv:items-center">
+              <LoaderIcon className="yv:size-3 yv:animate-spin yv:text-muted-foreground" />
+            </div>
           )}
 
           {/*
@@ -268,24 +303,32 @@ function BibleCardImplementation({
         </div>
 
         <AnimatedHeight>
-          <ReuseShadowBoundary>
-            <BibleTextView
-              theme={theme}
-              fontSize={16}
+          {passageLoading && !passage ? (
+            <BibleTextPlaceholder
               fontFamily={UNTITLED_SERIF_FONT}
-              reference={reference}
-              versionId={versionNum}
-              showVerseNumbers={false}
-              passageState={{
-                passage,
-                loading: passageLoading,
-                error: passageError,
-              }}
-              onFootnotePress={onFootnotePress}
-              highlights={isHighlightsControlled ? (highlights ?? []) : undefined}
-              scriptureDirection={scriptureDirection}
+              fontSize={16}
+              label={t('loadingPassageAriaLabel')}
             />
-          </ReuseShadowBoundary>
+          ) : (
+            <ReuseShadowBoundary>
+              <BibleTextView
+                theme={theme}
+                fontSize={16}
+                fontFamily={UNTITLED_SERIF_FONT}
+                reference={reference}
+                versionId={versionNum}
+                showVerseNumbers={false}
+                passageState={{
+                  passage,
+                  loading: passageLoading,
+                  error: passageError,
+                }}
+                onFootnotePress={onFootnotePress}
+                highlights={isHighlightsControlled ? (highlights ?? []) : undefined}
+                scriptureDirection={scriptureDirection}
+              />
+            </ReuseShadowBoundary>
+          )}
         </AnimatedHeight>
 
         <BibleCardFooter
