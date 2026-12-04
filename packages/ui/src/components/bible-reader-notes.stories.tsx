@@ -645,25 +645,28 @@ export const ExpandableNoteHistory: Story = {
     const lineHeight = Number.parseFloat(getComputedStyle(text).lineHeight);
     await expect(Math.abs(text.clientHeight - lineHeight * 6)).toBeLessThanOrEqual(1);
     await expect(text.scrollHeight).toBeGreaterThan(text.clientHeight);
-    const more = first.getByRole('button', { name: 'More' });
+    const more = first.getByRole('button', { name: /^More\b/ });
+    await expect(more).toHaveTextContent(/^More$/);
+    await expect(more).toHaveAccessibleName(`More ${first.getByRole('heading').textContent}`);
     await expect(more).toHaveAttribute('aria-expanded', 'false');
     await expect(more).toHaveAttribute('aria-controls', text.id);
-    await expect(short.queryByRole('button', { name: 'More' })).toBeNull();
-    await expect(boundary.queryByRole('button', { name: 'More' })).toBeNull();
+    await expect(short.queryByRole('button', { name: /^More\b/ })).toBeNull();
+    await expect(boundary.queryByRole('button', { name: /^More\b/ })).toBeNull();
 
     const editor = composer.getByRole<HTMLTextAreaElement>('textbox');
     await fillEditor(editor, 'Keep this unsaved thought');
     await userEvent.click(more);
-    await waitFor(() => expect(first.queryByRole('button', { name: 'More' })).toBeNull());
+    await waitFor(() => expect(first.queryByRole('button', { name: /^More\b/ })).toBeNull());
     await expect(text.clientHeight).toBe(text.scrollHeight);
     await expect(canvasElement.ownerDocument.activeElement).toBe(text);
     await expect(editor).toHaveValue('Keep this unsaved thought');
-    await expect(other.getByRole('button', { name: 'More' })).toBeVisible();
+    await expect(other.getByRole('button', { name: /^More\b/ })).toBeVisible();
 
-    const otherMore = other.getByRole('button', { name: 'More' });
+    const otherMore = other.getByRole('button', { name: /^More\b/ });
+    await expect(otherMore).toHaveAccessibleName(`More ${other.getByRole('heading').textContent}`);
     otherMore.focus();
     const nativeKey = await verifyNativeBrowserKey('{Enter}', () =>
-      waitFor(() => expect(other.queryByRole('button', { name: 'More' })).toBeNull()),
+      waitFor(() => expect(other.queryByRole('button', { name: /^More\b/ })).toBeNull()),
     );
     if (!nativeKey) await userEvent.click(otherMore);
     const otherText = other.getByText(/another-long-note line 1/);

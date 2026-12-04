@@ -38,8 +38,17 @@ function relativeAge(created: string, locale: string) {
   };
 }
 
-function SavedNoteText({ text, moreLabel }: { text: string; moreLabel: string }): ReactElement {
+function SavedNoteText({
+  text,
+  moreLabel,
+  headingId,
+}: {
+  text: string;
+  moreLabel: string;
+  headingId: string;
+}): ReactElement {
   const textId = useId();
+  const moreId = `${textId}-more`;
   const textRef = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [truncated, setTruncated] = useState(false);
@@ -75,8 +84,10 @@ function SavedNoteText({ text, moreLabel }: { text: string; moreLabel: string })
       </p>
       {!expanded && truncated && (
         <Button
+          id={moreId}
           type="button"
           variant="link"
+          aria-labelledby={`${moreId} ${headingId}`}
           aria-expanded={false}
           aria-controls={textId}
           className="yv:[margin-block-start:0.5rem] yv:[block-size:auto] yv:[min-block-size:24px] yv:p-0 yv:text-foreground yv:underline"
@@ -132,7 +143,9 @@ function SavedNoteCard({
           {note.status === 'public' ? t('notesPublic') : t('notesPrivate')}
         </Badge>
       </div>
-      {note.content && <SavedNoteText text={note.content} moreLabel={t('showMore')} />}
+      {note.content && (
+        <SavedNoteText text={note.content} moreLabel={t('showMore')} headingId={titleId} />
+      )}
       {(note.color || age) && (
         <div className="yv:flex yv:[min-block-size:24px] yv:items-center yv:justify-end yv:gap-1 yv:text-[10px] yv:font-medium yv:leading-4 yv:text-muted-foreground">
           {note.color && (
