@@ -70,6 +70,7 @@ export interface ApiConfig {
   apiHost?: string;
   appKey: string;
   timeout?: number;
+  /** Defaults to `YouVersionPlatformConfiguration.installationId`; omitted when empty. */
   installationId?: string;
   redirectUri?: string;
   /**

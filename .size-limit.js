@@ -11,8 +11,8 @@ export default [
     name: 'core / ApiClient only',
     path: 'packages/core/dist/index.js',
     import: '{ ApiClient }',
-    // Measured brotlied size 5123 B; set to measured + ~10% per CONTRIBUTING.
-    limit: '5.7 KB',
+    // Measured brotlied size 5420 B; set to measured + ~10% per CONTRIBUTING.
+    limit: '6 KB',
     ignore: ['jsdom'],
   },
   {
