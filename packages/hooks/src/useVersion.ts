@@ -11,6 +11,12 @@ import { useHookOverride } from './useHookOverride';
 
 export type UseVersionResult = UseNamedQueryResult<'version', BibleVersion>;
 
+/**
+ * Reads one Bible version's details, such as its title, abbreviation, and copyright.
+ * @param versionId - Bible version ID.
+ * @param options - Query options.
+ * @returns The version, loading state, error, and refetch function.
+ */
 export function useVersion(versionId: number, options?: UseApiDataOptions): UseVersionResult {
   const override = useHookOverride('useVersion');
   const bibleClient = useContext(YouVersionContext)?.bibleClient;
