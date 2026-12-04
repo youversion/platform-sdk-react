@@ -99,10 +99,12 @@ export {
 export {
   YouVersionProvider as BaseYouVersionProvider,
   usePassage,
+  useVersion,
   useVersions,
   useYVAuth,
   type UsePassageProps,
   type UsePassageResult,
+  type UseVersionResult,
   type UseVersionsOptions,
   type UseVersionsResult,
   type UseYVAuthReturn,

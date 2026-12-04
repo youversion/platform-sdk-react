@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { BibleTextView } from '@/components/verse';
 import {
   DEFAULT_LICENSE_FREE_BIBLE_VERSION,
+  getPassageAttribution,
   type Highlight,
   type TextDirection,
 } from '@youversion/platform-core';
@@ -185,6 +186,10 @@ function VerseOfTheDayImplementation({
   const theme = background || providerTheme;
 
   const isLoading = loadingPassage || loadingVerseOfTheDay || loadingVersion;
+  const attribution =
+    !isLoading && !errorPassage && !errorVerseOfTheDay && version
+      ? getPassageAttribution(version)
+      : null;
 
   // Latched at this component's first mount, not at BibleTextView's. VOTD
   // delays mounting the child until load finishes; latching only there would
@@ -240,6 +245,7 @@ function VerseOfTheDayImplementation({
             ) : null}
             <div className="yv:grow yv:flex yv:flex-col">
               <p
+                data-slot="eyebrow"
                 className={
                   'trim-both yv:line-clamp-1 yv:text-muted-foreground yv:uppercase yv:text-xs yv:font-medium yv:select-none'
                 }
@@ -247,11 +253,13 @@ function VerseOfTheDayImplementation({
                 {t('verseOfTheDay')}
               </p>
               {referenceText && !errorPassage && !errorVerseOfTheDay ? (
+                // The reference aligns with the eyebrow in the interface's
+                // direction; only its text runs in the Scripture's direction.
                 <p
-                  dir={resolvedScriptureDirection}
+                  data-slot="reference"
                   className="yv:text-black yv:dark:text-white yv:font-medium yv:text-sm"
                 >
-                  <bdi dir="auto">{referenceText}</bdi>
+                  <bdi dir={resolvedScriptureDirection}>{referenceText}</bdi>
                 </p>
               ) : null}
             </div>
@@ -307,6 +315,16 @@ function VerseOfTheDayImplementation({
               </ReuseShadowBoundary>
             )}
           </AnimatedHeight>
+
+          {attribution ? (
+            <p
+              data-slot="copyright"
+              dir={resolvedScriptureDirection}
+              className="yv:whitespace-pre-line yv:text-[0.625rem] yv:leading-[1.2] yv:font-semibold yv:text-muted-foreground"
+            >
+              <bdi dir="auto">{attribution.text}</bdi>
+            </p>
+          ) : null}
 
           {showBibleAppAttribution ? (
             <div

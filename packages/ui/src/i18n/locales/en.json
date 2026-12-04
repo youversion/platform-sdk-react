@@ -150,5 +150,7 @@
   "highlightYellow": "yellow",
   "removeHighlightAriaLabel": "Remove {{color}} highlight",
   "notesAddedNoteOnPassage": "You added a note on {{passage}}",
-  "notesVisibilityAriaLabel": "Visibility"
+  "notesVisibilityAriaLabel": "Visibility",
+  "showLess": "Less",
+  "showMore": "More"
 }
