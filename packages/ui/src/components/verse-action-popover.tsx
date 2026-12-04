@@ -156,8 +156,10 @@ type VerseActionPopoverProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   activeHighlights: Set<string>;
-  selectedVerses: number[];
-  highlightedVerses: Record<number, string>;
+  /** @deprecated No longer used. The caller owns verse selection. */
+  selectedVerses?: number[];
+  /** @deprecated No longer used. Supply selected colors with `activeHighlights`. */
+  highlightedVerses?: Record<number, string>;
   anchorElement?: HTMLElement | null;
   /**
    * The reader's scroll container. When provided, the bar docks to the edge of

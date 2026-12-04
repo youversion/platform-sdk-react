@@ -1051,12 +1051,8 @@ const BibleTextViewImplementation = forwardRef<HTMLDivElement, BibleTextViewImpl
 );
 BibleTextViewImplementation.displayName = 'BibleTextViewImplementation';
 
-function BibleTextViewRoot({
-  ref,
-  ...props
-}: BibleTextViewProps & {
-  ref: React.Ref<HTMLDivElement>;
-}) {
+/** A styled standalone Bible renderer with optional Notes indicators. */
+export const BibleTextView = forwardRef<HTMLDivElement, BibleTextViewProps>((props, ref) => {
   // Capture controlled-highlight posture before the shadow content mounts.
   const isHighlightsControlled = useHighlightsControlledLatch(props.highlights, 'BibleTextView');
   const standaloneNotes = useMemo(
@@ -1074,10 +1070,5 @@ function BibleTextViewRoot({
       </StandaloneNoteIndicatorContext.Provider>
     </ShadowIsolationBoundary>
   );
-}
-
-/** A styled standalone Bible renderer with optional Notes indicators. */
-export const BibleTextView = forwardRef<HTMLDivElement, BibleTextViewProps>((props, ref) => (
-  <BibleTextViewRoot {...props} ref={ref} />
-));
+});
 BibleTextView.displayName = 'BibleTextView';

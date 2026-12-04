@@ -142,7 +142,7 @@ function DialogContent({
         }}
         className={cn(
           'yv:fixed yv:left-1/2 yv:top-1/2 yv:z-50 yv:-translate-x-1/2 yv:-translate-y-1/2',
-          'yv:w-[calc(100vw-2rem)] yv:max-w-sm',
+          'yv:box-border yv:w-[calc(100vw-2rem)] yv:max-w-sm',
           'yv:bg-card yv:text-foreground',
           'yv:rounded-2xl yv:p-6 yv:shadow-lg yv:overflow-y-auto yv:overscroll-contain',
           className,

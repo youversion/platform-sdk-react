@@ -1,12 +1,14 @@
 'use client';
 
 import { useCallback, useContext } from 'react';
-import { YouVersionPlatformConfiguration } from '@youversion/platform-core';
+import { YouVersionPlatformConfiguration, type Note } from '@youversion/platform-core';
 import { QueryClientContext } from './QueryClientContext';
 import { useQueryKeyBase } from './useQueryKeyBase';
 import { useUserScope } from './useUserScope';
 import { refreshQueries } from './refreshQueries';
-import { publishCreatedChapterNote, type ChapterNotesMutation } from './chapterNotesCache';
+import { publishCreatedChapterNote } from './chapterNotesCache';
+
+type ChapterNotesMutation = { type: 'create'; note: Note } | { type: 'update' | 'delete' };
 
 // Locale and Bible filters change a read's representation, not which account's
 // writes it reflects. Keep all other headers in the match, including app and

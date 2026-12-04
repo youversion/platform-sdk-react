@@ -103,11 +103,8 @@ export function useChapterNotes(
           }
         } while (page_token !== null);
       } catch (error) {
-        const cleanup = read.beginErrorCleanup(error, signal);
-        if (cleanup) {
-          await cleanup.siblingsSettled;
-          cleanup.clearSnapshots();
-        }
+        const cleanup = read.handleReadError(error, signal);
+        if (cleanup) await cleanup;
         throw error;
       }
       // A save can publish a confirmed create before this initial read finishes.

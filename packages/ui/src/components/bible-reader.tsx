@@ -1242,8 +1242,6 @@ function Content() {
                 }
                 onOpenChange={handlePopoverOpenChange}
                 activeHighlights={activeHighlights}
-                selectedVerses={selectedVerses}
-                highlightedVerses={highlightedVerses}
                 highlightsEnabled={highlightsEnabled && highlightSelectionMatchesChapter}
                 anchorElement={anchorElement}
                 scrollRoot={scrollContainerRef.current}

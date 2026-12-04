@@ -20,7 +20,9 @@ type SavedNotesProps = {
 };
 
 function relativeAge(created: string, locale: string) {
-  const elapsedMinutes = Math.max(0, Math.floor((Date.now() - Date.parse(created)) / 60_000));
+  const timestamp = Date.parse(created);
+  if (!Number.isFinite(timestamp)) return null;
+  const elapsedMinutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60_000));
   const formatter = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
   const unit = elapsedMinutes >= 1_440 ? 'day' : elapsedMinutes >= 60 ? 'hour' : 'minute';
   const count = Math.floor(elapsedMinutes / (unit === 'day' ? 1_440 : unit === 'hour' ? 60 : 1));
@@ -130,8 +132,8 @@ function SavedNoteCard({
           {note.status === 'public' ? t('notesPublic') : t('notesPrivate')}
         </Badge>
       </div>
-      {note.content && <SavedNoteText text={note.content} moreLabel={t('showMore', 'More')} />}
-      {(note.color || note.created_dt) && (
+      {note.content && <SavedNoteText text={note.content} moreLabel={t('showMore')} />}
+      {(note.color || age) && (
         <div className="yv:flex yv:[min-block-size:24px] yv:items-center yv:justify-end yv:gap-1 yv:text-[10px] yv:font-medium yv:leading-4 yv:text-muted-foreground">
           {note.color && (
             <span

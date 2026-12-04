@@ -966,8 +966,6 @@ function VerseSelectionDemo(props: BibleTextViewProps) {
             open={popoverOpen && selectedVerses.length > 0}
             onOpenChange={(open) => (open ? setPopoverOpen(true) : closeAndClear())}
             activeHighlights={activeHighlights}
-            selectedVerses={selectedVerses}
-            highlightedVerses={highlightedVerses}
             anchorElement={anchorElement}
             scrollRoot={scrollEl}
             onHighlight={handleHighlight}

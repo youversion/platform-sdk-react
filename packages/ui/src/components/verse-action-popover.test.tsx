@@ -23,8 +23,6 @@ function createDefaultProps() {
     open: true,
     onOpenChange: vi.fn(),
     activeHighlights: new Set<string>(),
-    selectedVerses: [],
-    highlightedVerses: {},
     anchorElement: null,
     onHighlight: vi.fn(),
     onClearHighlight: vi.fn(),

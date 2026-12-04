@@ -19,22 +19,20 @@ type ChapterNotesGrants = WeakMap<
   }
 >;
 
-// The CommonJS hook and test-utils provider bundles share a query client. They
-// also need the same grant map so the provider can evict Notes fetched by the hook.
+// Both bundles use the same private query client. Keep their tracking state on
+// that client so CommonJS providers can revoke Notes read by ESM hooks.
 const CHAPTER_NOTES_GRANTS_KEY = Symbol.for('@youversion/platform-react-hooks/chapterNotesGrants');
 
-interface ChapterNotesGrantsRegistry {
-  [key: symbol]: ChapterNotesGrants | undefined;
+type ChapterNotesQueryClient = QueryClient & {
+  [CHAPTER_NOTES_GRANTS_KEY]?: ChapterNotesGrants;
+};
+
+function getChapterNotesGrants(client: QueryClient): ChapterNotesGrants {
+  // SAFETY: only this private symbol is attached to the SDK-owned client, and
+  // every bundle stores the same WeakMap type there.
+  const owner = client as ChapterNotesQueryClient;
+  return (owner[CHAPTER_NOTES_GRANTS_KEY] ??= new WeakMap());
 }
-
-// SAFETY: only the private symbol above is read and written on this registry.
-const registry = globalThis as ChapterNotesGrantsRegistry;
-const chapterNotesGrants: ChapterNotesGrants = registry[CHAPTER_NOTES_GRANTS_KEY] ?? new WeakMap();
-registry[CHAPTER_NOTES_GRANTS_KEY] = chapterNotesGrants;
-
-export type ChapterNotesMutation =
-  | { type: 'create' | 'update'; note: Note }
-  | { type: 'delete'; id: string };
 
 /** Publish the confirmed create; the next complete read remains authoritative. */
 export async function publishCreatedChapterNote(
@@ -42,6 +40,7 @@ export async function publishCreatedChapterNote(
   filters: QueryFilters,
   note: Note,
 ): Promise<void> {
+  const chapterNotesGrants = getChapterNotesGrants(client);
   // Let an initial paged read finish collecting older notes. The read merges
   // confirmed creates published while it was pending; settled refreshes cancel.
   await client.cancelQueries({
@@ -81,6 +80,7 @@ export function revalidateChapterNotesOnTokenChange(
   account: string,
   token: string,
 ): void {
+  const chapterNotesGrants = getChapterNotesGrants(client);
   const filter = { queryKey, exact: true };
   const query = client.getQueryCache().find(filter);
   const previous = query && chapterNotesGrants.get(query);
@@ -100,14 +100,9 @@ interface ChapterNotesRead {
   revision: number;
 }
 
-interface PendingChapterNotesCleanup {
-  siblingsSettled: Promise<void>;
-  clearSnapshots(): void;
-}
-
 interface TrackedChapterNotesRead {
   complete(): void;
-  beginErrorCleanup(cause: unknown, signal: AbortSignal): PendingChapterNotesCleanup | undefined;
+  handleReadError(cause: unknown, signal: AbortSignal): Promise<void> | undefined;
 }
 
 /** Track one read and bind its error cleanup to the originating query and authorization. */
@@ -116,6 +111,7 @@ export function trackChapterNotesRead(
   queryKey: QueryKey,
   { account, token, config, revision }: ChapterNotesRead,
 ): TrackedChapterNotesRead {
+  const chapterNotesGrants = getChapterNotesGrants(client);
   // Match effective request identity, including supported header overrides.
   // Locale and Bible filters partition results without granting Notes access.
   const headers = new Headers({
@@ -151,12 +147,9 @@ export function trackChapterNotesRead(
       const grant = query && !isRetired() && chapterNotesGrants.get(query);
       if (grant) grant.denied = false;
     },
-    beginErrorCleanup(cause: unknown, signal: AbortSignal) {
+    handleReadError(cause: unknown, signal: AbortSignal) {
       const status = getHttpStatus(cause);
-      const deniedNotes =
-        (status === 401 || status === 403) &&
-        cause instanceof Error &&
-        NotesClient.isListAccessDenied(cause);
+      const deniedNotes = cause instanceof Error && NotesClient.isListAccessDenied(cause);
       // Transport may finish after cancellation. A current grant's Notes denial still clears it.
       if (!deniedNotes) signal.throwIfAborted();
       if (isRetired()) return;
@@ -172,15 +165,15 @@ export function trackChapterNotesRead(
           return grant?.account === account && grant.context === context;
         };
         if (deniedNotes) {
-          // A fulfilled sibling can still be committing its result. Clear after it settles.
-          // The hook keeps the original single await before publishing the error.
-          return {
-            siblingsSettled: client.cancelQueries({
+          // A fulfilled sibling can still be committing its result. Cancel and
+          // settle matching reads before clearing, then recheck the authorization.
+          return client
+            .cancelQueries({
               // A replacement fetch reuses the Query after this attempt is canceled.
               predicate: (entry) =>
                 (entry !== query || signal.aborted) && matchesAuthorization(entry),
-            }),
-            clearSnapshots() {
+            })
+            .then(() => {
               if (isRetired()) return;
               if (
                 YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes') !== token
@@ -197,8 +190,7 @@ export function trackChapterNotesRead(
                 }
               }
               client.setQueriesData<Note[]>({ predicate: matchesAuthorization }, []);
-            },
-          };
+            });
         }
         const grant = query && chapterNotesGrants.get(query);
         if (grant) {
@@ -213,6 +205,7 @@ export function trackChapterNotesRead(
 
 /** Evict private Notes even when the provider has no mounted Notes readers. */
 export function subscribeToChapterNotesRevocation(client: QueryClient): () => void {
+  const chapterNotesGrants = getChapterNotesGrants(client);
   function removeRevokedNotes(): void {
     client.removeQueries({
       predicate: (query) => {
