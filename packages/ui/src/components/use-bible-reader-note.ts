@@ -50,9 +50,13 @@ const draftSchema = z.object({
   requestId: z.uuid(),
   ownerId: z.nullable(z.string()),
   ...editableFields,
+  // Preserve the initial color through draft recovery so it is not an edit.
+  initialColor: z.optional(z.nullable(NoteColorSchema)),
+  initialColors: z.optional(z.array(NoteColorSchema)),
+  colorChanged: z.optional(z.boolean()),
   recovery: z.optional(
     z.object({
-      submitted: z.object(editableFields),
+      submitted: z.object({ ...editableFields, clearColor: z.optional(z.boolean()) }),
       savedNote: z.optional(z.object({ id: z.string(), contentMayExist: z.boolean() })),
     }),
   ),
@@ -73,6 +77,15 @@ type NoteSelection = z.infer<typeof selectionSchema>;
 export type NoteDraft = z.infer<typeof draftSchema>;
 export type NoteDraftFields = Pick<NoteDraft, 'text' | 'visibility' | 'color'>;
 
+export function hasNoteDraftChanges(draft: NoteDraft): boolean {
+  return (
+    !!draft.text ||
+    draft.visibility !== 'private' ||
+    draft.color !== (draft.initialColor ?? null) ||
+    !!(draft.colorChanged && !draft.initialColor && draft.initialColors?.length)
+  );
+}
+
 type Flow = {
   draft: NoteDraft;
   phase: 'authorize' | 'redirect' | 'compose' | 'save';
@@ -84,10 +97,15 @@ type Flow = {
 type UseBibleReaderNoteResult = {
   flow: Flow | null;
   available: boolean;
+  canCompose: boolean;
   authorizationFailed: boolean;
   restoredSelection: NoteSelection | null;
   clearRestoredSelection: () => void;
-  open: (selection: NoteSelection) => void;
+  open: (
+    selection: NoteSelection,
+    initialColor?: NoteDraftFields['color'],
+    initialColors?: string[],
+  ) => void;
   authorize: () => Promise<void>;
   cancelAuthorization: () => void;
   change: (fields: Partial<NoteDraftFields>) => void;
@@ -345,13 +363,20 @@ export function useBibleReaderNote({
     return () => globalThis.window?.removeEventListener('pageshow', onPageShow);
   }, [reader]);
 
-  function open(selection: NoteSelection) {
+  function open(
+    selection: NoteSelection,
+    initialColor: NoteDraftFields['color'] = null,
+    initialColors: string[] = initialColor ? [initialColor] : [],
+  ) {
     if (authLoading || currentFlow.current || selection.verses.length === 0) return;
     const token = writerToken(account);
     if (!token && !canAuthorize) return;
     const retained = retainedDraft.current;
-    const sameOwnedSelection =
+    // Re-read the passage color for pristine canceled drafts. Keep user edits
+    // and uncertain saves bound to their original draft and request ID.
+    const reusableDraft =
       retained &&
+      (retained.recovery !== undefined || hasNoteDraftChanges(retained)) &&
       sameSelection(retained.selection, selection) &&
       (!retained.ownerId ||
         matchesDraftOwner(
@@ -360,14 +385,14 @@ export function useBibleReaderNote({
           draftAuthorizationState.current,
           oauthFailedCallbackState,
         ));
-    if (!sameOwnedSelection && !globalThis.crypto?.randomUUID) {
+    if (!reusableDraft && !globalThis.crypto?.randomUUID) {
       setAuthorizationFailed(true);
       return;
     }
     retainedDraft.current = null;
-    if (!sameOwnedSelection) draftAuthorizationState.current = null;
+    if (!reusableDraft) draftAuthorizationState.current = null;
     setAuthorizationFailed(false);
-    const draft = sameOwnedSelection
+    const draft = reusableDraft
       ? { ...retained, ownerId: retained.ownerId ?? account }
       : {
           selection: selectionSchema.parse(selection),
@@ -375,7 +400,9 @@ export function useBibleReaderNote({
           requestId: crypto.randomUUID(),
           text: '',
           visibility: 'private' as const,
-          color: null,
+          color: initialColor,
+          initialColor,
+          initialColors,
         };
     show({ phase: token ? 'compose' : 'authorize', draft });
     if (!token && account) void authorize();
@@ -451,7 +478,11 @@ export function useBibleReaderNote({
 
   function change(fields: Partial<NoteDraftFields>) {
     const active = currentFlow.current;
-    if (active?.phase === 'compose') show({ ...active, draft: { ...active.draft, ...fields } });
+    if (active?.phase === 'compose') {
+      const draft = { ...active.draft, ...fields };
+      if (fields.color !== undefined) draft.colorChanged = true;
+      show({ ...active, draft });
+    }
   }
 
   function dismiss(intent: 'cancel' | 'discard') {
@@ -490,7 +521,8 @@ export function useBibleReaderNote({
     const saving = { draft, phase: 'save' } as const;
     show(saving);
     const { selection, text, color, visibility, requestId, ownerId, recovery } = draft;
-    const submitted = recovery?.submitted ?? { text, color, visibility };
+    const clearColor = !!draft.colorChanged && color === null;
+    const submitted = recovery?.submitted ?? { text, color, visibility, clearColor };
     let savedNote = recovery?.savedNote;
     let patchToken: string | null = null;
     const isCurrent = () =>
@@ -510,7 +542,7 @@ export function useBibleReaderNote({
             ),
           },
         };
-        if (submitted.color) request.color = submitted.color;
+        if (submitted.color || submitted.clearColor) request.color = submitted.color;
         const note = await createNote(request, token);
         if (!isCurrent()) return;
         // Only edits made after an uncertain create need reconciliation. A
@@ -518,7 +550,8 @@ export function useBibleReaderNote({
         if (
           submitted.text !== text ||
           submitted.visibility !== visibility ||
-          submitted.color !== color
+          submitted.color !== color ||
+          !!submitted.clearColor !== clearColor
         ) {
           savedNote = { id: note.id, contentMayExist: note.content.length > 0 };
         }
@@ -578,9 +611,11 @@ export function useBibleReaderNote({
       ))
       ? null
       : flow;
+  const canCompose = enabled && !authLoading && !!writerToken(account);
   return {
     flow: visibleFlow,
-    available: enabled && !authLoading && (canAuthorize || !!writerToken(account)),
+    available: canCompose || (!authLoading && canAuthorize),
+    canCompose,
     authorizationFailed,
     restoredSelection,
     clearRestoredSelection,

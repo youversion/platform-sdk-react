@@ -31,14 +31,20 @@ No TanStack Query type reaches the public surface.
 
 The cache is memory-only. `refetch` performs exact query invalidation. Highlight
 writes stay outside this read layer, owned by the highlights machine, and refresh
-via `refetch` after the write. Reader Notes saves also use `refetch` to refresh the
-displayed chapter's highlights.
+via `refetch` after the write. Successful Notes mutations for the signed-in account
+refresh its active highlights in the provider's cache for the displayed chapter
+and Bible version. A successful create updates matching chapter Notes directly
+and marks them stale for the next read. Updates and deletes refresh Notes too.
+Complete chapter reads remain authoritative; no separate retained-create list
+overrides later successful snapshots.
 
 Highlight refetch also restarts an active initial read when it has no cached
 result. That read may have started before the write and could return outdated
 data; the restart fetches the post-write state. Settled cached data stays visible
-during revalidation. Other read hooks retain exact invalidation without this
-initial-read restart.
+during revalidation. Chapter Notes use the same restart after an update, delete, or
+explicit refetch. An initial paged read can finish alongside a create and merges
+that confirmed Note once, so earlier saved Notes are still collected. The chapter Notes query publishes the complete paginated snapshot and
+clears it on loss of Notes read access.
 
 ## Why
 

@@ -290,6 +290,42 @@ function selectVerse(container: HTMLElement, verse: number) {
 const APPLY_LABEL = /^(Add \w+|Apply) highlight$/;
 const REMOVE_LABEL = /^(Remove \w+|Clear) highlight$/;
 
+it('keeps one swatch per color while selecting and deselecting highlighted verses', async () => {
+  const { container } = renderReader({
+    highlights: [
+      { version_id: 111, passage_id: 'JHN.1.1', color: YELLOW },
+      { version_id: 111, passage_id: 'JHN.1.2', color: GREEN },
+    ],
+  });
+
+  selectVerse(container, 1);
+  await screen.findByRole('group', { name: 'Highlight colors' });
+
+  function expectSwatches(activeColors: string[]) {
+    const group = screen.getByRole('group', { name: 'Highlight colors' });
+    const buttons = Array.from(group.querySelectorAll('button'));
+    expect(buttons).toHaveLength(HIGHLIGHT_COLORS.length);
+    expect(buttons.map((button) => button.style.backgroundColor)).toEqual(
+      HIGHLIGHT_COLORS.map((color) => fillFor(color, 'card')),
+    );
+    for (const [index, color] of HIGHLIGHT_COLORS.entries()) {
+      const button = buttons[index]!;
+      expect(REMOVE_LABEL.test(button.getAttribute('aria-label') ?? '')).toBe(
+        activeColors.includes(color),
+      );
+      expect(button.querySelector('svg') !== null).toBe(activeColors.includes(color));
+    }
+  }
+
+  expectSwatches([YELLOW]);
+  selectVerse(container, 2);
+  expectSwatches([YELLOW, GREEN]);
+  selectVerse(container, 1);
+  expectSwatches([GREEN]);
+  selectVerse(container, 3);
+  expectSwatches([GREEN]);
+});
+
 function getApplyButtons() {
   return screen
     .getAllByRole('button')

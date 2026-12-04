@@ -11,6 +11,7 @@ type HighlightColorCircleProps = {
   label: string;
   onClick: () => void;
   theme: 'light' | 'dark';
+  size?: 'default' | 'large';
 };
 
 export function HighlightColorCircle({
@@ -20,6 +21,7 @@ export function HighlightColorCircle({
   label,
   onClick,
   theme,
+  size = 'default',
 }: HighlightColorCircleProps): ReactElement {
   const isDark = theme === 'dark';
   // Palette fills mix against the card surface; dark fills need a white
@@ -32,7 +34,8 @@ export function HighlightColorCircle({
       type="button"
       onClick={onClick}
       className={cn(
-        'yv:size-8 yv:shrink-0 yv:rounded-full yv:flex yv:items-center yv:justify-center',
+        size === 'large' ? 'yv:size-9' : 'yv:size-8',
+        'yv:shrink-0 yv:rounded-full yv:flex yv:items-center yv:justify-center',
         'yv:transition-transform yv:hover:scale-110',
         'yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring yv:focus-visible:ring-offset-2',
       )}

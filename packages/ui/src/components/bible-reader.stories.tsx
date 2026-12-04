@@ -442,7 +442,7 @@ const LONG_VERSE_ACTION_LABEL =
   'Add these selected verses to the collection of passages for tomorrow’s reading discussion';
 
 export const CustomVerseActions: Story = {
-  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  tags: ['integration', 'shadow-dom', 'cross-browser', 'shadow-fresh-process'],
   args: {
     defaultVersionId: 111,
     defaultBook: 'JHN',
@@ -529,7 +529,9 @@ export const CustomVerseActions: Story = {
     const overlay = await getReaderOverlay(root);
     const dialog = await overlay.findByRole('dialog', { name: 'Verse actions' });
     const indicator = within(first).getByRole('button', { name: 'Open marker for John 1:1' });
-    const visibleMark = indicator.querySelector('[data-slot="verse-indicator-mark"]');
+    const visibleMark = indicator.parentElement?.querySelector(
+      '[data-slot="verse-indicator-mark"]',
+    );
     if (!visibleMark) throw new Error('Verse number marker not rendered');
     await expect(indicator.closest('[data-yv-theme="dark"]')).toBeInTheDocument();
     await waitFor(() => expect(getBackgroundColorChannels(first)).toEqual([65, 62, 33, 255]));
@@ -2126,7 +2128,7 @@ export const ChapterChangeLoadingOverlay: Story = {
 };
 
 export const ClipboardFailureAfterScrolling: Story = {
-  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  tags: ['integration', 'shadow-dom', 'cross-browser', 'shadow-fresh-process'],
   args: {
     defaultVersionId: 111,
     defaultBook: 'JHN',
@@ -2200,7 +2202,7 @@ export const ClipboardFailureAfterScrolling: Story = {
       await expect(verse).not.toHaveClass('yv-v-selected');
 
       const indicator = reader.getByRole('button', { name: 'Open marker for John 1:3' });
-      const mark = indicator.querySelector('[data-slot="verse-indicator-mark"]');
+      const mark = indicator.parentElement?.querySelector('[data-slot="verse-indicator-mark"]');
       if (!mark) throw new Error('Verse number marker not rendered');
       const warning = status.getBoundingClientRect();
       const marker = mark.getBoundingClientRect();

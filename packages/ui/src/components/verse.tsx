@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { usePassage, useTheme } from '@youversion/platform-react-hooks';
 import {
+  createContext,
+  useContext,
   forwardRef,
   memo,
   type CSSProperties,
@@ -25,7 +27,7 @@ import { YvReaderStyles } from '@/lib/yv-styles-reader';
 import { cn } from '@/lib/utils';
 import { type FontFamily } from '@/lib/verse-html-utils';
 
-import type { Highlight, TextDirection } from '@youversion/platform-core';
+import type { Highlight, Note, TextDirection } from '@youversion/platform-core';
 import { transformBibleHtml } from '@youversion/platform-core/browser';
 import {
   chapterScopeForHighlightPaint,
@@ -39,6 +41,7 @@ import { useInterfaceDirection } from '@/lib/direction';
 import { useHydrationSafeScriptureDirection } from '@/lib/scripture-direction';
 import { ReuseShadowBoundary, ShadowIsolationBoundary } from '@/lib/shadow-isolation';
 import { isElementFromOwnerDocument } from '@/lib/shadow-root-host';
+import { getIndicatorVerse, useBibleNoteIndicators } from './use-bible-note-indicators';
 
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 type ResolvedScriptureDirection = TextDirection | 'auto';
@@ -62,11 +65,11 @@ export type FootnoteData = {
   reference?: string;
 };
 
-/** A visual mark displayed with a verse number. */
+/** A visual background displayed behind a verse number. */
 export type VerseIndicator = {
   /** Accessible name of the indicator button, localized by the host. */
   label: string;
-  /** Inline styles for the visible mark, inside the indicator's hit target. */
+  /** Inline styles for the visible background behind the number. */
   style?: CSSProperties;
 };
 
@@ -346,6 +349,74 @@ function VerseUnavailableMessage({ message }: { message: string }): React.ReactE
   );
 }
 
+const StandaloneNoteIndicatorContext = createContext<{
+  onPress: BibleTextViewProps['onNoteIndicatorPress'];
+} | null>(null);
+
+type IndicatorPortalTargets = {
+  chapter: BibleReaderReference;
+  labels: Map<number, Element>;
+};
+
+function VerseIndicatorPortals({
+  chapter,
+  labels,
+  getVerseIndicator,
+  onVerseIndicatorPress,
+}: IndicatorPortalTargets & VerseIndicatorProps) {
+  return Array.from(labels, ([verse, label]) => {
+    const reference = { versionId: chapter.versionId, passageId: `${chapter.passageId}.${verse}` };
+    const indicator = getVerseIndicator?.(reference);
+    if (!indicator) return null;
+    return createPortal(
+      <VerseNumberIndicator
+        indicator={indicator}
+        onPress={onVerseIndicatorPress && (() => onVerseIndicatorPress(reference))}
+      />,
+      label,
+      verse,
+    );
+  });
+}
+
+// Standalone markers keep one portal tree; BibleReader supplies its own indicators.
+function NoteIndicatorPortals({
+  chapter,
+  labels,
+  highlightedVerses,
+  onPress,
+  getVerseIndicator,
+  onVerseIndicatorPress,
+}: IndicatorPortalTargets & {
+  highlightedVerses: Record<number, string>;
+  onPress: BibleTextViewProps['onNoteIndicatorPress'];
+} & VerseIndicatorProps) {
+  const notes = useBibleNoteIndicators({
+    versionId: chapter.versionId,
+    chapterPassageId: chapter.passageId,
+    highlightedVerses,
+    enabled: !!onPress && !getVerseIndicator,
+  });
+  function handlePress(reference: BibleReaderReference) {
+    const verse = getIndicatorVerse(reference);
+    if (verse === null) return;
+    const matching = notes.getSavedNotes([verse]);
+    if (matching.length > 0)
+      onPress?.(
+        reference,
+        matching.map(({ note }) => note),
+      );
+  }
+  return (
+    <VerseIndicatorPortals
+      chapter={chapter}
+      labels={labels}
+      getVerseIndicator={getVerseIndicator ?? notes.getVerseIndicator}
+      onVerseIndicatorPress={getVerseIndicator ? onVerseIndicatorPress : handlePress}
+    />
+  );
+}
+
 function VerseNumberIndicator({
   indicator,
   onPress,
@@ -354,30 +425,31 @@ function VerseNumberIndicator({
   onPress?: () => void;
 }) {
   const targetClassName =
-    'yv:absolute yv:z-10 yv:start-[calc(50%-12px)] yv:[inset-block-start:50%] yv:-translate-y-1/2 yv:size-[24px] yv:rounded-full';
+    'yv:absolute yv:z-10 yv:left-1/2 yv:[inset-block-start:50%] yv:-translate-x-1/2 yv:-translate-y-1/2 yv:[inline-size:calc(100%+0.75em)] yv:[block-size:1.75em] yv:[min-inline-size:24px] yv:[min-block-size:24px] yv:rounded-[0.2em]';
   const mark = (
     <span
       aria-hidden="true"
       data-slot="verse-indicator-mark"
-      className="yv:pointer-events-none yv:absolute yv:left-1/2 yv:-translate-x-1/2 yv:[inset-block-end:0] yv:size-1.5 yv:rounded-full yv:bg-primary"
+      className="yv:pointer-events-none yv:absolute yv:-inset-[0.2em] yv:rounded-[0.2em] yv:bg-primary"
       style={indicator.style}
     />
   );
-  if (!onPress) {
-    return <span className={cn(targetClassName, 'yv:pointer-events-none')}>{mark}</span>;
-  }
   return (
-    <button
-      type="button"
-      aria-label={indicator.label}
-      className={cn(
-        targetClassName,
-        'yv:cursor-pointer yv:focus-visible:outline-2 yv:focus-visible:outline-ring',
-      )}
-      onClick={onPress}
-    >
+    <>
       {mark}
-    </button>
+      {onPress && (
+        <button
+          type="button"
+          data-slot="verse-indicator"
+          aria-label={indicator.label}
+          className={cn(
+            targetClassName,
+            'yv:cursor-pointer yv:focus-visible:outline-2 yv:focus-visible:outline-ring',
+          )}
+          onClick={onPress}
+        />
+      )}
+    </>
   );
 }
 
@@ -407,6 +479,7 @@ function BibleTextHtml({
   direction?: ResolvedScriptureDirection;
   directionOverride?: TextDirection;
 }) {
+  const standaloneNotes = useContext(StandaloneNoteIndicatorContext);
   const contentRef = useRef<HTMLDivElement>(null);
   const passageRootDirectionsRef = useRef(new Map<Element, string | null>());
   const [footnoteData, setFootnoteData] = useState<VerseFootnoteData[]>([]);
@@ -418,7 +491,7 @@ function BibleTextHtml({
   const providerTheme = useTheme();
   const currentTheme = theme || providerTheme;
   const indicatorScope =
-    indicatorChapter && getVerseIndicator
+    indicatorChapter && (getVerseIndicator || standaloneNotes?.onPress)
       ? `${indicatorChapter.versionId}:${indicatorChapter.passageId}`
       : null;
 
@@ -443,7 +516,28 @@ function BibleTextHtml({
       const verseNum = parseInt(verse.getAttribute('v') ?? '', 10);
       if (!verseNum || labels.has(verseNum)) continue;
       const label = verse.querySelector('.yv-vlbl') ?? verse.querySelector('.va');
-      if (label) labels.set(verseNum, label);
+      if (!label) continue;
+      let anchor = label.querySelector('[data-slot="verse-number-anchor"]');
+      if (!anchor) {
+        anchor = label.ownerDocument.createElement('span');
+        anchor.setAttribute('data-slot', 'verse-number-anchor');
+        anchor.className = 'yv:relative yv:has-[[data-slot=verse-indicator-mark]]:text-foreground';
+        const digits = label.ownerDocument.createElement('span');
+        digits.className = 'yv:pointer-events-none yv:relative yv:z-20';
+        digits.append(...label.childNodes);
+        anchor.append(digits);
+        label.append(anchor);
+        // Center on the number itself; keep its trailing spacing outside the anchor.
+        const walker = label.ownerDocument.createTreeWalker(anchor, NodeFilter.SHOW_TEXT);
+        let lastText: Node | null = null;
+        for (let text = walker.nextNode(); text; text = walker.nextNode()) lastText = text;
+        const spacing = lastText?.textContent?.match(/\s+$/)?.[0];
+        if (lastText && spacing) {
+          lastText.textContent = (lastText.textContent ?? '').slice(0, -spacing.length);
+          label.append(spacing);
+        }
+      }
+      labels.set(verseNum, anchor);
     }
     setIndicatorTargets({ html, scope: indicatorScope, labels });
   }, [html, indicatorScope]);
@@ -534,9 +628,11 @@ function BibleTextHtml({
       el.querySelectorAll('.yv-vlbl, .va').forEach((label) => {
         if (!isElementFromOwnerDocument(label, el, 'HTMLElement')) return;
         label.style.color = isHighlighted ? 'inherit' : '';
+        const anchor = label.querySelector<HTMLElement>('[data-slot="verse-number-anchor"]');
+        if (anchor) anchor.style.color = isHighlighted ? 'inherit' : '';
       });
     });
-  }, [html, selectedVerses, highlightedVerses, currentTheme]);
+  }, [html, selectedVerses, highlightedVerses, currentTheme, indicatorScope]);
 
   // Not wrapped in useCallback — this component is not memoized, so the
   // handler always captures the latest selectedVerses via closure.
@@ -577,25 +673,25 @@ function BibleTextHtml({
         ),
       )}
       {indicatorChapter &&
-        getVerseIndicator &&
         indicatorTargets?.html === html &&
         indicatorTargets.scope === indicatorScope &&
-        Array.from(indicatorTargets.labels, ([verse, label]) => {
-          const reference = {
-            versionId: indicatorChapter.versionId,
-            passageId: `${indicatorChapter.passageId}.${verse}`,
-          };
-          const indicator = getVerseIndicator(reference);
-          if (!indicator) return null;
-          return createPortal(
-            <VerseNumberIndicator
-              indicator={indicator}
-              onPress={onVerseIndicatorPress && (() => onVerseIndicatorPress(reference))}
-            />,
-            label,
-            verse,
-          );
-        })}
+        (standaloneNotes?.onPress ? (
+          <NoteIndicatorPortals
+            chapter={indicatorChapter}
+            labels={indicatorTargets.labels}
+            highlightedVerses={highlightedVerses}
+            onPress={standaloneNotes.onPress}
+            getVerseIndicator={getVerseIndicator}
+            onVerseIndicatorPress={onVerseIndicatorPress}
+          />
+        ) : (
+          <VerseIndicatorPortals
+            chapter={indicatorChapter}
+            labels={indicatorTargets.labels}
+            getVerseIndicator={getVerseIndicator}
+            onVerseIndicatorPress={onVerseIndicatorPress}
+          />
+        ))}
     </>
   );
 }
@@ -783,6 +879,12 @@ export type BibleTextViewProps = VerseIndicatorProps & {
   highlights?: Highlight[];
   passageState?: Partial<BibleTextViewPassageState>;
   onFootnotePress?: (data: FootnoteData) => void;
+  /**
+   * Opts in to Notes indicators for an account with `read_notes`. Receives the
+   * tapped verse and all overlapping notes. A supplied `getVerseIndicator`
+   * takes precedence.
+   */
+  onNoteIndicatorPress?: (reference: BibleReaderReference, notes: readonly Note[]) => void;
   scriptureDirection?: TextDirection;
 };
 
@@ -954,21 +1056,23 @@ const BibleTextViewImplementation = forwardRef<HTMLDivElement, BibleTextViewImpl
 );
 BibleTextViewImplementation.displayName = 'BibleTextViewImplementation';
 
-/**
- * A component that renders styled Bible text.
- */
+/** A styled standalone Bible renderer with optional Notes indicators. */
 export const BibleTextView = forwardRef<HTMLDivElement, BibleTextViewProps>((props, ref) => {
-  // Capture the public component's first render, before its client-only shadow
-  // content mounts in a passive effect.
+  // Capture controlled-highlight posture before the shadow content mounts.
   const isHighlightsControlled = useHighlightsControlledLatch(props.highlights, 'BibleTextView');
-
+  const standaloneNotes = useMemo(
+    () => ({ onPress: props.onNoteIndicatorPress }),
+    [props.onNoteIndicatorPress],
+  );
   return (
     <ShadowIsolationBoundary theme={props.theme} portalStrategy="local-top-layer">
-      <BibleTextViewImplementation
-        {...props}
-        ref={ref}
-        isHighlightsControlled={isHighlightsControlled}
-      />
+      <StandaloneNoteIndicatorContext.Provider value={standaloneNotes}>
+        <BibleTextViewImplementation
+          {...props}
+          ref={ref}
+          isHighlightsControlled={isHighlightsControlled}
+        />
+      </StandaloneNoteIndicatorContext.Provider>
     </ShadowIsolationBoundary>
   );
 });
