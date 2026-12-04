@@ -48,7 +48,7 @@ context.setDefaultTimeout(8_000);
 const requestHeaders = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': '*',
-  'access-control-allow-methods': 'GET,POST,OPTIONS',
+  'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS',
 };
 const alice = { id: 'alice', name: 'Alice', granted: 'profile read_notes' };
 const bob = { id: 'bob', name: 'Bob', granted: 'profile' };
@@ -57,6 +57,9 @@ const responses = new Map();
 const exchanges = new Map();
 const intermediateReturns = new Map();
 const notes = [];
+const noteMutations = [];
+let savedNote;
+let rejectNextNoteUpdate = true;
 const highlightWrites = [];
 const page = await context.newPage();
 await page.addInitScript(() => {
@@ -167,11 +170,29 @@ await context.route(`${api}/**`, async (route) => {
       }
       return json({ data: [] });
     case '/v1/notes': {
-      if (request.method() === 'GET') return json({ data: [] });
+      if (request.method() === 'GET') return json({ data: savedNote ? [savedNote] : [] });
       assert.equal(request.method(), 'POST', 'Expected a supported Notes operation');
       const body = request.postDataJSON();
       notes.push({ body, authorization: request.headers()['authorization'] });
       return json({ ...body, id: 'smoke-note' }, 201);
+    }
+    case '/v1/notes/smoke-note': {
+      assert.ok(savedNote, 'Expected an existing note');
+      const authorization = request.headers()['authorization'];
+      if (request.method() === 'PATCH') {
+        const body = request.postDataJSON();
+        noteMutations.push({ method: 'PATCH', authorization, body });
+        if (rejectNextNoteUpdate) {
+          rejectNextNoteUpdate = false;
+          return json({}, 403);
+        }
+        savedNote = { ...savedNote, ...body };
+        return json(savedNote);
+      }
+      assert.equal(request.method(), 'DELETE');
+      noteMutations.push({ method: 'DELETE', authorization });
+      savedNote = undefined;
+      return route.fulfill({ headers: requestHeaders, status: 204 });
     }
     default:
       return route.fulfill({ body: '', headers: requestHeaders });
@@ -423,6 +444,54 @@ try {
     1,
   );
 
+  // Once the collection catches up, edit from a row tap on the narrow layout.
+  savedNote = { ...notes[0].body, id: 'smoke-note' };
+  await page.setViewportSize({ width: 390, height: 844 });
+  const savedText = composer(page, 'John 1:2').getByText('Notes smoke', { exact: true });
+  await savedText.scrollIntoViewIfNeeded();
+  const savedRowText = await savedText.boundingBox();
+  assert.ok(savedRowText);
+  await page.mouse.click(
+    savedRowText.x + savedRowText.width / 2,
+    savedRowText.y + savedRowText.height / 2,
+  );
+  const edit = composer(page, 'John 1:2,4');
+  await edit.waitFor();
+  assert.equal(await editor(page).inputValue(), 'Notes smoke');
+  const saveEdit = edit.getByRole('button', { name: 'Save', exact: true });
+  assert.equal(await saveEdit.isEnabled(), false);
+  await editor(page).fill('Edited Notes smoke');
+  await saveEdit.click();
+  await edit.getByRole('alert').waitFor();
+  const editDeclined = prepareSignIn(page, null);
+  await saveEdit.click();
+  checkScopes(await editDeclined, readerScopes);
+  await page.waitForURL(/error=access_denied/);
+  await edit.waitFor();
+  assert.equal(await editor(page).inputValue(), 'Edited Notes smoke');
+  assert.equal(noteMutations.length, 1);
+  await saveEdit.click();
+  await edit.waitFor({ state: 'hidden' });
+  const expectedPatch = {
+    method: 'PATCH',
+    authorization: 'Bearer token-bob',
+    body: { content: 'Edited Notes smoke' },
+  };
+  assert.deepEqual(noteMutations, [expectedPatch, expectedPatch]);
+
+  const marker = page.getByRole('button', { name: 'Notes 2', exact: true });
+  await marker.click();
+  const deleteAction = composer(page, 'John 1:2').getByRole('button', { name: /^Delete\b/ });
+  const confirmDelete = composer(page, 'Delete saved note?');
+  await deleteAction.click();
+  await confirmDelete.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(noteMutations.length, 2);
+  await deleteAction.click();
+  await confirmDelete.getByRole('button', { name: 'Delete', exact: true }).click();
+  await marker.waitFor({ state: 'hidden' });
+  assert.deepEqual(noteMutations.at(-1), { method: 'DELETE', authorization: 'Bearer token-bob' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+
   // A background tab can process Bob's sign-out only after Bob has signed in again.
   await editor(page).fill('Draft from the ended Bob session');
   await page.evaluate(() => window.delayStorageEvents());
@@ -454,7 +523,7 @@ try {
   assert.equal(notes.length, 1);
 
   console.log(
-    'Reader Notes smoke passed (configured callback route, decline, competing highlight intent, token-service recovery, exact create, stale callback, same-account re-sign-in, sign-out, Profile scopes, and narrow layout).',
+    'Reader Notes smoke passed (configured callback route, decline, competing highlight intent, token-service recovery, exact create and edit, confirmed deletion, stale callback, same-account re-sign-in, sign-out, Profile scopes, and narrow layout).',
   );
 } finally {
   await browser.close();

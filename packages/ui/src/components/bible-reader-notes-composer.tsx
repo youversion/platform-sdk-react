@@ -1,18 +1,24 @@
 'use client';
 
-import { useId, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { BookmarkIcon } from './icons/bookmark';
 import { GlobeIcon } from './icons/globe';
 import { HIGHLIGHT_COLORS, isPaletteHighlightColor } from '@/lib/highlight-colors';
-import { getOwnShadowRoot, isElementFromOwnerDocument } from '@/lib/shadow-root-host';
 import { HighlightColorCircle } from './highlight-color-circle';
+import { NoteConfirmationActions, useNoteConfirmation } from './bible-reader-note-confirmation';
 import { BibleReaderSavedNotes } from './bible-reader-saved-notes';
 import { Button } from './ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
+import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
 import { Textarea } from './ui/textarea';
-import { hasNoteDraftChanges, type NoteDraft, type NoteDraftFields } from './use-bible-reader-note';
+import {
+  canSaveNoteDraft,
+  hasNoteDraftChanges,
+  type DeleteNoteOutcome,
+  type NoteDraft,
+  type NoteDraftFields,
+} from './use-bible-reader-note';
 import type { AttachedNote } from './use-bible-note-indicators';
 
 type NotesComposerProps = {
@@ -22,6 +28,8 @@ type NotesComposerProps = {
   onChange: (fields: Partial<NoteDraftFields>) => void;
   onSave: () => void;
   onDismiss: (intent: 'cancel' | 'discard') => void;
+  onEdit?: (attachment: AttachedNote) => void;
+  onDelete?: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>;
   theme: 'light' | 'dark';
   restoreFocusTarget: HTMLElement | null;
   savedNotes: AttachedNote[];
@@ -35,6 +43,8 @@ export function BibleReaderNotesComposer({
   onChange,
   onSave,
   onDismiss,
+  onEdit,
+  onDelete,
   theme,
   restoreFocusTarget,
   savedNotes,
@@ -43,15 +53,11 @@ export function BibleReaderNotesComposer({
   const { t } = useTranslation(undefined, { i18n });
   const referenceId = useId();
   const visibilityId = `${referenceId}-visibility`;
-  const discardDescriptionId = useId();
-  const formRef = useRef<HTMLFormElement>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
-  const stayButtonRef = useRef<HTMLButtonElement>(null);
-  const focusBeforeDiscard = useRef<HTMLElement | null>(null);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const prompt = useNoteConfirmation();
+  const { confirmation } = prompt;
   const hasChanges = hasNoteDraftChanges(draft);
-  // An interrupted save may already exist on the server and still needs a retry.
-  const canSave = hasChanges || draft.recovery !== undefined;
+  const canSave = canSaveNoteDraft(draft);
   const showInheritedColors = !draft.colorChanged && draft.color === (draft.initialColor ?? null);
   const selectedColors = new Set(
     (showInheritedColors ? draft.initialColors : undefined) ?? (draft.color ? [draft.color] : []),
@@ -76,37 +82,23 @@ export function BibleReaderNotesComposer({
     editor.scrollTop = scrollTop;
   }, [draft.text]);
 
-  useLayoutEffect(() => {
-    if (confirmDiscard) {
-      stayButtonRef.current?.focus({ preventScroll: true });
-    } else {
-      focusBeforeDiscard.current?.focus({ preventScroll: true });
-      focusBeforeDiscard.current = null;
-    }
-  }, [confirmDiscard]);
-
   function requestDismiss() {
     if (saving) return;
-    if (confirmDiscard) {
-      setConfirmDiscard(false);
-      return;
-    }
-    if (hasChanges) {
-      const content = formRef.current?.parentElement;
-      if (content) {
-        const active =
-          getOwnShadowRoot(content)?.activeElement ?? content.ownerDocument.activeElement;
-        if (
-          isElementFromOwnerDocument(active, content, 'HTMLElement') &&
-          content.contains(active)
-        ) {
-          focusBeforeDiscard.current = active;
-        }
-      }
-      setConfirmDiscard(true);
-    } else {
-      onDismiss('cancel');
-    }
+    if (confirmation) prompt.cancel();
+    else if (hasChanges) prompt.request({ kind: 'discard' });
+    else onDismiss('cancel');
+  }
+
+  function requestEdit(attachment: AttachedNote) {
+    if (saving || attachment.note.id === draft.original?.id) return;
+    if (hasChanges || draft.recovery) prompt.request({ kind: 'replace', attachment });
+    else onEdit?.(attachment);
+  }
+
+  function confirm() {
+    if (confirmation?.kind === 'discard') onDismiss('discard');
+    if (confirmation?.kind === 'replace') onEdit?.(confirmation.attachment);
+    if (confirmation?.kind === 'delete' && onDelete) void prompt.confirmDelete(onDelete);
   }
 
   return (
@@ -117,10 +109,11 @@ export function BibleReaderNotesComposer({
       }}
     >
       <DialogContent
+        ref={prompt.contentRef}
         theme={theme}
         restoreFocusTarget={restoreFocusTarget}
-        {...(!confirmDiscard ? { 'aria-labelledby': referenceId } : {})}
-        aria-describedby={confirmDiscard ? discardDescriptionId : undefined}
+        {...(!confirmation ? { 'aria-labelledby': referenceId } : {})}
+        aria-describedby={confirmation ? prompt.descriptionId : undefined}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           editorRef.current?.focus({ preventScroll: true });
@@ -128,12 +121,12 @@ export function BibleReaderNotesComposer({
         className="yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:rounded-[24px] yv:overflow-y-auto"
       >
         <div className="yv:flex yv:items-start yv:gap-3 yv:[margin-block-end:1rem]">
-          {!confirmDiscard && <BookmarkIcon className="yv:shrink-0" aria-hidden="true" />}
+          {!confirmation && <BookmarkIcon className="yv:shrink-0" aria-hidden="true" />}
           <div className="yv:min-w-0 yv:flex-1">
             <DialogTitle className="yv:text-base yv:font-semibold">
-              {confirmDiscard ? t('notesDiscardTitle') : t('notesSave')}
+              {prompt.title ?? t('notesSave')}
             </DialogTitle>
-            {!confirmDiscard && (
+            {!confirmation && (
               <p
                 id={referenceId}
                 className="yv:text-[13px] yv:font-medium yv:text-muted-foreground"
@@ -142,7 +135,7 @@ export function BibleReaderNotesComposer({
               </p>
             )}
           </div>
-          <div hidden={confirmDiscard} className="yv:shrink-0">
+          <div hidden={!!confirmation} className="yv:shrink-0">
             <button
               type="button"
               role="switch"
@@ -177,9 +170,8 @@ export function BibleReaderNotesComposer({
           </div>
         </div>
         <form
-          ref={formRef}
           aria-busy={saving}
-          className={confirmDiscard ? 'yv:hidden' : 'yv:flex yv:flex-col yv:gap-4'}
+          className={confirmation ? 'yv:hidden' : 'yv:flex yv:flex-col yv:gap-4'}
           onSubmit={(event) => {
             event.preventDefault();
             if (canSave && !saving) onSave();
@@ -257,33 +249,33 @@ export function BibleReaderNotesComposer({
           </div>
         </form>
 
-        {!confirmDiscard && savedNotes.length > 0 && (
-          <div className="yv:[margin-inline:-1.5rem] yv:[margin-block-end:-1.5rem] yv:[margin-block-start:1.5rem]">
+        {savedNotes.length > 0 && (
+          <div
+            hidden={!!confirmation}
+            className="yv:[margin-inline:-1.5rem] yv:[margin-block-end:-1.5rem] yv:[margin-block-start:1.5rem]"
+          >
             <BibleReaderSavedNotes
               notes={savedNotes}
               bookName={bookName}
               chapter={draft.selection.chapter}
+              onEdit={onEdit && requestEdit}
+              onDelete={
+                onDelete && ((attachment) => prompt.request({ kind: 'delete', attachment }))
+              }
+              busy={saving}
             />
           </div>
         )}
 
-        {confirmDiscard && (
-          <div className="yv:flex yv:flex-col yv:gap-4">
-            <DialogDescription
-              id={discardDescriptionId}
-              className="yv:text-sm yv:text-muted-foreground"
-            >
-              {t('notesDiscardMessage')}
-            </DialogDescription>
-            <div className="yv:flex yv:flex-wrap yv:justify-end yv:gap-2">
-              <Button ref={stayButtonRef} type="button" variant="ghost" onClick={requestDismiss}>
-                {t('cancel')}
-              </Button>
-              <Button type="button" variant="destructive" onClick={() => onDismiss('discard')}>
-                {t('notesDiscard')}
-              </Button>
-            </div>
-          </div>
+        {confirmation && (
+          <NoteConfirmationActions
+            kind={confirmation.kind}
+            descriptionId={prompt.descriptionId}
+            cancelRef={prompt.cancelRef}
+            status={prompt.status}
+            onCancel={prompt.cancel}
+            onConfirm={confirm}
+          />
         )}
       </DialogContent>
     </Dialog>

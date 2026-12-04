@@ -11,12 +11,17 @@ import { Badge } from './ui/badge';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
 import { EyeIcon } from './icons/eye';
 import { XIcon } from './icons/x';
+import { NoteConfirmationActions, useNoteConfirmation } from './bible-reader-note-confirmation';
 import type { AttachedNote } from './use-bible-note-indicators';
+import type { DeleteNoteOutcome } from './use-bible-reader-note';
 
 type SavedNotesProps = {
   notes: AttachedNote[];
   bookName: string;
   chapter: string;
+  onEdit?: (attachment: AttachedNote) => void;
+  onDelete?: (attachment: AttachedNote) => void;
+  busy?: boolean;
 };
 
 function relativeAge(created: string, locale: string) {
@@ -90,7 +95,7 @@ function SavedNoteText({
           aria-labelledby={`${moreId} ${headingId}`}
           aria-expanded={false}
           aria-controls={textId}
-          className="yv:[margin-block-start:0.5rem] yv:[block-size:auto] yv:[min-block-size:24px] yv:p-0 yv:text-foreground yv:underline"
+          className="yv:relative yv:[margin-block-start:0.5rem] yv:[block-size:auto] yv:[min-block-size:24px] yv:p-0 yv:text-foreground yv:underline"
           onClick={() => setExpanded(true)}
         >
           {moreLabel}
@@ -104,20 +109,41 @@ function SavedNoteCard({
   attachment,
   bookName,
   chapter,
+  onEdit,
+  onDelete,
+  busy,
 }: {
   attachment: AttachedNote;
   bookName: string;
   chapter: string;
+  onEdit?: () => void;
+  onDelete?: () => void;
+  busy?: boolean;
 }) {
   const { t, i18n: translation } = useTranslation(undefined, { i18n });
   const titleId = useId();
+  const deleteId = useId();
   const { note, verses } = attachment;
   const passage = buildVerseReference({ bookName, chapter, verses, versionAbbreviation: '' });
   const age = note.created_dt ? relativeAge(note.created_dt, translation.language) : null;
+  const heading = (
+    <Trans
+      i18n={i18n}
+      i18nKey="notesAddedNoteOnPassage"
+      values={{ passage: '<passage/>' }}
+      components={{
+        passage: (
+          <strong className="yv:font-bold">
+            <bdi dir="auto">{passage}</bdi>
+          </strong>
+        ),
+      }}
+    />
+  );
   return (
     <article
       aria-labelledby={titleId}
-      className="yv:flex yv:flex-col yv:gap-3.5 yv:rounded-[12px] yv:bg-background yv:px-3 yv:py-2.5 yv:dark:bg-card"
+      className="yv:relative yv:flex yv:flex-col yv:gap-3.5 yv:rounded-[12px] yv:bg-background yv:px-3 yv:py-2.5 yv:dark:bg-card"
     >
       <div className="yv:flex yv:[min-block-size:40px] yv:items-start yv:justify-between yv:gap-2">
         <h3
@@ -125,18 +151,22 @@ function SavedNoteCard({
           dir="auto"
           className="yv:min-w-0 yv:flex-1 yv:py-1 yv:text-base yv:font-normal yv:leading-5 yv:[overflow-wrap:anywhere]"
         >
-          <Trans
-            i18n={i18n}
-            i18nKey="notesAddedNoteOnPassage"
-            values={{ passage: '<passage/>' }}
-            components={{
-              passage: (
-                <strong className="yv:font-bold">
-                  <bdi dir="auto">{passage}</bdi>
-                </strong>
-              ),
-            }}
-          />
+          {onEdit ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onEdit}
+              className="yv:group yv:cursor-pointer yv:text-start yv:disabled:cursor-default"
+            >
+              <span
+                aria-hidden="true"
+                className="yv:absolute yv:inset-0 yv:rounded-[12px] yv:group-focus-visible:outline-2 yv:group-focus-visible:outline-ring"
+              />
+              {heading}
+            </button>
+          ) : (
+            heading
+          )}
         </h3>
         <Badge variant="outline" className="yv:border-input yv:leading-4">
           <EyeIcon slashed={note.status !== 'public'} aria-hidden="true" className="yv:size-3" />
@@ -146,19 +176,39 @@ function SavedNoteCard({
       {note.content && (
         <SavedNoteText text={note.content} moreLabel={t('showMore')} headingId={titleId} />
       )}
-      {(note.color || age) && (
-        <div className="yv:flex yv:[min-block-size:24px] yv:items-center yv:justify-end yv:gap-1 yv:text-[10px] yv:font-medium yv:leading-4 yv:text-muted-foreground">
-          {note.color && (
-            <span
-              aria-hidden="true"
-              className="yv:size-3 yv:rounded-full"
-              style={{ backgroundColor: highlightFillColorMix(note.color, 'card') ?? undefined }}
-            />
+      {(note.color || age || onDelete) && (
+        <div className="yv:flex yv:[min-block-size:24px] yv:items-center yv:justify-end yv:gap-1">
+          {onDelete && (
+            <Button
+              id={deleteId}
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              aria-labelledby={`${deleteId} ${titleId}`}
+              onClick={onDelete}
+              className="yv:relative yv:me-auto yv:text-destructive"
+            >
+              {t('notesDelete')}
+            </Button>
           )}
-          {age && (
-            <time dateTime={note.created_dt} aria-label={age.label}>
-              {age.text}
-            </time>
+          {(note.color || age) && (
+            <div className="yv:flex yv:items-center yv:gap-1 yv:text-[10px] yv:font-medium yv:leading-4 yv:text-muted-foreground">
+              {note.color && (
+                <span
+                  aria-hidden="true"
+                  className="yv:size-3 yv:rounded-full"
+                  style={{
+                    backgroundColor: highlightFillColorMix(note.color, 'card') ?? undefined,
+                  }}
+                />
+              )}
+              {age && (
+                <time dateTime={note.created_dt} aria-label={age.label}>
+                  {age.text}
+                </time>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -166,7 +216,14 @@ function SavedNoteCard({
   );
 }
 
-export function BibleReaderSavedNotes({ notes, bookName, chapter }: SavedNotesProps): ReactElement {
+export function BibleReaderSavedNotes({
+  notes,
+  bookName,
+  chapter,
+  onEdit,
+  onDelete,
+  busy,
+}: SavedNotesProps): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
   const headingId = useId();
   return (
@@ -183,6 +240,9 @@ export function BibleReaderSavedNotes({ notes, bookName, chapter }: SavedNotesPr
           attachment={attachment}
           bookName={bookName}
           chapter={chapter}
+          onEdit={onEdit && (() => onEdit(attachment))}
+          onDelete={onDelete && (() => onDelete(attachment))}
+          busy={busy}
         />
       ))}
     </section>
@@ -194,43 +254,70 @@ export function BibleReaderSavedNotesDrawer({
   theme,
   restoreFocusTarget,
   onDismiss,
+  onDelete,
   ...savedNotes
-}: SavedNotesProps & {
+}: Omit<SavedNotesProps, 'onDelete'> & {
   reference: string;
   theme: 'light' | 'dark';
   restoreFocusTarget: HTMLElement | null;
   onDismiss: () => void;
+  onDelete?: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>;
 }): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
+  const prompt = useNoteConfirmation();
+  const confirming = !!prompt.confirmation;
+  function dismiss() {
+    if (confirming) prompt.cancel();
+    else onDismiss();
+  }
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onDismiss();
+        if (!open) dismiss();
       }}
     >
       <DialogContent
+        ref={prompt.contentRef}
         theme={theme}
         restoreFocusTarget={restoreFocusTarget}
-        aria-describedby={undefined}
+        aria-describedby={confirming ? prompt.descriptionId : undefined}
         className="yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:overflow-y-auto yv:rounded-[16px] yv:bg-background yv:p-0"
       >
         <div className="yv:flex yv:items-center yv:justify-between yv:gap-3 yv:p-4 yv:sm:p-6">
           <DialogTitle className="yv:text-base yv:font-bold">
-            <bdi dir="auto">{reference}</bdi>
+            {prompt.title ?? <bdi dir="auto">{reference}</bdi>}
           </DialogTitle>
           <Button
             type="button"
             variant="ghost"
             size="icon"
             aria-label={t('close')}
-            onClick={onDismiss}
+            onClick={dismiss}
+            disabled={prompt.status === 'pending'}
             className="yv:rounded-full"
           >
             <XIcon aria-hidden="true" className="yv:size-4" />
           </Button>
         </div>
-        <BibleReaderSavedNotes {...savedNotes} />
+        <div hidden={confirming}>
+          <BibleReaderSavedNotes
+            {...savedNotes}
+            onDelete={onDelete && ((attachment) => prompt.request({ kind: 'delete', attachment }))}
+          />
+        </div>
+        {confirming && onDelete && (
+          <div className="yv:[padding-inline:1rem] yv:[padding-block-end:1rem] yv:sm:[padding-inline:1.5rem]">
+            <NoteConfirmationActions
+              kind="delete"
+              descriptionId={prompt.descriptionId}
+              cancelRef={prompt.cancelRef}
+              status={prompt.status}
+              onCancel={prompt.cancel}
+              onConfirm={() => void prompt.confirmDelete(onDelete)}
+            />
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

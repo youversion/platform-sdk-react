@@ -476,6 +476,156 @@ const singleNote = {
   created_dt: rangeNote.created_dt,
 };
 
+export const EditsSavedNote: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: {
+    msw: {
+      handlers: [
+        http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote] })),
+        ...writableSession.msw.handlers,
+      ],
+    },
+  },
+  play: withWritableSession(async ({ canvasElement }) => {
+    let saved = { ...rangeNote, status: 'public', title: 'Existing title', tags: ['study'] };
+    const updates: unknown[] = [];
+    const refresh = deferred<void>();
+    const releaseRefresh = deferred<void>();
+    getWorker().use(
+      http.get('*/v1/notes', () => HttpResponse.json({ data: [saved] })),
+      http.get('*/v1/highlights', async () => {
+        if (saved.content === rangeNote.content) return highlightPage(yellow);
+        refresh.resolve();
+        await releaseRefresh.promise;
+        return HttpResponse.json({ data: [] });
+      }),
+      http.patch<never, Partial<typeof saved>>('*/v1/notes/range', async ({ request }) => {
+        const patch = await request.json();
+        updates.push(patch);
+        if (updates.length === 1) return new HttpResponse(null, { status: 503 });
+        saved = { ...saved, ...patch };
+        return HttpResponse.json(saved);
+      }),
+    );
+    const root = await waitForShadowRoot(canvasElement);
+    const painted = await readerVerse(root, 1);
+    await waitFor(() => expect(getBackgroundColorChannels(painted)).toEqual([255, 236, 91, 255]));
+    const marker = await within(await readerVerse(root, 2)).findByRole('button', {
+      name: 'Notes 2',
+    });
+    await userEvent.click(marker);
+    const overlays = await readerOverlays(root);
+    const drawer = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+    const row = within(drawer.getByRole('article', { name: /John 1:1-2,4$/ }));
+    await userEvent.click(row.getByRole('button', { name: /^You added a note on John 1:1-2,4$/ }));
+    const composer = within(await overlays.findByRole('dialog', { name: 'John 1:1-2,4' }));
+    const editor = composer.getByRole<HTMLTextAreaElement>('textbox');
+    const save = composer.getByRole('button', { name: 'Save' });
+    await expect(editor).toHaveValue(rangeNote.content);
+    await expect(composer.getByRole('switch')).toBeChecked();
+    await expect(save).toBeDisabled();
+    await userEvent.click(composer.getByRole('switch'));
+    await expect(save).toBeEnabled();
+    await userEvent.click(composer.getByRole('switch'));
+    await expect(save).toBeDisabled();
+    await fillEditor(editor, 'Updated note text');
+    await userEvent.click(composer.getByRole('button', { name: 'Remove yellow highlight' }));
+    await userEvent.click(save);
+    await expect(await composer.findByRole('alert')).toBeVisible();
+    await expect(editor).toHaveValue('Updated note text');
+    try {
+      await userEvent.click(save);
+      await refresh.promise;
+      await expect(getBackgroundColorChannels(painted)).toEqual([255, 236, 91, 255]);
+      await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+      await expect(updates).toEqual([
+        { content: 'Updated note text', color: null },
+        { content: 'Updated note text', color: null },
+      ]);
+    } finally {
+      releaseRefresh.resolve();
+    }
+    await waitFor(() => expect(getBackgroundColorChannels(painted)).toEqual([0, 0, 0, 0]));
+    await userEvent.click(marker);
+    await expect(await overlays.findByText('Updated note text')).toBeVisible();
+  }),
+};
+
+export const ConfirmsSavedNoteActions: Story = {
+  ...EditsSavedNote,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: withWritableSession(async ({ canvasElement }) => {
+    let deleted = false;
+    const deletes: string[] = [];
+    const refresh = deferred<void>();
+    const releaseRefresh = deferred<void>();
+    getWorker().use(
+      http.get('*/v1/notes', () =>
+        HttpResponse.json({ data: deleted ? [rangeNote] : [rangeNote, singleNote] }),
+      ),
+      http.delete('*/v1/notes/single', ({ request }) => {
+        deletes.push(request.headers.get('authorization') ?? '');
+        deleted = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.get('*/v1/highlights', async () => {
+        if (!deleted) return highlightPage(yellow);
+        refresh.resolve();
+        await releaseRefresh.promise;
+        return highlightPage(green);
+      }),
+    );
+    const root = await waitForShadowRoot(canvasElement);
+    const painted = await readerVerse(root, 1);
+    await waitFor(() => expect(getBackgroundColorChannels(painted)).toEqual([255, 236, 91, 255]));
+    const marker = await within(await readerVerse(root, 2)).findByRole('button', {
+      name: 'Notes 2',
+    });
+    await userEvent.click(marker);
+    const overlays = await readerOverlays(root);
+    const drawer = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+    const editor = drawer.getByRole<HTMLTextAreaElement>('textbox');
+    await fillEditor(editor, 'Keep my draft');
+    const editRange = drawer.getByRole('button', { name: /^You added a note on John 1:1-2,4$/ });
+    await userEvent.click(editRange);
+    const replace = within(
+      await overlays.findByRole('dialog', { name: 'Replace unsaved changes?' }),
+    );
+    await userEvent.click(replace.getByRole('button', { name: 'Cancel' }));
+    await expect(editor).toHaveValue('Keep my draft');
+    const single = within(drawer.getByRole('article', { name: /John 1:2$/ }));
+    const deleteAction = single.getByRole('button', { name: /^Delete\b/ });
+    await userEvent.click(deleteAction);
+    const confirmDelete = within(
+      await overlays.findByRole('dialog', { name: 'Delete saved note?' }),
+    );
+    await expect(deletes).toEqual([]);
+    await waitFor(() =>
+      expect(root.activeElement).toBe(confirmDelete.getByRole('button', { name: 'Cancel' })),
+    );
+    await userEvent.click(confirmDelete.getByRole('button', { name: 'Cancel' }));
+    await expect(editor).toHaveValue('Keep my draft');
+    await expect(deletes).toEqual([]);
+    await userEvent.click(deleteAction);
+    try {
+      await userEvent.click(confirmDelete.getByRole('button', { name: 'Delete' }));
+      await refresh.promise;
+      await expect(getBackgroundColorChannels(painted)).toEqual([255, 236, 91, 255]);
+      await waitFor(() => expect(drawer.queryByText('One verse only')).toBeNull());
+      await expect(editor).toHaveValue('Keep my draft');
+      await expect(deletes).toEqual(['Bearer notes-story-token']);
+    } finally {
+      releaseRefresh.resolve();
+    }
+    await waitFor(() => expect(getBackgroundColorChannels(painted)).toEqual([180, 255, 193, 255]));
+    await userEvent.click(editRange);
+    await userEvent.click(replace.getByRole('button', { name: 'Replace' }));
+    const selected = within(await overlays.findByRole('dialog', { name: 'John 1:1-2,4' }));
+    await expect(selected.getByRole('textbox')).toHaveValue(rangeNote.content);
+  }),
+};
+
 const savedNotesPreview: AttachedNote[] = [
   {
     note: {
