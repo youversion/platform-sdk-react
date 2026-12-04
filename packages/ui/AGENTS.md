@@ -36,6 +36,7 @@ User-facing strings: read `docs/i18n-guidelines.md` at the repo root.
   `data-yv-shadow-host` instead.
 - Tailwind CSS classes must be prefixed with `yv:` to prevent class naming collision when someone uses our components in their app. For example, `mt-4` becomes `yv:mt-4`
 - Light/dark mode via CSS variables (`[data-yv-sdk]`)
+- Motion: animate `transform` and `opacity` where you can, with a `motion-reduce:` fallback. Exception: a content reveal may animate `height` (as `AnimatedHeight` does) if it is short (≤200ms) and turns off under reduced motion; reserve the loaded size first so only the remaining difference animates. Under reduced motion, keep fades and drop zoom, slide, and scale.
 - Build sub-steps are order-dependent: `build:css` (including `preserve-host-revert-layer.js`, which keeps `-webkit-appearance` through minification), then `build:js` (which embeds the sheets), then `build:types`. Always rebuild after CSS changes; never skip `build:css`.
 
 ## Usage
