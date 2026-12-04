@@ -26,20 +26,53 @@ interface NoteConfirmation {
   ) => Promise<void>;
 }
 
-const messages = {
-  discard: { title: 'notesDiscardTitle', message: 'notesDiscardMessage', action: 'notesDiscard' },
-  replace: { title: 'notesReplaceTitle', message: 'notesReplaceMessage', action: 'notesReplace' },
-  delete: { title: 'notesDeleteTitle', message: 'notesDeleteMessage', action: 'notesDelete' },
-} as const;
+function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind']) {
+  switch (kind) {
+    case 'discard':
+      return {
+        title: t('notesDiscardTitle'),
+        message: t('notesDiscardMessage'),
+        action: t('notesDiscard'),
+      };
+    case 'replace':
+      return {
+        title: t('notesReplaceTitle'),
+        message: t('notesReplaceMessage'),
+        action: t('notesReplace'),
+      };
+    case 'delete':
+      return {
+        title: t('notesDeleteTitle'),
+        message: t('notesDeleteMessage'),
+        action: t('notesDelete'),
+      };
+  }
+}
 
-export function useNoteConfirmation(): NoteConfirmation {
+export function useNoteConfirmation({
+  canReplace,
+  canDelete,
+}: {
+  canReplace: boolean;
+  canDelete: boolean;
+}): NoteConfirmation {
   const { t } = useTranslation(undefined, { i18n });
   const descriptionId = useId();
   const contentRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const before = useRef<{ focus: HTMLElement | null; scrollTop: number } | null>(null);
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [status, setStatus] = useState<ConfirmationStatus>(null);
+  const [prompt, setPrompt] = useState<{
+    confirmation: Confirmation;
+    status: ConfirmationStatus;
+  } | null>(null);
+  const confirmation = prompt?.confirmation ?? null;
+  const status = prompt?.status ?? null;
+  if (
+    (confirmation?.kind === 'replace' && !canReplace) ||
+    (confirmation?.kind === 'delete' && !canDelete)
+  ) {
+    setPrompt(null);
+  }
 
   useLayoutEffect(() => {
     const content = contentRef.current;
@@ -65,25 +98,26 @@ export function useNoteConfirmation(): NoteConfirmation {
           : null;
       before.current = { focus, scrollTop: content.scrollTop };
     }
-    setStatus(null);
-    setConfirmation(next);
+    setPrompt({ confirmation: next, status: null });
   }
 
   function cancel() {
-    if (status !== 'pending') setConfirmation(null);
+    if (status !== 'pending') setPrompt(null);
   }
 
   async function confirmDelete(remove: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>) {
     if (confirmation?.kind !== 'delete' || status === 'pending') return;
-    setStatus('pending');
+    setPrompt({ confirmation, status: 'pending' });
     const outcome = await remove(confirmation.attachment);
-    setStatus(outcome === 'failed' ? 'failed' : null);
-    if (outcome !== 'failed') setConfirmation(null);
+    setPrompt((current) => {
+      if (current?.confirmation !== confirmation) return current;
+      return outcome === 'failed' ? { confirmation, status: 'failed' } : null;
+    });
   }
 
   return {
     confirmation,
-    title: confirmation ? t(messages[confirmation.kind].title) : null,
+    title: confirmation ? confirmationCopy(t, confirmation.kind).title : null,
     descriptionId,
     contentRef,
     cancelRef,
@@ -110,10 +144,11 @@ export function NoteConfirmationActions({
   onConfirm: () => void;
 }): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
+  const copy = confirmationCopy(t, kind);
   return (
     <div className="yv:flex yv:flex-col yv:gap-4" aria-busy={status === 'pending'}>
       <DialogDescription id={descriptionId} className="yv:text-sm yv:text-muted-foreground">
-        {t(messages[kind].message)}
+        {copy.message}
       </DialogDescription>
       {status === 'failed' && (
         <p role="alert" className="yv:text-sm yv:text-destructive">
@@ -136,7 +171,7 @@ export function NoteConfirmationActions({
           disabled={status === 'pending'}
           onClick={onConfirm}
         >
-          {t(messages[kind].action)}
+          {copy.action}
         </Button>
       </div>
     </div>

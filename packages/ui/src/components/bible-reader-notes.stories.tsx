@@ -475,6 +475,12 @@ const singleNote = {
   status: 'public',
   created_dt: rangeNote.created_dt,
 };
+const editableRangeNote = {
+  ...rangeNote,
+  status: 'public',
+  title: 'Existing title',
+  tags: ['study'],
+};
 
 export const EditsSavedNote: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
@@ -482,13 +488,13 @@ export const EditsSavedNote: Story = {
   parameters: {
     msw: {
       handlers: [
-        http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote] })),
+        http.get('*/v1/notes', () => HttpResponse.json({ data: [editableRangeNote] })),
         ...writableSession.msw.handlers,
       ],
     },
   },
   play: withWritableSession(async ({ canvasElement }) => {
-    let saved = { ...rangeNote, status: 'public', title: 'Existing title', tags: ['study'] };
+    let saved = editableRangeNote;
     const updates: unknown[] = [];
     const refresh = deferred<void>();
     const releaseRefresh = deferred<void>();
@@ -503,8 +509,8 @@ export const EditsSavedNote: Story = {
       http.patch<never, Partial<typeof saved>>('*/v1/notes/range', async ({ request }) => {
         const patch = await request.json();
         updates.push(patch);
-        if (updates.length === 1) return new HttpResponse(null, { status: 503 });
         saved = { ...saved, ...patch };
+        if (updates.length === 1) return HttpResponse.error();
         return HttpResponse.json(saved);
       }),
     );
@@ -525,15 +531,25 @@ export const EditsSavedNote: Story = {
     await expect(editor).toHaveValue(rangeNote.content);
     await expect(composer.getByRole('switch')).toBeChecked();
     await expect(save).toBeDisabled();
+    await fillEditor(editor, 'Unsaved text');
+    await expect(save).toBeEnabled();
+    await fillEditor(editor, rangeNote.content);
+    await expect(save).toBeDisabled();
     await userEvent.click(composer.getByRole('switch'));
     await expect(save).toBeEnabled();
     await userEvent.click(composer.getByRole('switch'));
+    await expect(save).toBeDisabled();
+    await userEvent.click(composer.getByRole('button', { name: 'Remove yellow highlight' }));
+    await expect(save).toBeEnabled();
+    await userEvent.click(composer.getByRole('button', { name: 'Add yellow highlight' }));
     await expect(save).toBeDisabled();
     await fillEditor(editor, 'Updated note text');
     await userEvent.click(composer.getByRole('button', { name: 'Remove yellow highlight' }));
     await userEvent.click(save);
     await expect(await composer.findByRole('alert')).toBeVisible();
     await expect(editor).toHaveValue('Updated note text');
+    await userEvent.click(composer.getByRole('button', { name: 'Add yellow highlight' }));
+    await userEvent.click(composer.getByRole('switch'));
     try {
       await userEvent.click(save);
       await refresh.promise;
@@ -541,20 +557,29 @@ export const EditsSavedNote: Story = {
       await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
       await expect(updates).toEqual([
         { content: 'Updated note text', color: null },
-        { content: 'Updated note text', color: null },
+        { content: 'Updated note text', status: 'private', color: 'ffec5b' },
       ]);
     } finally {
       releaseRefresh.resolve();
     }
     await waitFor(() => expect(getBackgroundColorChannels(painted)).toEqual([0, 0, 0, 0]));
     await userEvent.click(marker);
-    await expect(await overlays.findByText('Updated note text')).toBeVisible();
+    const reopened = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+    await waitFor(() => expect(reopened.getByText('Updated note text')).toBeVisible());
   }),
 };
 
 export const ConfirmsSavedNoteActions: Story = {
   ...EditsSavedNote,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
+  parameters: {
+    msw: {
+      handlers: [
+        http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote, singleNote] })),
+        ...writableSession.msw.handlers,
+      ],
+    },
+  },
   play: withWritableSession(async ({ canvasElement }) => {
     let deleted = false;
     const deletes: string[] = [];
@@ -567,8 +592,11 @@ export const ConfirmsSavedNoteActions: Story = {
       http.delete('*/v1/notes/single', ({ request }) => {
         deletes.push(request.headers.get('authorization') ?? '');
         deleted = true;
-        return new HttpResponse(null, { status: 204 });
+        return HttpResponse.error();
       }),
+      http.get('*/v1/notes/single', () =>
+        deleted ? new HttpResponse(null, { status: 404 }) : HttpResponse.json(singleNote),
+      ),
       http.get('*/v1/highlights', async () => {
         if (!deleted) return highlightPage(yellow);
         refresh.resolve();
@@ -1519,7 +1547,8 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       const recoveredMarker = await marker(16);
       if (!recoveredMarker) throw new Error('The reloaded note indicator is missing');
       await userEvent.click(recoveredMarker);
-      await overlays.findByRole('dialog', { name: 'John 3:16' });
+      const openingDrawer = await overlays.findByRole('dialog', { name: 'John 3:16' });
+      await waitFor(() => expect(openingDrawer).toBeVisible());
       await rotate('notes-renewed-token', 'profile read_notes');
       await expectRead(renewed);
       await expect(ids()).toHaveTextContent(/^note-1-3-16$/);

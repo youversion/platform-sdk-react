@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useMemo } from 'react';
-import { NotesClient } from '@youversion/platform-core';
+import { getHttpStatus, NotesClient } from '@youversion/platform-core';
 import { useApiClient } from './internal/useApiClient';
 import { useRefreshAfterNoteMutation } from './internal/useRefreshAfterNoteMutation';
 
@@ -18,7 +18,18 @@ export function useDeleteNote(): (id: string, accessToken: string) => Promise<vo
     async (id, accessToken) => {
       if (!accessToken?.trim()) throw new Error('An access token is required to delete a note');
       const refresh = prepareRefresh(accessToken);
-      await client.deleteNote(id, accessToken);
+      try {
+        await client.deleteNote(id, accessToken);
+      } catch (error) {
+        const status = getHttpStatus(error);
+        if (!refresh || (status !== undefined && status !== 404 && status < 500)) throw error;
+        // A missing note after an ambiguous failure is a completed deletion.
+        const missing = await client.getNote(id, accessToken).then(
+          () => false,
+          (readError) => getHttpStatus(readError) === 404,
+        );
+        if (!missing) throw error;
+      }
       refresh?.({ type: 'delete' });
     },
     [client, prepareRefresh],

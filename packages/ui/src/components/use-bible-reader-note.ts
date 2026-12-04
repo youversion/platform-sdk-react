@@ -53,6 +53,9 @@ const draftSchema = z.object({
   ownerId: z.nullable(z.string()),
   ...editableFields,
   original: z.optional(z.object({ id: z.string(), ...editableFields })),
+  uncertainUpdate: z.optional(
+    z.object({ text: z.boolean(), visibility: z.boolean(), color: z.boolean() }),
+  ),
   sourceSelection: z.optional(selectionSchema),
   // Preserve the initial color through draft recovery so it is not an edit.
   initialColor: z.optional(z.nullable(NoteColorSchema)),
@@ -99,8 +102,14 @@ export function hasNoteDraftChanges(draft: NoteDraft): boolean {
 }
 
 export function canSaveNoteDraft(draft: NoteDraft): boolean {
-  if (draft.original && draft.original.text && !draft.text) return false;
-  return hasNoteDraftChanges(draft) || draft.recovery !== undefined;
+  if (draft.original && !draft.text && (draft.original.text || draft.uncertainUpdate?.text)) {
+    return false;
+  }
+  return (
+    hasNoteDraftChanges(draft) ||
+    draft.recovery !== undefined ||
+    draft.uncertainUpdate !== undefined
+  );
 }
 
 type Flow = {
@@ -589,7 +598,10 @@ export function useBibleReaderNote({
         const fields: NoteDraftFields = hasNoteDraftChanges(draft)
           ? { text: draft.text, visibility: draft.visibility, color: draft.color }
           : { text: '', visibility: 'private', color: null };
-        show({ phase: 'compose', draft: { ...draft, ...fields, original: undefined } });
+        show({
+          phase: 'compose',
+          draft: { ...draft, ...fields, original: undefined, uncertainUpdate: undefined },
+        });
       }
       return 'deleted';
     } catch (error) {
@@ -641,16 +653,24 @@ export function useBibleReaderNote({
     const submitted = recovery?.submitted ?? { text, color, visibility, clearColor };
     let savedNote = recovery?.savedNote;
     let patchToken: string | null = null;
+    let attemptedUpdate: NoteDraft['uncertainUpdate'];
     const isCurrent = () =>
       currentFlow.current === saving &&
       latest.current.account === ownerId &&
       config.storedUserInfo?.id === ownerId;
     try {
       if (original) {
+        // A lost response leaves these fields unknown until a successful PATCH.
+        // Include them even if the editor now shows their original values.
+        attemptedUpdate = {
+          text: text !== original.text || !!draft.uncertainUpdate?.text,
+          visibility: visibility !== original.visibility || !!draft.uncertainUpdate?.visibility,
+          color: color !== original.color || !!draft.uncertainUpdate?.color,
+        };
         const update: UpdateNote = {};
-        if (text !== original.text) update.content = text;
-        if (visibility !== original.visibility) update.status = visibility;
-        if (color !== original.color) update.color = color;
+        if (attemptedUpdate.text) update.content = text;
+        if (attemptedUpdate.visibility) update.status = visibility;
+        if (attemptedUpdate.color) update.color = color;
         const note = await updateNote(original.id, update, token);
         if (note.id !== original.id)
           throw new Error('The updated note ID does not match the saved note');
@@ -711,6 +731,7 @@ export function useBibleReaderNote({
           phase: 'compose',
           draft: {
             ...draft,
+            uncertainUpdate: !rejected && attemptedUpdate ? attemptedUpdate : draft.uncertainUpdate,
             recovery:
               !original && (savedNote || keepSubmission) ? { submitted, savedNote } : undefined,
           },

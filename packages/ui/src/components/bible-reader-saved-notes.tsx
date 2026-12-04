@@ -1,10 +1,18 @@
 'use client';
 
-import { useId, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactElement,
+} from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { highlightFillColorMix } from '@/lib/highlight-colors';
 import { buildVerseReference } from '@/lib/verse-share';
+import { isElementFromOwnerDocument } from '@/lib/shadow-root-host';
 import { cn } from '@/lib/utils';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
@@ -95,7 +103,7 @@ function SavedNoteText({
           aria-labelledby={`${moreId} ${headingId}`}
           aria-expanded={false}
           aria-controls={textId}
-          className="yv:relative yv:[margin-block-start:0.5rem] yv:[block-size:auto] yv:[min-block-size:24px] yv:p-0 yv:text-foreground yv:underline"
+          className="yv:[margin-block-start:0.5rem] yv:[block-size:auto] yv:[min-block-size:24px] yv:p-0 yv:text-foreground yv:underline"
           onClick={() => setExpanded(true)}
         >
           {moreLabel}
@@ -140,10 +148,26 @@ function SavedNoteCard({
       }}
     />
   );
+  function selectCard(event: MouseEvent<HTMLElement>) {
+    const card = event.currentTarget;
+    if (
+      busy ||
+      !isElementFromOwnerDocument(event.target, card, 'Element') ||
+      event.target.closest('button') ||
+      card.ownerDocument.getSelection()?.isCollapsed === false
+    ) {
+      return;
+    }
+    onEdit?.();
+  }
   return (
     <article
       aria-labelledby={titleId}
-      className="yv:relative yv:flex yv:flex-col yv:gap-3.5 yv:rounded-[12px] yv:bg-background yv:px-3 yv:py-2.5 yv:dark:bg-card"
+      className={cn(
+        'yv:flex yv:flex-col yv:gap-3.5 yv:rounded-[12px] yv:bg-background yv:px-3 yv:py-2.5 yv:dark:bg-card',
+        onEdit && !busy && 'yv:cursor-pointer',
+      )}
+      onClick={onEdit ? selectCard : undefined}
     >
       <div className="yv:flex yv:[min-block-size:40px] yv:items-start yv:justify-between yv:gap-2">
         <h3
@@ -156,12 +180,8 @@ function SavedNoteCard({
               type="button"
               disabled={busy}
               onClick={onEdit}
-              className="yv:group yv:cursor-pointer yv:text-start yv:disabled:cursor-default"
+              className="yv:cursor-pointer yv:text-start yv:disabled:cursor-default"
             >
-              <span
-                aria-hidden="true"
-                className="yv:absolute yv:inset-0 yv:rounded-[12px] yv:group-focus-visible:outline-2 yv:group-focus-visible:outline-ring"
-              />
               {heading}
             </button>
           ) : (
@@ -187,7 +207,7 @@ function SavedNoteCard({
               disabled={busy}
               aria-labelledby={`${deleteId} ${titleId}`}
               onClick={onDelete}
-              className="yv:relative yv:me-auto yv:text-destructive"
+              className="yv:me-auto yv:text-destructive"
             >
               {t('notesDelete')}
             </Button>
@@ -264,7 +284,7 @@ export function BibleReaderSavedNotesDrawer({
   onDelete?: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>;
 }): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
-  const prompt = useNoteConfirmation();
+  const prompt = useNoteConfirmation({ canReplace: false, canDelete: !!onDelete });
   const confirming = !!prompt.confirmation;
   function dismiss() {
     if (confirming) prompt.cancel();

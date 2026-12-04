@@ -451,6 +451,14 @@ try {
   await savedText.scrollIntoViewIfNeeded();
   const savedRowText = await savedText.boundingBox();
   assert.ok(savedRowText);
+  await page.mouse.move(savedRowText.x + 2, savedRowText.y + savedRowText.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(savedRowText.x + 40, savedRowText.y + savedRowText.height / 2, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  assert.ok(await page.evaluate(() => window.getSelection()?.toString()));
+  await composer(page, 'John 1:2').waitFor();
   await page.mouse.click(
     savedRowText.x + savedRowText.width / 2,
     savedRowText.y + savedRowText.height / 2,
@@ -489,7 +497,11 @@ try {
   await deleteAction.click();
   await confirmDelete.getByRole('button', { name: 'Delete', exact: true }).click();
   await marker.waitFor({ state: 'hidden' });
-  assert.deepEqual(noteMutations.at(-1), { method: 'DELETE', authorization: 'Bearer token-bob' });
+  assert.deepEqual(noteMutations, [
+    expectedPatch,
+    expectedPatch,
+    { method: 'DELETE', authorization: 'Bearer token-bob' },
+  ]);
   await page.setViewportSize({ width: 1280, height: 900 });
 
   // A background tab can process Bob's sign-out only after Bob has signed in again.
@@ -521,6 +533,24 @@ try {
   await editor(page).waitFor({ state: 'hidden' });
   await signedOut(page);
   assert.equal(notes.length, 1);
+
+  // A reader with only read_notes can request write permission but cannot delete the note.
+  savedNote = { ...notes[0].body, id: 'smoke-note', content: 'A read-only saved note' };
+  const readOnlyAgain = prepareSignIn(page, alice);
+  await signIn(page);
+  checkScopes(await readOnlyAgain, profileScopes);
+  await signedInAs(page, 'Alice');
+  await marker.click();
+  await composer(page, 'John 1:2')
+    .getByRole('button', { name: /^Delete\b/ })
+    .click();
+  const deniedDelete = prepareSignIn(page, null);
+  await confirmDelete.getByRole('button', { name: 'Delete', exact: true }).click();
+  checkScopes(await deniedDelete, readerScopes);
+  await page.waitForURL(/error=access_denied/);
+  await edit.waitFor();
+  assert.equal(await editor(page).inputValue(), 'A read-only saved note');
+  assert.equal(noteMutations.length, 3);
 
   console.log(
     'Reader Notes smoke passed (configured callback route, decline, competing highlight intent, token-service recovery, exact create and edit, confirmed deletion, stale callback, same-account re-sign-in, sign-out, Profile scopes, and narrow layout).',

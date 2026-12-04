@@ -54,7 +54,7 @@ export function BibleReaderNotesComposer({
   const referenceId = useId();
   const visibilityId = `${referenceId}-visibility`;
   const editorRef = useRef<HTMLTextAreaElement>(null);
-  const prompt = useNoteConfirmation();
+  const prompt = useNoteConfirmation({ canReplace: !!onEdit, canDelete: !!onDelete });
   const { confirmation } = prompt;
   const hasChanges = hasNoteDraftChanges(draft);
   const canSave = canSaveNoteDraft(draft);
@@ -91,8 +91,9 @@ export function BibleReaderNotesComposer({
 
   function requestEdit(attachment: AttachedNote) {
     if (saving || attachment.note.id === draft.original?.id) return;
-    if (hasChanges || draft.recovery) prompt.request({ kind: 'replace', attachment });
-    else onEdit?.(attachment);
+    if (hasChanges || draft.recovery || draft.uncertainUpdate) {
+      prompt.request({ kind: 'replace', attachment });
+    } else onEdit?.(attachment);
   }
 
   function confirm() {
