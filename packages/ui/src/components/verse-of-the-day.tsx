@@ -314,13 +314,15 @@ function VerseOfTheDayImplementation({
             )}
           </AnimatedHeight>
 
-          {attribution ? (
+          {/* While loading, one empty line keeps the copyright's place. */}
+          {attribution || (isLoading && !errorPassage && !errorVerseOfTheDay) ? (
             <p
-              data-slot="copyright"
+              data-slot={attribution ? 'copyright' : undefined}
+              aria-hidden={attribution ? undefined : true}
               dir={resolvedScriptureDirection}
               className="yv:whitespace-pre-line yv:text-[0.625rem] yv:leading-[1.2] yv:font-semibold yv:text-muted-foreground"
             >
-              <bdi dir="auto">{attribution.text}</bdi>
+              <bdi dir="auto">{attribution?.text ?? '\u00a0'}</bdi>
             </p>
           ) : null}
 
