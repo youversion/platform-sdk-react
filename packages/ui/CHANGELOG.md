@@ -1,5 +1,63 @@
 # @youversion/platform-react-ui
 
+## 3.2.0
+
+### Minor Changes
+
+- 1d4eaef: Add Save to the Bible Reader's verse actions. The Notes composer keeps the exact
+  selection, including gaps, and saves a passage with optional text, privacy, and
+  highlight color. Reader sign-in requests Notes scopes. The reader refreshes
+  chapter highlights after a successful save.
+
+  The Notes composer uses the Save design’s bookmark header, compact privacy
+  control, and filled note field within the SDK’s standard dialog. Composer swatches
+  announce localized color names and whether selecting them adds or removes the
+  highlight color.
+
+  Save is included in the default verse actions. Custom `verseActionItems` lists
+  keep their existing actions and order; opt in with `includeSave` to append Save.
+  The published action-item types are unchanged. Signed-in readers missing Notes
+  permission start OAuth directly. Notes titles repeat the full reference for each
+  selected range, matching Swift and Kotlin.
+
+  The client sends empty `content` for passage-only saves. Production currently
+  rejects this with HTTP 400; passage-only saving remains blocked until the API
+  fix is deployed and verified. Text-filled notes are supported.
+  - Hooks exports `useCreateNote` and `useUpdateNote`, which take an explicit access
+    token for the write. The Reader recovers lost create responses with the same
+    request ID and reconciles subsequent edits against the recovered note.
+  - Core records Notes grants against the verified account and credentials.
+    The Reader resumes only its captured authorization and discards drafts after
+    sign-out or account replacement. Existing unbound sessions keep ordinary
+    highlight reads, but require Notes authorization before creating notes.
+
+- ca12957: Re-exported `useVersion` and its `UseVersionResult` type from `@youversion/platform-react-ui`. Apps that render their own passage markup can load the `BibleVersion` that `getPassageAttribution` needs without installing the hooks package directly.
+
+### Patch Changes
+
+- 2e84688: Screen readers now announce the color of each verse action highlight swatch, such as "Add yellow highlight" and "Remove yellow highlight". Saved colors outside the palette, and locales that do not have the color names yet, keep the generic apply and clear labels.
+- 1d4eaef: Expose translated verse-action and sign-in confirmation labels as explicit accessible labels.
+- 1d4eaef: Recover from an expired session left by a still-open older SDK tab by clearing
+  the stale credentials and allowing a fresh sign-in. Preserve pending sign-in
+  and staged account changes without carrying old Notes permissions forward.
+  Sign-out also removes the PKCE verifier and redirect handoff.
+
+  Export the OAuth callback errors and shared Notes input schemas. The auth provider
+  uses typed callback errors and delegates storage-event matching to core. Name the
+  Notes visibility group and use logical composer sizing. Custom auth contexts that omit ownership retain
+  host control consistently. The full-app Notes smoke runs from the Vite example
+  and in CI without requiring Node's experimental TypeScript loader.
+
+- 28b8321: Show the BibleReader's book and chapter heading in Untitled Serif. The heading rendered in Inter because the SDK preflight resets each element's font.
+- dfbb23c: Sync localization from platform-localization (9f544c8): update 2 keys in en.
+- abe7c06: Sync localization from platform-localization (a8d473b): update 2 keys in en.
+- 67b762c: Show the Bible version's copyright attribution under the verse on every Verse of the Day card size, including when the Bible App logo is hidden.
+- Updated dependencies [6252f57]
+- Updated dependencies [1d4eaef]
+- Updated dependencies [1d4eaef]
+  - @youversion/platform-core@3.2.0
+  - @youversion/platform-react-hooks@3.2.0
+
 ## 3.1.0
 
 ### Minor Changes
