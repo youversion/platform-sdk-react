@@ -56,16 +56,18 @@ function ensureFontStylesheet(
   ownerDocument: Document,
   href: string,
   serverStyleHref?: string,
-): void {
+): HTMLLinkElement | undefined {
   const existing = Array.from(
     ownerDocument.head.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
-  ).some((link) => link.getAttribute('href') === href);
-  if (existing || (serverStyleHref && hasServerStyle(ownerDocument, serverStyleHref))) return;
+  ).find((link) => link.getAttribute('href') === href);
+  if (existing) return existing;
+  if (serverStyleHref && hasServerStyle(ownerDocument, serverStyleHref)) return undefined;
 
   const link = ownerDocument.createElement('link');
   link.rel = 'stylesheet';
   link.href = href;
   insertFontResource(ownerDocument, link);
+  return link;
 }
 
 /**
@@ -99,6 +101,43 @@ function ensureBrandFontFallback(ownerDocument: Document): void {
     BRAND_FONT_FALLBACK_STYLE_HREF,
     UNTITLED_SERIF_FALLBACK_FONT_FACES,
   );
+}
+
+function removeBrandFontFallback(ownerDocument: Document): void {
+  ownerDocument.head
+    .querySelectorAll(
+      `style[data-yv-font-faces="untitled-serif-fallback"], style[data-href~="${BRAND_FONT_FALLBACK_STYLE_HREF}"]`,
+    )
+    .forEach((style) => style.remove());
+}
+
+/**
+ * The metric-matched Times fallback sits before Source Serif 4 in
+ * `--yv-font-serif`, so it only stands in while Untitled Serif loads. When the
+ * gated stylesheet or its font fails, remove the fallback so Source Serif 4
+ * renders, as documented in ADR 0004. The failure is recorded on the link so
+ * later mounts do not reinstall the fallback.
+ */
+function watchBrandFont(ownerDocument: Document, link: HTMLLinkElement): void {
+  if (link.dataset.yvFontWatched !== undefined) return;
+  link.dataset.yvFontWatched = '';
+
+  const fail = () => {
+    link.dataset.yvFontFailed = '';
+    removeBrandFontFallback(ownerDocument);
+  };
+  const checkFontLoads = () => {
+    ownerDocument.fonts?.load("1em 'Untitled Serif'").then((faces) => {
+      if (!faces.some((face) => face.status === 'loaded')) fail();
+    }, fail);
+  };
+
+  if (link.sheet) {
+    checkFontLoads();
+    return;
+  }
+  link.addEventListener('load', checkFontLoads, { once: true });
+  link.addEventListener('error', fail, { once: true });
 }
 
 export interface YvFontsProps {
@@ -173,8 +212,10 @@ export function YvBaseFonts(): React.ReactElement | null {
 function BrandFonts({ href }: { href: string }): React.ReactElement {
   const install = useCallback(
     (ownerDocument: Document) => {
-      ensureBrandFontFallback(ownerDocument);
-      ensureFontStylesheet(ownerDocument, href);
+      const link = ensureFontStylesheet(ownerDocument, href);
+      if (!link) return;
+      if (link.dataset.yvFontFailed === undefined) ensureBrandFontFallback(ownerDocument);
+      watchBrandFont(ownerDocument, link);
     },
     [href],
   );

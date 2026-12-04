@@ -140,6 +140,24 @@ describe('Font stylesheet injection via YouVersionProvider', () => {
     });
   });
 
+  it('drops the Untitled Serif fallback when the gated stylesheet fails, so Source Serif 4 renders', () => {
+    const { ownerDocument, container } = createTestDocument();
+    render(<YvFonts appKey="key-brand-error" />, { container });
+    expect(fallbackFontFamilies(ownerDocument)).toContain('YV Untitled Serif Fallback');
+
+    const [brandLink] = brandFontLinks(ownerDocument);
+    expect(brandLink).toBeDefined();
+    brandLink!.dispatchEvent(new Event('error'));
+    expect(fallbackFontFamilies(ownerDocument)).toEqual(['YV Inter Fallback']);
+
+    // A later mount must not reinstall the fallback in front of Source Serif 4.
+    const laterContainer = ownerDocument.createElement('div');
+    ownerDocument.body.append(laterContainer);
+    render(<YvFonts appKey="key-brand-error" />, { container: laterContainer });
+    expect(fallbackFontFamilies(ownerDocument)).toEqual(['YV Inter Fallback']);
+    expect(brandFontLinks(ownerDocument)).toEqual([brandLink]);
+  });
+
   it('deduplicates the font <link> when multiple providers are rendered', () => {
     const { ownerDocument, container: container1 } = createTestDocument();
     const container2 = ownerDocument.createElement('div');
