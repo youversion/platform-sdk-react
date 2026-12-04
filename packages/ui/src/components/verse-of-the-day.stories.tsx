@@ -1,10 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, within, userEvent, spyOn } from 'storybook/test';
+import { http, HttpResponse } from 'msw';
 
 import { VerseOfTheDay } from './verse-of-the-day';
 import {
   verifyNativeBrowserKey,
   waitFor,
+  waitForElement,
   waitForShadowContent,
   waitForShadowRoot,
 } from '@/test/storybook-dom';
@@ -12,6 +14,7 @@ import { ScriptureStoryDataProvider } from '@/test/scripture-story-data';
 import { createVotdRecovery } from '@/test/shadow-recovery-mocks';
 import { ShadowRecoveryStoryProvider } from '@/test/shadow-recovery-provider';
 import { globalHandlers } from '@/test/mocks/handlers';
+import mockBibles from '@/test/mock-data/bibles.json';
 
 const votdRecovery = createVotdRecovery();
 
@@ -269,6 +272,7 @@ export const Large: Story = {
 
 export const Minimal: Story = {
   args: {
+    versionId: 111,
     showSunIcon: false,
     showShareButton: false,
     showBibleAppAttribution: false,
@@ -284,6 +288,34 @@ export const WithHighlights: Story = {
     highlights: [{ version_id: 111, passage_id: 'ISA.43.19', color: 'fffe00' }],
   },
 };
+
+/** The box around an element's rendered text, not its full-width block. */
+function textBox(element: Element | null): DOMRect | undefined {
+  if (!element) return undefined;
+  const range = element.ownerDocument.createRange();
+  range.selectNodeContents(element);
+  return range.getBoundingClientRect();
+}
+
+/**
+ * The sun, eyebrow, and reference form one lockup in the interface's
+ * direction, whatever direction the Scripture runs: both lines of text start
+ * at the same edge, with the sun just before them.
+ */
+async function expectHeaderLockup(root: ShadowRoot, interfaceDirection: 'ltr' | 'rtl') {
+  const icon = root.querySelector('[data-slot="card-icon"]')?.getBoundingClientRect();
+  const eyebrow = textBox(root.querySelector('[data-slot="eyebrow"]'));
+  const reference = textBox(root.querySelector('[data-slot="reference"]'));
+  if (!icon || !eyebrow || !reference) throw new Error('header lockup not rendered');
+
+  const start = interfaceDirection === 'ltr' ? 'left' : 'right';
+  await expect(Math.abs(reference[start] - eyebrow[start])).toBeLessThan(2);
+
+  const iconGap =
+    interfaceDirection === 'ltr' ? eyebrow.left - icon.right : icon.left - eyebrow.right;
+  await expect(iconGap).toBeGreaterThanOrEqual(0);
+  await expect(iconGap).toBeLessThan(16);
+}
 
 export const RtlInterfaceWithLtrScripture: Story = {
   args: {
@@ -309,9 +341,83 @@ export const RtlInterfaceWithLtrScripture: Story = {
 
     await expect(card).toHaveAttribute('dir', 'rtl');
     await expect(renderer).toHaveAttribute('dir', 'ltr');
+    await expect(root.querySelector('[data-slot="copyright"]')).toHaveAttribute('dir', 'ltr');
+    await expectHeaderLockup(root, 'rtl');
     await expect(icon?.getBoundingClientRect().left ?? 0).toBeGreaterThan(
       action?.getBoundingClientRect().left ?? 0,
     );
+  },
+};
+
+const arabicVersion = {
+  ...mockBibles.individual['111'],
+  localized_abbreviation: 'SVD',
+  language_tag: 'ar',
+  copyright: 'الكتاب المقدس، ترجمة فان دايك\nجميع الحقوق محفوظة لجمعية الكتاب المقدس',
+};
+
+const arabicPassage = {
+  id: 'ISA.43.19',
+  content:
+    '<div dir="rtl"><div class="p"><span class="v" v="19">19</span>هأَنَذَا صَانِعٌ أَمْرًا جَدِيدًا. الآنَ يَنْبُتُ. أَلاَ تَعْرِفُونَهُ؟ أَجْعَلُ فِي الْبَرِّيَّةِ طَرِيقًا، فِي الْقَفْرِ أَنْهَارًا.</div></div>',
+  reference: 'إشعياء 43:19',
+};
+
+const arabicScriptureHandlers = [
+  http.get('*/v1/bibles/111/passages/ISA.43.19', () => HttpResponse.json(arabicPassage)),
+  http.get('*/v1/bibles/111', () => HttpResponse.json(arabicVersion)),
+  ...globalHandlers,
+];
+
+/** An Arabic app showing Arabic Scripture: the whole card runs right to left. */
+export const RtlInterfaceAndScripture: Story = {
+  args: {
+    versionId: 111,
+  },
+  globals: {
+    interfaceDirection: 'rtl',
+    locale: 'ar',
+  },
+  tags: ['integration'],
+  parameters: {
+    msw: { handlers: arabicScriptureHandlers },
+  },
+  play: async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    await waitForShadowContent(root);
+    await waitForElement(root, '[data-slot="copyright"]', 'copyright not rendered');
+
+    await expect(root.querySelector('section[data-yv-sdk]')).toHaveAttribute('dir', 'rtl');
+    await expect(root.querySelector('[data-slot="copyright"]')).toHaveAttribute('dir', 'rtl');
+    await expectHeaderLockup(root, 'rtl');
+  },
+};
+
+/**
+ * RTL Scripture inside an LTR interface. The copyright follows the
+ * Scripture's direction so it lines up with the verse it attributes.
+ */
+export const RtlScriptureWithLtrInterface: Story = {
+  args: {
+    versionId: 111,
+    size: 'lg',
+  },
+  globals: {
+    interfaceDirection: 'ltr',
+    locale: 'en',
+  },
+  tags: ['integration'],
+  parameters: {
+    msw: { handlers: arabicScriptureHandlers },
+  },
+  play: async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    await waitForShadowContent(root);
+    await waitForElement(root, '[data-slot="copyright"]', 'copyright not rendered');
+
+    await expect(root.querySelector('section[data-yv-sdk]')).toHaveAttribute('dir', 'ltr');
+    await expect(root.querySelector('[data-slot="copyright"]')).toHaveAttribute('dir', 'rtl');
+    await expectHeaderLockup(root, 'ltr');
   },
 };
 
