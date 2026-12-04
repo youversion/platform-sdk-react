@@ -4,7 +4,8 @@
 '@youversion/platform-react-ui': minor
 ---
 
-Show saved notes with indicators centered beneath verse numbers and in a drawer
+Show saved notes with rounded indicator backgrounds behind verse numbers, using
+25% gray over highlights and 55% blue otherwise to match the native SDKs, and in a drawer
 with passage, visibility, localized age, color, and expandable six-line previews. Standalone BibleTextView
 callers can handle note indicators with `onNoteIndicatorPress`.
 

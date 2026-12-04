@@ -65,11 +65,11 @@ export type FootnoteData = {
   reference?: string;
 };
 
-/** A visual mark displayed with a verse number. */
+/** A visual background displayed behind a verse number. */
 export type VerseIndicator = {
   /** Accessible name of the indicator button, localized by the host. */
   label: string;
-  /** Inline styles for the visible mark, inside the indicator's hit target. */
+  /** Inline styles for the visible background behind the number. */
   style?: CSSProperties;
 };
 
@@ -425,31 +425,31 @@ function VerseNumberIndicator({
   onPress?: () => void;
 }) {
   const targetClassName =
-    'yv:absolute yv:z-10 yv:start-[calc(50%-12px)] yv:[inset-block-start:50%] yv:-translate-y-1/2 yv:size-[24px] yv:rounded-full';
+    'yv:absolute yv:z-10 yv:left-1/2 yv:[inset-block-start:50%] yv:-translate-x-1/2 yv:-translate-y-1/2 yv:[inline-size:calc(100%+0.75em)] yv:[block-size:1.75em] yv:[min-inline-size:24px] yv:[min-block-size:24px] yv:rounded-[0.2em]';
   const mark = (
     <span
       aria-hidden="true"
       data-slot="verse-indicator-mark"
-      className="yv:pointer-events-none yv:absolute yv:left-1/2 yv:-translate-x-1/2 yv:[inset-block-end:0] yv:size-1.5 yv:rounded-full yv:bg-primary"
+      className="yv:pointer-events-none yv:absolute yv:-inset-[0.2em] yv:rounded-[0.2em] yv:bg-primary"
       style={indicator.style}
     />
   );
-  if (!onPress) {
-    return <span className={cn(targetClassName, 'yv:pointer-events-none')}>{mark}</span>;
-  }
   return (
-    <button
-      type="button"
-      data-slot="verse-indicator"
-      aria-label={indicator.label}
-      className={cn(
-        targetClassName,
-        'yv:cursor-pointer yv:focus-visible:outline-2 yv:focus-visible:outline-ring',
-      )}
-      onClick={onPress}
-    >
+    <>
       {mark}
-    </button>
+      {onPress && (
+        <button
+          type="button"
+          data-slot="verse-indicator"
+          aria-label={indicator.label}
+          className={cn(
+            targetClassName,
+            'yv:cursor-pointer yv:focus-visible:outline-2 yv:focus-visible:outline-ring',
+          )}
+          onClick={onPress}
+        />
+      )}
+    </>
   );
 }
 
@@ -521,8 +521,11 @@ function BibleTextHtml({
       if (!anchor) {
         anchor = label.ownerDocument.createElement('span');
         anchor.setAttribute('data-slot', 'verse-number-anchor');
-        anchor.className = 'yv:relative';
-        anchor.append(...label.childNodes);
+        anchor.className = 'yv:relative yv:has-[[data-slot=verse-indicator-mark]]:text-foreground';
+        const digits = label.ownerDocument.createElement('span');
+        digits.className = 'yv:pointer-events-none yv:relative yv:z-20';
+        digits.append(...label.childNodes);
+        anchor.append(digits);
         label.append(anchor);
         // Center on the number itself; keep its trailing spacing outside the anchor.
         const walker = label.ownerDocument.createTreeWalker(anchor, NodeFilter.SHOW_TEXT);
