@@ -1621,6 +1621,7 @@ export const SaveRefreshesHistory: Story = {
     );
     const root = await waitForShadowRoot(canvasElement);
     await firstRead.promise;
+    await waitFor(() => expect(root.querySelector('h1')).toHaveTextContent('John'));
     await selectVerses(root, [1]);
     const { overlays, composer } = await openComposer(root, 'John 1:1');
     await fillEditor(

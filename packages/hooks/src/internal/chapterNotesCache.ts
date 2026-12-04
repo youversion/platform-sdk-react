@@ -14,6 +14,7 @@ type ChapterNotesGrants = WeakMap<
     account: string;
     token: string;
     context: string;
+    startedWithoutSnapshot: boolean;
     denied?: boolean;
   }
 >;
@@ -46,7 +47,8 @@ export async function publishCreatedChapterNote(
   await client.cancelQueries({
     ...filters,
     predicate: (query) =>
-      (!filters.predicate || filters.predicate(query)) && query.state.data !== undefined,
+      (!filters.predicate || filters.predicate(query)) &&
+      !chapterNotesGrants.get(query)?.startedWithoutSnapshot,
   });
   for (const query of client.getQueryCache().findAll(filters)) {
     const grant = chapterNotesGrants.get(query);
@@ -136,6 +138,7 @@ export function trackChapterNotesRead(
       account,
       token,
       context,
+      startedWithoutSnapshot: query.state.data === undefined,
       denied:
         previous?.account === account && previous.context === context ? previous.denied : undefined,
     });

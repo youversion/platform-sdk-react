@@ -423,7 +423,7 @@ it.each(['create', 'update', 'delete'] as const)(
 
 // Browser journeys start with settled reads; cover a save during the initial request here.
 it.each(['success', 'failure'] as const)(
-  'keeps a save through initial read %s and accepts the next complete snapshot',
+  'keeps two saves through initial paged read %s and accepts the next complete snapshot',
   async (outcome) => {
     const { client, Wrapper } = notesSession();
     const pending = Promise.withResolvers<Collection<Note>>();
@@ -433,12 +433,26 @@ it.each(['success', 'failure'] as const)(
       status: 'private',
       passage: { version_id: 111, passage_id: 'JHN.1.1+JHN.1.4' },
     };
+    const second = { ...created, id: 'second-note', content: 'Saved again' };
+    const olderPage: Collection<Note> = {
+      data: [{ ...privatePage.data[0]!, id: 'older-note' }],
+      next_page_token: null,
+    };
     const empty = { data: [], next_page_token: null };
+    let initialPageSent = false;
     const read = vi
       .spyOn(NotesClient.prototype, 'getNotes')
-      .mockImplementationOnce(() => pending.promise)
-      .mockResolvedValue(empty);
-    vi.spyOn(NotesClient.prototype, 'createNote').mockResolvedValue(created);
+      .mockImplementation(async ({ passage_id, page_token } = {}) => {
+        if (page_token === 'older-page') return pending.promise;
+        if (passage_id === 'JHN.1' && !initialPageSent) {
+          initialPageSent = true;
+          return { ...privatePage, next_page_token: 'older-page' };
+        }
+        return empty;
+      });
+    vi.spyOn(NotesClient.prototype, 'createNote')
+      .mockResolvedValueOnce(created)
+      .mockResolvedValueOnce(second);
     const { result } = renderHook(
       () => ({
         chapter: useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }),
@@ -447,7 +461,7 @@ it.each(['success', 'failure'] as const)(
       }),
       { wrapper: Wrapper },
     );
-    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
     await act(async () => {
       await result.current.create(
         {
@@ -460,14 +474,29 @@ it.each(['success', 'failure'] as const)(
       );
     });
     await waitFor(() => expect(result.current.chapter.notes).toEqual([created]));
+    await act(async () => {
+      await result.current.create(
+        {
+          request_id: 'second-create',
+          content: second.content,
+          status: 'private',
+          passage: second.passage,
+        },
+        'notes-token',
+      );
+    });
+    await waitFor(() => expect(result.current.chapter.notes).toEqual([second, created]));
     expect(result.current.sibling.notes).toEqual([]);
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(3);
     // An older in-flight response must not undo the confirmed save.
     await act(async () => {
       if (outcome === 'failure') pending.reject(new Error('initial read failed'));
-      else pending.resolve(privatePage);
+      else pending.resolve(olderPage);
     });
-    const expected = outcome === 'failure' ? [created] : [...privatePage.data, created];
+    const expected =
+      outcome === 'failure'
+        ? [second, created]
+        : [...privatePage.data, ...olderPage.data, second, created];
     await waitFor(() => expect(result.current.chapter.notes).toEqual(expected));
     read.mockRejectedValueOnce(Object.assign(new Error('offline'), { status: 503 }));
     act(() => result.current.chapter.refetch());
