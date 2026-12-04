@@ -55,9 +55,10 @@ export function useBibleNoteIndicators({
     return {
       label: t('notesVerseIndicatorAccessibilityLabel', { verse }),
       style: {
+        // Match the native SDKs: translucent gray over highlights, blue otherwise.
         backgroundColor: highlightedVerses[verse]
-          ? 'color-mix(in srgb, var(--yv-muted-foreground) 25%, transparent)'
-          : 'var(--yv-ring)',
+          ? 'rgb(142 142 147 / 25%)'
+          : 'rgb(35% 62% 86% / 55%)',
       },
     };
   };

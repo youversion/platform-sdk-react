@@ -873,7 +873,7 @@ export const OpensPreviouslySavedNotes: Story = {
       handlers: [
         http.get('*/v1/highlights', () =>
           HttpResponse.json({
-            data: [yellow, { ...yellow, passage_id: 'JHN.1.4', color: 'fffe00' }],
+            data: [yellow, { ...yellow, passage_id: 'JHN.1.4', color: '000000' }],
           }),
         ),
         http.get('*/v1/notes', ({ request }) => {
@@ -920,20 +920,39 @@ export const OpensPreviouslySavedNotes: Story = {
         name: spanish.notesVerseIndicatorAccessibilityLabel.replace('{{verse}}', '3'),
       }),
     ).toBeNull();
-    const firstMark = firstMarker.querySelector('[data-slot="verse-indicator-mark"]');
-    const secondMark = secondMarker.querySelector('[data-slot="verse-indicator-mark"]');
+    const firstMark = firstMarker.parentElement?.querySelector(
+      '[data-slot="verse-indicator-mark"]',
+    );
+    const secondMark = secondMarker.parentElement?.querySelector(
+      '[data-slot="verse-indicator-mark"]',
+    );
     if (!(firstMark instanceof HTMLElement) || !(secondMark instanceof HTMLElement)) {
       throw new Error('Note indicator marks are missing');
     }
-    await waitFor(async () => {
-      const [red, green, blue, alpha] = getBackgroundColorChannels(firstMark);
-      await expect(alpha).toBe(64);
-      await expect(Math.max(red!, green!, blue!) - Math.min(red!, green!, blue!)).toBeLessThan(6);
-    });
-    await expect(getBackgroundColorChannels(secondMark)).toEqual([61, 121, 194, 255]);
+    await waitFor(() =>
+      expect(getComputedStyle(firstMark).backgroundColor).toBe('rgba(142, 142, 147, 0.25)'),
+    );
+    const blueChannels = getBackgroundColorChannels(secondMark);
+    await expect(blueChannels[3]).toBe(140);
+    // Percentage conversion and alpha premultiplication can round by one byte.
+    for (const [index, channel] of [89, 158, 219].entries()) {
+      await expect(Math.abs(blueChannels[index]! - channel)).toBeLessThanOrEqual(1);
+    }
     await expect(secondMarker.getBoundingClientRect().width).toBeGreaterThanOrEqual(24);
     await expect(secondMarker.getBoundingClientRect().width).toBeGreaterThan(
       secondMark.getBoundingClientRect().width,
+    );
+    const darkVerse = await readerVerse(root, 4);
+    const darkMarker = within(darkVerse).getByRole('button');
+    const darkNumber = darkMarker.parentElement;
+    if (!darkNumber) throw new Error('Dark-highlight verse number is missing');
+    await waitFor(() => expect(getBackgroundColorChannels(darkVerse)).toEqual([0, 0, 0, 255]));
+    await expect(getComputedStyle(darkNumber).color).toBe('rgb(255, 255, 255)');
+    await expect(getComputedStyle(firstMarker.parentElement!).color).toBe(
+      getComputedStyle(first).color,
+    );
+    await expect(getComputedStyle(secondMarker.parentElement!).color).toBe(
+      getComputedStyle(second).color,
     );
 
     await userEvent.click(secondMarker);

@@ -359,25 +359,30 @@ export const FootnoteInteraction: Story = {
     const indicator = await within(content).findByRole('button', {
       name: 'Open marker for John 1:51',
     });
-    const mark = indicator.querySelector('[data-slot="verse-indicator-mark"]');
+    const mark = indicator.parentElement?.querySelector('[data-slot="verse-indicator-mark"]');
     const verse = indicator.closest<HTMLElement>('.yv-v[v="51"]');
     if (!mark || !verse) throw new Error('Verse number marker not rendered');
     await document.fonts.ready;
     async function expectCentered(target: HTMLElement) {
       const label = target.closest('.yv-vlbl, .va');
-      const dot = target.querySelector('[data-slot="verse-indicator-mark"]');
-      if (!label || !dot) throw new Error('Verse label or indicator missing');
+      const background = target.parentElement?.querySelector('[data-slot="verse-indicator-mark"]');
+      if (!label || !background) throw new Error('Verse label or indicator missing');
       const number = label.ownerDocument.createTreeWalker(label, NodeFilter.SHOW_TEXT).nextNode();
       if (!number) throw new Error('Verse number missing');
       const range = label.ownerDocument.createRange();
       range.setStart(number, 0);
       range.setEnd(number, (number.textContent ?? '').trimEnd().length);
       const digits = range.getBoundingClientRect();
-      const mark = dot.getBoundingClientRect();
+      const mark = background.getBoundingClientRect();
       await expect(
         Math.abs(digits.left + digits.width / 2 - mark.left - mark.width / 2),
       ).toBeLessThan(0.75);
-      await expect(target.getBoundingClientRect().width).toBe(24);
+      await expect(mark.left).toBeLessThanOrEqual(digits.left);
+      await expect(mark.right).toBeGreaterThanOrEqual(digits.right);
+      await expect(mark.top).toBeLessThanOrEqual(digits.top);
+      await expect(mark.bottom).toBeGreaterThanOrEqual(digits.bottom);
+      await expect(target.getBoundingClientRect().width).toBeGreaterThanOrEqual(24);
+      await expect(target.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
     }
     await expectCentered(indicator);
     const directionToggle = within(canvasElement).getByRole('button', {
