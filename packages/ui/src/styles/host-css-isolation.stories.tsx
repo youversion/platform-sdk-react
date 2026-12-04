@@ -116,6 +116,9 @@ export const HostileHost: Story = {
     const input = requiredElement(canvasElement, 'sdk-input');
 
     await waitFor(async () => {
+      // The button's `transition-all` animates from host styles when the SDK sheet applies
+      // late, and mid-transition colors read as oklab(), so check the settled values.
+      for (const animation of button.getAnimations()) animation.finish();
       const buttonStyle = getComputedStyle(button);
       await expect(buttonStyle.paddingTop).toBe('8px');
       await expect(buttonStyle.paddingRight).toBe('16px');

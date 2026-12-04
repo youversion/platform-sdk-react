@@ -120,10 +120,10 @@ test('verse of the day stacks artwork, cycles it, and steps through five dates',
 
   await page.goto('/#/examples/votd');
   assert.equal(
-    await page.getByRole('tab', { name: 'VOTD Card' }).getAttribute('aria-selected'),
+    await page.getByRole('tab', { name: 'Card', exact: true }).getAttribute('aria-selected'),
     'true',
   );
-  await page.getByRole('tab', { name: 'VOTD Image' }).click();
+  await page.getByRole('tab', { name: 'Image', exact: true }).click();
   await page.getByRole('heading', { name: `Ref PSA.23.${today % 6}` }).waitFor();
   assert.equal(await artwork.getAttribute('src'), `${art}/curated.svg?size=full`);
   await page.getByText('Image 1 of 3').waitFor();
@@ -170,7 +170,7 @@ test('verse of the day stacks artwork, cycles it, and steps through five dates',
   const votdLookup = requests.findLast((url) => url.pathname.startsWith('/v1/verse-of-the-days/'));
   assert.deepEqual(votdLookup?.searchParams.getAll('language_ranges[]'), ['es']);
 
-  await page.getByRole('tab', { name: 'VOTD Card' }).click();
+  await page.getByRole('tab', { name: 'Card', exact: true }).click();
   const screen = page.locator('[data-active-screen]');
   await screen.locator('[data-size="lg"]').waitFor();
   await page.getByRole('radio', { name: 'Small' }).click();
@@ -189,7 +189,7 @@ test('verse of the day shows a retryable error card when artwork fails to load',
   );
 
   await page.goto('/#/examples/votd');
-  await page.getByRole('tab', { name: 'VOTD Image' }).click();
+  await page.getByRole('tab', { name: 'Image', exact: true }).click();
   const alert = page.getByRole('alert');
   await alert.getByText("Couldn't load the artwork").waitFor();
   failImages = false;

@@ -25,8 +25,8 @@ const stackCardFrame = 'size-full rounded-[1.25rem] border border-dashed border-
 const STACK_SIZE = 5;
 
 const tabs = [
-  { id: 'card', label: 'VOTD Card' },
-  { id: 'image', label: 'VOTD Image' },
+  { id: 'card', label: 'Card' },
+  { id: 'image', label: 'Image' },
 ] as const;
 
 type Tab = (typeof tabs)[number]['id'];
