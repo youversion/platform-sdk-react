@@ -4,8 +4,8 @@
 '@youversion/platform-react-ui': minor
 ---
 
-Show saved notes on Reader verses and in a drawer with passage, visibility,
-localized age, color, and expandable six-line previews. Standalone BibleTextView
+Show saved notes with indicators centered beneath verse numbers and in a drawer
+with passage, visibility, localized age, color, and expandable six-line previews. Standalone BibleTextView
 callers can handle note indicators with `onNoteIndicatorPress`.
 
 Add `useChapterNotes` and `useDeleteNote`. Successful note writes refresh

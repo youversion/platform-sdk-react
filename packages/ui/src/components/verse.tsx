@@ -516,7 +516,25 @@ function BibleTextHtml({
       const verseNum = parseInt(verse.getAttribute('v') ?? '', 10);
       if (!verseNum || labels.has(verseNum)) continue;
       const label = verse.querySelector('.yv-vlbl') ?? verse.querySelector('.va');
-      if (label) labels.set(verseNum, label);
+      if (!label) continue;
+      let anchor = label.querySelector('[data-slot="verse-number-anchor"]');
+      if (!anchor) {
+        anchor = label.ownerDocument.createElement('span');
+        anchor.setAttribute('data-slot', 'verse-number-anchor');
+        anchor.className = 'yv:relative';
+        anchor.append(...label.childNodes);
+        label.append(anchor);
+        // Center on the number itself; keep its trailing spacing outside the anchor.
+        const walker = label.ownerDocument.createTreeWalker(anchor, NodeFilter.SHOW_TEXT);
+        let lastText: Node | null = null;
+        for (let text = walker.nextNode(); text; text = walker.nextNode()) lastText = text;
+        const spacing = lastText?.textContent?.match(/\s+$/)?.[0];
+        if (lastText && spacing) {
+          lastText.textContent = (lastText.textContent ?? '').slice(0, -spacing.length);
+          label.append(spacing);
+        }
+      }
+      labels.set(verseNum, anchor);
     }
     setIndicatorTargets({ html, scope: indicatorScope, labels });
   }, [html, indicatorScope]);
