@@ -245,11 +245,11 @@ function VerseOfTheDayImplementation({
                 <Votd className="yv:shrink-0 yv:h-10 yv:w-10" />
               </div>
             ) : null}
-            <div className="yv:grow yv:flex yv:flex-col">
+            <div className="yv:grow yv:min-w-0 yv:flex yv:flex-col">
               <p
                 data-slot="eyebrow"
                 className={
-                  'trim-both yv:line-clamp-1 yv:text-muted-foreground yv:uppercase yv:text-xs yv:font-medium yv:select-none'
+                  'trim-both yv:text-muted-foreground yv:uppercase yv:text-xs yv:font-medium yv:select-none'
                 }
               >
                 {t('verseOfTheDay')}
@@ -260,7 +260,7 @@ function VerseOfTheDayImplementation({
                 // While loading, an empty line keeps the reference's place.
                 <p
                   data-slot="reference"
-                  className="yv:text-black yv:dark:text-white yv:font-medium yv:text-sm"
+                  className="yv:text-black yv:dark:text-white yv:font-medium yv:text-sm yv:[overflow-wrap:anywhere]"
                 >
                   <bdi dir={resolvedScriptureDirection}>{referenceText || '\u00a0'}</bdi>
                 </p>
@@ -269,7 +269,7 @@ function VerseOfTheDayImplementation({
             {showShareButton ? (
               <div
                 data-slot="card-action"
-                className="yv:col-start-2 yv:row-span-2 yv:row-start-1 yv:self-start yv:justify-self-end"
+                className="yv:shrink-0 yv:col-start-2 yv:row-span-2 yv:row-start-1 yv:self-start yv:justify-self-end"
               >
                 <Button
                   aria-label={t('share')}

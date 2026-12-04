@@ -104,10 +104,13 @@ function BibleCardHeaderReference({
   return (
     <h2
       dir={direction}
-      className="yv:font-bold yv:tracking-widest yv:text-xs yv:uppercase yv:text-foreground"
+      className="yv:font-bold yv:tracking-widest yv:text-xs yv:uppercase yv:text-foreground yv:[overflow-wrap:anywhere]"
     >
-      <bdi dir="auto">{passage.reference}</bdi>{' '}
-      <bdi dir="auto">{version?.localized_abbreviation}</bdi>
+      {/* One isolate, like Verse of the Day's reference, so in right-to-left
+          Scripture the abbreviation follows the reference instead of preceding it. */}
+      <bdi dir="auto">
+        {passage.reference} {version?.localized_abbreviation}
+      </bdi>
     </h2>
   );
 }
@@ -157,8 +160,9 @@ function BibleCardVersionPicker({
 
 function BibleCardFooter({ attribution }: { attribution?: string | null }): React.ReactNode {
   return (
-    <div className="yv:grid yv:grid-cols-[1fr_auto] yv:gap-4 yv:items-center yv:mt-4">
-      <p className="yv:text-balance yv:text-muted-foreground yv:justify-self-start yv:font-bold yv:text-[0.5rem]">
+    <div className="yv:grid yv:grid-cols-[minmax(0,1fr)_auto] yv:gap-4 yv:items-center yv:mt-4">
+      {/* Copyright text can hold a bare URL; let it break so the logo stays in the card. */}
+      <p className="yv:text-balance yv:text-muted-foreground yv:justify-self-start yv:font-bold yv:text-[0.5rem] yv:[overflow-wrap:anywhere]">
         <bdi dir="auto">{attribution || ''}</bdi>
       </p>
 
@@ -234,13 +238,14 @@ function BibleCardImplementation({
     >
       {/* Default/number: fill the shell. Keep shared card-content (600px) only for full-bleed. */}
       <div className={maxWidth === '100%' ? 'yv:card-content' : 'yv:w-full'}>
-        <div className="yv:flex yv:w-full yv:justify-between yv:items-center yv:mb-4">
+        {/* The version button wraps below the reference only when the reference would get less than 6rem. */}
+        <div className="yv:flex yv:flex-wrap yv:gap-2 yv:w-full yv:justify-between yv:items-center yv:mb-4">
           {/*
             The error branch stays separate rather than folding into the loading
             branch, which would spin forever on error.
           */}
           {passage && !passageError ? (
-            <div className="yv:grow yv:flex yv:items-center yv:gap-1.5">
+            <div className="yv:grow yv:basis-0 yv:min-w-24 yv:flex yv:items-center yv:gap-1.5">
               <BibleCardHeaderReference
                 passage={passage}
                 version={version}

@@ -25,7 +25,7 @@ export function AnimatedHeight({ children }: { children: ReactNode }): React.Rea
 
   return (
     <div
-      className="yv:overflow-hidden yv:transition-[height] yv:duration-300 yv:ease-out yv:motion-reduce:transition-none"
+      className="yv:overflow-x-visible yv:overflow-y-clip yv:transition-[height] yv:duration-300 yv:ease-out yv:motion-reduce:transition-none"
       style={{ height }}
     >
       <div ref={innerRef} className="yv:flow-root">
