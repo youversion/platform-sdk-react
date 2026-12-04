@@ -22,7 +22,7 @@ export function useDeleteNote(): (id: string, accessToken: string) => Promise<vo
         await client.deleteNote(id, accessToken);
       } catch (error) {
         const status = getHttpStatus(error);
-        if (!refresh || (status !== undefined && status !== 404 && status < 500)) throw error;
+        if (!refresh || (status !== undefined && status < 500)) throw error;
         // A missing note after an ambiguous failure is a completed deletion.
         const missing = await client.getNote(id, accessToken).then(
           () => false,

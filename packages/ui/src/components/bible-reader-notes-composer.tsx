@@ -56,7 +56,7 @@ export function BibleReaderNotesComposer({
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const prompt = useNoteConfirmation({ canReplace: !!onEdit, canDelete: !!onDelete });
   const { confirmation } = prompt;
-  const hasChanges = hasNoteDraftChanges(draft);
+  const hasChanges = hasNoteDraftChanges(draft) || draft.uncertainUpdate !== undefined;
   const canSave = canSaveNoteDraft(draft);
   const showInheritedColors = !draft.colorChanged && draft.color === (draft.initialColor ?? null);
   const selectedColors = new Set(
@@ -91,7 +91,7 @@ export function BibleReaderNotesComposer({
 
   function requestEdit(attachment: AttachedNote) {
     if (saving || attachment.note.id === draft.original?.id) return;
-    if (hasChanges || draft.recovery || draft.uncertainUpdate) {
+    if (hasChanges || draft.recovery) {
       prompt.request({ kind: 'replace', attachment });
     } else onEdit?.(attachment);
   }

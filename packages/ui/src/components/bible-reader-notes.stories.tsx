@@ -504,7 +504,9 @@ export const EditsSavedNote: Story = {
         if (saved.content === rangeNote.content) return highlightPage(yellow);
         refresh.resolve();
         await releaseRefresh.promise;
-        return HttpResponse.json({ data: [] });
+        return HttpResponse.json({
+          data: [{ ...yellow, color: saved.color }, { ...green, passage_id: 'JHN.1.3' }],
+        });
       }),
       http.patch<never, Partial<typeof saved>>('*/v1/notes/range', async ({ request }) => {
         const patch = await request.json();
@@ -549,6 +551,12 @@ export const EditsSavedNote: Story = {
     await expect(await composer.findByRole('alert')).toBeVisible();
     await expect(editor).toHaveValue('Updated note text');
     await userEvent.click(composer.getByRole('button', { name: 'Add yellow highlight' }));
+    await fillEditor(editor, rangeNote.content);
+    await expect(save).toBeEnabled();
+    await userEvent.click(composer.getByRole('button', { name: 'Cancel' }));
+    const discard = within(await overlays.findByRole('dialog', { name: 'Discard note?' }));
+    await userEvent.click(discard.getByRole('button', { name: 'Cancel' }));
+    await fillEditor(editor, 'Updated note text');
     await userEvent.click(composer.getByRole('switch'));
     try {
       await userEvent.click(save);
@@ -562,7 +570,10 @@ export const EditsSavedNote: Story = {
     } finally {
       releaseRefresh.resolve();
     }
-    await waitFor(() => expect(getBackgroundColorChannels(painted)).toEqual([0, 0, 0, 0]));
+    await waitFor(async () =>
+      expect(getBackgroundColorChannels(await readerVerse(root, 3))).toEqual([180, 255, 193, 255]),
+    );
+    await expect(getBackgroundColorChannels(painted)).toEqual([255, 236, 91, 255]);
     await userEvent.click(marker);
     const reopened = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
     await waitFor(() => expect(reopened.getByText('Updated note text')).toBeVisible());

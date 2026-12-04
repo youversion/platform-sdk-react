@@ -154,7 +154,7 @@ function SavedNoteCard({
       busy ||
       !isElementFromOwnerDocument(event.target, card, 'Element') ||
       event.target.closest('button') ||
-      card.ownerDocument.getSelection()?.isCollapsed === false
+      card.ownerDocument.getSelection()?.type === 'Range'
     ) {
       return;
     }
