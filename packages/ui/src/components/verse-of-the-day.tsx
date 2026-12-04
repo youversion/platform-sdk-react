@@ -236,17 +236,19 @@ function VerseOfTheDayImplementation({
           'yv:data-[size=lg]:p-8 yv:data-[size=default]:p-4 yv:*:shrink-0 yv:font-sans yv:flex yv:flex-col yv:w-full yv:grow yv:p-4 yv:rounded-2xl yv:bg-card yv:box-border'
         }
       >
-        <div className="yv:card-content yv:flex yv:flex-col yv:gap-3">
-          <div className="yv:flex yv:items-center yv:gap-2 yv:text-black yv:dark:text-white">
+        <div className="yv:card-content yv:@container yv:flex yv:flex-col yv:gap-3">
+          {/*
+            In a narrow card (such as 200% zoom on a phone), the icon and share
+            button share the top row and the eyebrow and reference take the full
+            width below, so words break only when wider than the whole card.
+          */}
+          <div className="yv:flex yv:flex-wrap yv:items-center yv:gap-2 yv:text-black yv:dark:text-white">
             {showSunIcon ? (
-              <div
-                data-slot="card-icon"
-                className="yv:col-start-1 yv:row-start-1 yv:self-start yv:justify-self-start"
-              >
+              <div data-slot="card-icon" className="yv:self-start">
                 <Votd className="yv:shrink-0 yv:h-10 yv:w-10" />
               </div>
             ) : null}
-            <div className="yv:grow yv:min-w-0 yv:flex yv:flex-col">
+            <div className="yv:grow yv:basis-0 yv:min-w-0 yv:flex yv:flex-col yv:@max-[13rem]:order-last yv:@max-[13rem]:basis-full">
               <p
                 data-slot="eyebrow"
                 className={
@@ -261,17 +263,14 @@ function VerseOfTheDayImplementation({
                 // While loading, an empty line keeps the reference's place.
                 <p
                   data-slot="reference"
-                  className="yv:text-black yv:dark:text-white yv:font-medium yv:text-sm yv:[overflow-wrap:anywhere]"
+                  className="yv:text-black yv:dark:text-white yv:font-medium yv:text-sm yv:[overflow-wrap:break-word]"
                 >
                   <bdi dir={resolvedScriptureDirection}>{referenceText || '\u00a0'}</bdi>
                 </p>
               ) : null}
             </div>
             {showShareButton ? (
-              <div
-                data-slot="card-action"
-                className="yv:shrink-0 yv:col-start-2 yv:row-span-2 yv:row-start-1 yv:self-start yv:justify-self-end"
-              >
+              <div data-slot="card-action" className="yv:shrink-0 yv:ms-auto yv:self-start">
                 <Button
                   aria-label={t('share')}
                   // Press feedback on touch-down: touch has no hover.
