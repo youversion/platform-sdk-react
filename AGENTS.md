@@ -42,6 +42,7 @@ Cloud VM, env files, Vite bind, or demo startup: read `docs/cursor-cloud.md`.
 
 ## Learned User Preferences
 - Prefer logical CSS properties (`margin-block-end`, `padding-inline-start`) over physical ones.
+- Never show "VOTD" to people (UI text, accessible names, titles, docs, sample app). Write "Verse of the Day", or leave it out when context makes it clear. Code identifiers like `getVOTD` are fine.
 
 ## Learned Workspace Facts
 - Public Bible CSS on the CDN updates automatically on UI package release.
