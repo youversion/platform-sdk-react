@@ -226,7 +226,11 @@ function BrandFonts({ href }: { href: string }): React.ReactElement {
       serverResource={
         <>
           <link rel="stylesheet" href={href} precedence="yv-sdk-fonts" />
-          <style href={BRAND_FONT_FALLBACK_STYLE_HREF} precedence="yv-sdk-fonts">
+          {/*
+            Own precedence: React merges same-precedence styles into one tag, and
+            removeBrandFontFallback must not delete the base fonts with it.
+          */}
+          <style href={BRAND_FONT_FALLBACK_STYLE_HREF} precedence="yv-sdk-brand-font-fallback">
             {UNTITLED_SERIF_FALLBACK_FONT_FACES}
           </style>
         </>

@@ -298,6 +298,38 @@ describe('Font stylesheet injection via YouVersionProvider', () => {
     expect(html).toContain('data-precedence="yv-sdk-fonts"');
   });
 
+  it('keeps the server base fonts when the gated stylesheet fails after hydration', async () => {
+    const { ownerDocument, container } = createTestDocument();
+    const serverResources = ownerDocument.createElement('template');
+    serverResources.innerHTML = renderToString(<YvFonts appKey="key-ssr-error" />);
+    ownerDocument.head.append(...Array.from(serverResources.content.children));
+    const serverBrandLink = brandFontLinks(ownerDocument)[0];
+    if (!serverBrandLink) throw new Error('server brand link was not rendered');
+
+    let hydratedRoot: Root | undefined;
+    try {
+      await act(async () => {
+        hydratedRoot = hydrateRoot(container, <YvFonts appKey="key-ssr-error" />);
+      });
+      const laterContainer = ownerDocument.createElement('div');
+      ownerDocument.body.append(laterContainer);
+      render(<YvFonts appKey="key-ssr-error" />, { container: laterContainer });
+
+      serverBrandLink.dispatchEvent(new Event('error'));
+
+      // Only the brand fallback goes; the Google Fonts import and Inter fallback stay.
+      expect(fallbackFontFamilies(ownerDocument)).toEqual(['YV Inter Fallback']);
+      expect(
+        Array.from(ownerDocument.head.querySelectorAll('style')).some((style) =>
+          style.textContent?.includes(`@import url('${GOOGLE_FONTS_HREF}')`),
+        ),
+      ).toBe(true);
+    } finally {
+      if (hydratedRoot) await act(async () => hydratedRoot?.unmount());
+      container.remove();
+    }
+  });
+
   it('reuses server font resources during hydration and later client mounts', async () => {
     const { ownerDocument, container } = createTestDocument();
     const serverMarkup = renderToString(<YvFonts appKey="key-hydrate" />);
