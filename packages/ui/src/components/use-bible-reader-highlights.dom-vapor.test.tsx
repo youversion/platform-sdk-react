@@ -23,7 +23,7 @@ import { collection, Providers } from '@/test/highlights-test-utils';
 import { useBibleReaderHighlights } from './use-bible-reader-highlights';
 import { Verse } from './verse';
 
-const options = { versionId: 111, book: 'JHN', chapter: '1' };
+const options = { authenticationEnabled: true, versionId: 111, book: 'JHN', chapter: '1' };
 const CHAPTER_HTML =
   '<p class="yv-p"><span class="yv-v" v="2"><sup class="yv-vlbl">2</sup>' +
   '<span class="yv-txt">In the beginning was the Word.</span></span></p>';

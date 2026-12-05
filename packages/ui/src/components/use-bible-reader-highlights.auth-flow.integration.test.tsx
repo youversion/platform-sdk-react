@@ -44,7 +44,7 @@ function Providers({ children }: { children: ReactNode }) {
   );
 }
 
-const options = { versionId: 111, book: 'JHN', chapter: '3' };
+const options = { authenticationEnabled: true, versionId: 111, book: 'JHN', chapter: '3' };
 
 function setLocation(href: string) {
   const url = new URL(href);

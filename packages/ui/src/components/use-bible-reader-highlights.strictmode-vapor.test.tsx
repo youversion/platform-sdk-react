@@ -29,7 +29,7 @@ import { HIGHLIGHTS_LIVE, setHighlightsLive } from '@/lib/feature-flags';
 import { collection, Providers } from '@/test/highlights-test-utils';
 import { useBibleReaderHighlights } from './use-bible-reader-highlights';
 
-const options = { versionId: 111, book: 'JHN', chapter: '1' };
+const options = { authenticationEnabled: true, versionId: 111, book: 'JHN', chapter: '1' };
 
 beforeEach(() => {
   vi.restoreAllMocks();

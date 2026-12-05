@@ -55,7 +55,7 @@ it('requests Notes scopes when confirming highlight sign-in and applies the save
     sessionStorage.clear();
   });
 
-  const options = { versionId: 111, book: 'JHN', chapter: '3' };
+  const options = { authenticationEnabled: true, versionId: 111, book: 'JHN', chapter: '3' };
   const { result, unmount } = renderHook(() => useBibleReaderHighlights(options), {
     wrapper: withReaderAuth(null),
   });

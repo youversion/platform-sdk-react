@@ -96,6 +96,12 @@ type WriteResult = {
   succeededVerses: number[];
 };
 
+type HighlightWriteInput = {
+  services: HighlightServicesRef;
+  op: WriteOp;
+  authenticationEnabled: boolean;
+};
+
 /**
  * The live SDK service functions the actors/actions call. Passed in once via
  * `input` as a stable React ref so the machine spawn never changes yet always
@@ -125,6 +131,7 @@ export type HighlightServicesRef = { current: HighlightServices };
 export type HighlightsMachineInput = {
   services: HighlightServicesRef;
   scope: HighlightScope;
+  authenticationEnabled: boolean;
   flagOn: boolean;
   hasAuthProvider: boolean;
   isAuthenticated: boolean;
@@ -142,6 +149,7 @@ export type TapOutcome = 'applied' | 'flow' | 'noop';
 type HighlightsContext = {
   services: HighlightServicesRef;
   scope: HighlightScope;
+  authenticationEnabled: boolean;
   flagOn: boolean;
   hasAuthProvider: boolean;
   isAuthenticated: boolean;
@@ -304,10 +312,13 @@ export function selectHighlightedVerses(
  * actor always RESOLVES with a per-sub-write settlement — a batch can partially
  * succeed and the two halves need opposite treatment in `settleWrite`.
  */
-const processWrite = fromPromise<WriteResult, { services: HighlightServicesRef; op: WriteOp }>(
-  async ({ input }) => {
-    const svc = input.services.current;
-    const { op } = input;
+const processWrite = fromPromise<WriteResult, HighlightWriteInput>(
+  async ({ input: { services, op, authenticationEnabled } }) => {
+    const svc = services.current;
+    // A preceding write can invalidate permission while this one waits in the queue.
+    if (!authenticationEnabled && !svc.hasHighlightsPermission()) {
+      return { op, failures: [], failedVerses: op.verses, succeededVerses: [] };
+    }
     const failures: BibleReaderHighlightError[] = [];
     const failedVerses: number[] = [];
     const succeededVerses: number[] = [];
@@ -388,6 +399,7 @@ export const bibleReaderHighlightsMachine = setup({
       event.type === 'SCOPE_CHANGED' && !scopesEqual(context.scope, event.scope),
     queueHasWork: ({ context }) => context.queue.length > 0,
     signedOut: ({ context }) => !context.isAuthenticated,
+    authorizationDisabled: ({ context }) => !context.authenticationEnabled,
 
     // ── TAP_COLOR fork ──
     tapInert: ({ event }) =>
@@ -555,6 +567,8 @@ export const bibleReaderHighlightsMachine = setup({
     startRemoveWrite: enqueueActions(({ enqueue, context, event }) => {
       if (event.type !== 'REMOVE') return;
       if (!context.isAuthenticated) return; // nothing rendered to remove when signed out
+      if (!context.authenticationEnabled && !context.services.current.hasHighlightsPermission())
+        return;
       const color = event.color.toLowerCase();
       const rendered = selectHighlightedVerses(context.serverColors, context.overlay);
       const targetVerses = event.verses.filter((verse) => rendered[verse] === color);
@@ -628,15 +642,18 @@ export const bibleReaderHighlightsMachine = setup({
     /**
      * Per-sub-write settlement of a finished batch: succeeded verses register for
      * reconciliation (overlay holds until a fetch reflects the write), failed
-     * verses revert (only if still owned by this op's token), exactly one refetch
-     * fires, and failures route by status (401/403 → invalidate + maybe re-prompt;
-     * network/5xx → revert overlay only).
+     * verses revert (only if still owned by this op's token). An auth-enabled
+     * Reader requests one refresh per batch. An auth-disabled Reader refreshes
+     * only while it has a grant and the batch reports no permission error.
+     * Permission errors invalidate the grant and can prompt for authorization
+     * when enabled.
      */
     settleWrite: enqueueActions(({ enqueue, context, event }) => {
       // Wired only to the processWrite `onDone`, which delivers WriteResult via output.
       const settled = writeResultFromActionEvent(event);
       if (!settled) return;
       const { op, failures, failedVerses, succeededVerses } = settled;
+      const permissionDenied = failures.some(isPermissionError);
 
       // Ownership must come from the context BEFORE the assign below runs —
       // the assign releases this op's claims, so a later read would always
@@ -666,16 +683,19 @@ export const bibleReaderHighlightsMachine = setup({
         return { overlay, reconcile, writeIntent };
       });
 
-      // Exactly one GET per settled batch, success or failure — this is what
-      // reconciles partial successes to server truth now that the hooks layer no
-      // longer auto-refetches per write.
-      enqueue(({ context: current }) => current.services.current.refetch());
+      // Reconcile once per settled batch. A Reader without an auth flow can
+      // only refresh while it still has permission.
+      if (
+        context.authenticationEnabled ||
+        (!permissionDenied && context.services.current.hasHighlightsPermission())
+      ) {
+        enqueue(({ context: current }) => current.services.current.refetch());
+      }
 
       if (failures.length === 0) return;
 
       enqueue(() => logWriteFailures(failures, op.color));
 
-      const permissionDenied = failures.some(isPermissionError);
       if (permissionDenied) {
         // Server says the permission is gone (or never applied): invalidate the
         // optimistic cache. Server truth wins.
@@ -691,7 +711,7 @@ export const bibleReaderHighlightsMachine = setup({
         // A disowned op belongs to a previous account, scope, or session — its
         // 401/403 must not stash the old account's highlight or open the
         // permission dialog over whoever is signed in now.
-        if (op.kind === 'apply' && ownsAnyVerse) {
+        if (context.authenticationEnabled && op.kind === 'apply' && ownsAnyVerse) {
           // Keep this highlight pending and re-prompt the just-in-time dialog.
           // Append (not replace): a sibling batch that already lost permission may
           // hold a different color/verses, and both intents must survive the grant.
@@ -740,6 +760,7 @@ export const bibleReaderHighlightsMachine = setup({
   context: ({ input }) => ({
     services: input.services,
     scope: input.scope,
+    authenticationEnabled: input.authenticationEnabled,
     flagOn: input.flagOn,
     hasAuthProvider: input.hasAuthProvider,
     isAuthenticated: input.isAuthenticated,
@@ -792,6 +813,7 @@ export const bibleReaderHighlightsMachine = setup({
             TAP_COLOR: [
               { guard: 'tapInert', actions: 'setOutcomeNoop' },
               { guard: 'tapCanWrite', target: '.idle', actions: 'startApplyWrite' },
+              { guard: 'authorizationDisabled', actions: 'setOutcomeNoop' },
               { guard: 'tapNeedsSignIn', target: '.signInDialog', actions: 'stashPendingTap' },
               { target: '.permissionDialog', actions: 'stashPendingTap' },
             ],
@@ -799,8 +821,10 @@ export const bibleReaderHighlightsMachine = setup({
           },
           states: {
             resuming: {
+              // Record completed consent even when this Reader cannot replay the pending tap.
               entry: 'consumeDataExchangeOnce',
               always: [
+                { guard: 'authorizationDisabled', target: 'idle' },
                 { guard: 'noPending', target: 'idle' },
                 { guard: 'pendingNotAuthed', target: 'awaitingAuth' },
                 {
@@ -861,7 +885,11 @@ export const bibleReaderHighlightsMachine = setup({
             writing: {
               invoke: {
                 src: 'processWrite',
-                input: ({ context }) => ({ services: context.services, op: context.queue[0]! }),
+                input: ({ context }) => ({
+                  services: context.services,
+                  op: context.queue[0]!,
+                  authenticationEnabled: context.authenticationEnabled,
+                }),
                 onDone: { target: 'checkQueue', actions: ['settleWrite', 'shiftQueue'] },
                 // processWrite catches internally and never rejects, but keep the
                 // queue alive if it ever does.

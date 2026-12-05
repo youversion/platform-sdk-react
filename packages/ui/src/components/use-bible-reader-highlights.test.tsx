@@ -71,7 +71,7 @@ function AuthWrapper({ children }: { children: ReactNode }) {
   );
 }
 
-const defaultOptions = { versionId: 111, book: 'JHN', chapter: '3' };
+const defaultOptions = { authenticationEnabled: true, versionId: 111, book: 'JHN', chapter: '3' };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -744,8 +744,7 @@ describe('useBibleReaderHighlights — scope changes', () => {
     });
 
     const { result, rerender } = renderHook(
-      (props: { versionId: number; book: string; chapter: string }) =>
-        useBibleReaderHighlights(props),
+      (props: typeof defaultOptions) => useBibleReaderHighlights(props),
       { wrapper: AuthWrapper, initialProps: defaultOptions },
     );
 
@@ -754,7 +753,7 @@ describe('useBibleReaderHighlights — scope changes', () => {
     });
     expect(result.current.highlightedVerses).toEqual({ 16: 'ffec5b' });
 
-    rerender({ versionId: 111, book: 'JHN', chapter: '4' });
+    rerender({ ...defaultOptions, chapter: '4' });
     expect(result.current.highlightedVerses).toEqual({});
   });
 
@@ -769,8 +768,7 @@ describe('useBibleReaderHighlights — scope changes', () => {
     });
 
     const { result, rerender } = renderHook(
-      (props: { versionId: number; book: string; chapter: string }) =>
-        useBibleReaderHighlights(props),
+      (props: typeof defaultOptions) => useBibleReaderHighlights(props),
       { wrapper: AuthWrapper, initialProps: defaultOptions },
     );
 
@@ -785,7 +783,7 @@ describe('useBibleReaderHighlights — scope changes', () => {
     mockUseHighlights({
       createHighlight: vi.fn().mockReturnValue(new Promise<never>(vi.fn())),
     });
-    rerender({ versionId: 111, book: 'JHN', chapter: '4' });
+    rerender({ ...defaultOptions, chapter: '4' });
     expect(result.current.highlightedVerses).toEqual({});
 
     // Highlight JHN.4.16 — same verse number, different chapter.
@@ -809,7 +807,7 @@ describe('useBibleReaderHighlights — scope changes', () => {
       createHighlight: vi.fn().mockReturnValue(new Promise<never>(vi.fn())),
       highlights: makeCollection([]),
     });
-    rerender({ versionId: 111, book: 'JHN', chapter: '4' });
+    rerender({ ...defaultOptions, chapter: '4' });
 
     expect(result.current.highlightedVerses).toEqual({ 16: 'ffec5b' });
   });
@@ -827,8 +825,7 @@ describe('useBibleReaderHighlights — scope changes', () => {
     });
 
     const { result, rerender } = renderHook(
-      (props: { versionId: number; book: string; chapter: string }) =>
-        useBibleReaderHighlights(props),
+      (props: typeof defaultOptions) => useBibleReaderHighlights(props),
       { wrapper: AuthWrapper, initialProps: defaultOptions },
     );
 
@@ -843,7 +840,7 @@ describe('useBibleReaderHighlights — scope changes', () => {
     mockUseHighlights({
       createHighlight: vi.fn().mockReturnValue(new Promise<never>(vi.fn())),
     });
-    rerender({ versionId: 111, book: 'JHN', chapter: '4' });
+    rerender({ ...defaultOptions, chapter: '4' });
     expect(result.current.highlightedVerses).toEqual({});
 
     // Highlight JHN.4.16 — same verse number, different chapter.
