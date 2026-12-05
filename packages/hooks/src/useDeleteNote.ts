@@ -1,14 +1,18 @@
 'use client';
 
 import { useCallback, useMemo } from 'react';
-import { NotesClient } from '@youversion/platform-core';
+import { getHttpStatus, NotesClient } from '@youversion/platform-core';
 import { useApiClient } from './internal/useApiClient';
 import { useRefreshAfterNoteMutation } from './internal/useRefreshAfterNoteMutation';
 
 /**
  * Deletes a note using the caller's captured access token.
- * Successful writes refresh matching highlights. Creates update chapter Notes
- * directly; updates and deletes re-read them. Requires verified account access.
+ * With a provider query client and a token matching the identified account's
+ * stored `write_notes` grant, a confirmed deletion refreshes chapter notes and highlights.
+ * In that context, a transport failure or 5xx response triggers one more request
+ * using the same token. The exact-note GET requires `read_notes`. A 404 confirms
+ * deletion and resolves the promise. Otherwise the original DELETE error is
+ * thrown. The extra GET can add another request timeout.
  */
 export function useDeleteNote(): (id: string, accessToken: string) => Promise<void> {
   const apiClient = useApiClient();
@@ -18,7 +22,18 @@ export function useDeleteNote(): (id: string, accessToken: string) => Promise<vo
     async (id, accessToken) => {
       if (!accessToken?.trim()) throw new Error('An access token is required to delete a note');
       const refresh = prepareRefresh(accessToken);
-      await client.deleteNote(id, accessToken);
+      try {
+        await client.deleteNote(id, accessToken);
+      } catch (error) {
+        const status = getHttpStatus(error);
+        if (!refresh || (status !== undefined && status < 500)) throw error;
+        // A missing note after an ambiguous failure is a completed deletion.
+        const missing = await client.getNote(id, accessToken).then(
+          () => false,
+          (readError) => getHttpStatus(readError) === 404,
+        );
+        if (!missing) throw error;
+      }
       refresh?.({ type: 'delete' });
     },
     [client, prepareRefresh],
