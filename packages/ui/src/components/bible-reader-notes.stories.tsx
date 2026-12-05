@@ -1338,17 +1338,17 @@ export const ReaderAuthenticationIsFixedAtMount: Story = {
     );
   },
   play: async ({ canvasElement }) => {
+    const pendingNoteKey = 'youversion-platform:pending-note';
+    const authorizationState = 'mount-fixed-sign-in';
     const releaseSignIn = deferred<void>();
-    const signInFinished = deferred<boolean>();
+    let signInAttempt = Promise.resolve();
     const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockImplementation(
-      async (_url, _scopes, _permissions, beforeRedirect) => {
-        await releaseSignIn.promise;
-        try {
-          beforeRedirect?.('mount-fixed-sign-in');
-          signInFinished.resolve(true);
-        } catch {
-          signInFinished.resolve(false);
-        }
+      (_url, _scopes, _permissions, beforeRedirect) => {
+        signInAttempt = releaseSignIn.promise.then(() => {
+          if (!beforeRedirect) throw new Error('The Reader did not prepare its Note handoff');
+          beforeRedirect(authorizationState);
+        });
+        return signInAttempt;
       },
     );
     try {
@@ -1376,15 +1376,17 @@ export const ReaderAuthenticationIsFixedAtMount: Story = {
       await waitFor(() =>
         expect(enabledOverlays.getByRole('button', { name: 'Yes Please' })).toBeVisible(),
       );
-      await userEvent.keyboard('{Escape}');
+      await userEvent.click(enabledOverlays.getByRole('button', { name: 'Yes Please' }));
       await waitFor(() =>
         expect(enabledOverlays.queryByRole('button', { name: 'Yes Please' })).toBeNull(),
       );
-
-      await userEvent.click(enabled.getByRole('button', { name: 'Sign in' }));
-      const signInMenu = within(await enabledOverlays.findByRole('dialog', { name: 'Sign in' }));
-      await userEvent.click(signInMenu.getByRole('button', { name: 'Sign in' }));
       await expect(signIn).toHaveBeenCalledTimes(1);
+      await expect(signIn).toHaveBeenCalledWith(
+        expect.any(String),
+        ['profile', 'read_notes', 'write_notes'],
+        undefined,
+        expect.any(Function),
+      );
 
       await userEvent.click(remount);
       await waitFor(() => expect(enabledRoot.host.isConnected).toBe(false));
@@ -1392,7 +1394,13 @@ export const ReaderAuthenticationIsFixedAtMount: Story = {
       const disabled = within(await waitForShadowContent(disabledRoot));
       await expect(disabled.queryByRole('button', { name: 'Sign in' })).toBeNull();
       releaseSignIn.resolve();
-      await expect(await signInFinished.promise).toBe(true);
+      await signInAttempt;
+      const handoff = sessionStorage.getItem(pendingNoteKey);
+      if (!handoff) throw new Error('The enabled Reader did not save its pending Note');
+      await expect(JSON.parse(handoff)).toMatchObject({
+        state: authorizationState,
+        draft: { selection: { versionId: 111, book: 'JHN', chapter: '1', verses: [1] } },
+      });
       await userEvent.click(toggle);
       await expect(disabled.queryByRole('button', { name: 'Sign in' })).toBeNull();
 
@@ -1420,6 +1428,8 @@ export const ReaderAuthenticationIsFixedAtMount: Story = {
       await expect(await enabledAgain.findByRole('button', { name: 'Sign in' })).toBeVisible();
     } finally {
       releaseSignIn.resolve();
+      await signInAttempt.catch(() => undefined);
+      sessionStorage.removeItem(pendingNoteKey);
       signIn.mockRestore();
     }
   },
