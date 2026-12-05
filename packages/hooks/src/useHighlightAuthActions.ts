@@ -63,13 +63,17 @@ export type UseHighlightAuthActionsResult = {
   ) => Promise<void>;
   /**
    * Just-in-time: mint a data-exchange token then full-page redirect to the
-   * hosted consent page for the `highlights` permission. An optional signal
-   * prevents navigation if it aborts before the token is ready.
+   * hosted consent page for the `highlights` permission.
    */
-  startDataExchangeForHighlights: (signal?: AbortSignal) => Promise<void>;
+  startDataExchangeForHighlights: () => Promise<void>;
 };
 
-export function useHighlightAuthActions(): UseHighlightAuthActionsResult {
+export function useHighlightAuthActions({
+  getDataExchangeSignal,
+}: {
+  /** Gets the signal for the current attempt. Aborting it prevents navigation. */
+  getDataExchangeSignal?: () => AbortSignal | undefined;
+} = {}): UseHighlightAuthActionsResult {
   const context = useContext(YouVersionContext);
   const authContext = useContext(YouVersionAuthContext);
   const redirectUri = authContext?.redirectUri;
@@ -102,47 +106,45 @@ export function useHighlightAuthActions(): UseHighlightAuthActionsResult {
     [redirectUri],
   );
 
-  const startDataExchangeForHighlights = useCallback(
-    async (signal?: AbortSignal) => {
-      if (!dataExchangeClient || !context?.appKey) {
-        throw new Error('YouVersion context is required to start a data exchange.');
-      }
-      signal?.throwIfAborted();
-      const userId = YouVersionPlatformConfiguration.storedUserInfo?.id;
-      let savedInitiator = false;
-      if (!signal) {
+  const startDataExchangeForHighlights = useCallback(async () => {
+    if (!dataExchangeClient || !context?.appKey) {
+      throw new Error('YouVersion context is required to start a data exchange.');
+    }
+    const signal = getDataExchangeSignal?.();
+    signal?.throwIfAborted();
+    const userId = YouVersionPlatformConfiguration.storedUserInfo?.id;
+    let savedInitiator = false;
+    if (!signal) {
+      YouVersionPlatformConfiguration.saveDataExchangeInitiator();
+      savedInitiator = true;
+    }
+    try {
+      const token = await dataExchangeClient.updateToken([HIGHLIGHTS_PERMISSION]);
+      // A cancelable request only takes ownership of the handoff once it is
+      // ready to navigate. A late failure must not clear a newer attempt's
+      // initiator, and a mid-mint account switch must not inherit the grant.
+      if (signal) {
+        signal.throwIfAborted();
+        if (userId !== YouVersionPlatformConfiguration.storedUserInfo?.id) {
+          throw new Error('The account changed before starting the data exchange.');
+        }
         YouVersionPlatformConfiguration.saveDataExchangeInitiator();
         savedInitiator = true;
       }
-      try {
-        const token = await dataExchangeClient.updateToken([HIGHLIGHTS_PERMISSION]);
-        // A cancelable request only takes ownership of the handoff once it is
-        // ready to navigate. A late failure must not clear a newer attempt's
-        // initiator, and a mid-mint account switch must not inherit the grant.
-        if (signal) {
-          signal.throwIfAborted();
-          if (userId !== YouVersionPlatformConfiguration.storedUserInfo?.id) {
-            throw new Error('The account changed before starting the data exchange.');
-          }
-          YouVersionPlatformConfiguration.saveDataExchangeInitiator();
-          savedInitiator = true;
-        }
-        if (globalThis.window) {
-          globalThis.window.location.href = buildDataExchangeUrl(
-            token,
-            context.appKey,
-            context.apiHost,
-          );
-        }
-      } catch (error) {
-        // Mint/redirect aborted — drop the initiator so a later unrelated
-        // `granted` return cannot ride this abandoned attempt.
-        if (savedInitiator) YouVersionPlatformConfiguration.clearDataExchangeInitiator();
-        throw error;
+      if (globalThis.window) {
+        globalThis.window.location.href = buildDataExchangeUrl(
+          token,
+          context.appKey,
+          context.apiHost,
+        );
       }
-    },
-    [dataExchangeClient, context?.appKey, context?.apiHost],
-  );
+    } catch (error) {
+      // Mint/redirect aborted — drop the initiator so a later unrelated
+      // `granted` return cannot ride this abandoned attempt.
+      if (savedInitiator) YouVersionPlatformConfiguration.clearDataExchangeInitiator();
+      throw error;
+    }
+  }, [dataExchangeClient, context?.appKey, context?.apiHost, getDataExchangeSignal]);
 
   return {
     hasHighlightsPermission,

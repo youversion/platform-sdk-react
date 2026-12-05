@@ -214,7 +214,7 @@ export function useBibleReaderHighlights({
     consumeDataExchangeReturn,
     startSignInForHighlights,
     startDataExchangeForHighlights,
-  } = useHighlightAuthActions();
+  } = useHighlightAuthActions({ getDataExchangeSignal: getAuthenticationSignal });
   const canUseHighlights = authenticationEnabled || (isAuthenticated && hasHighlightsPermission());
   const live = flagOn && isAuthenticated && canUseHighlights;
 
@@ -433,11 +433,9 @@ export function useBibleReaderHighlights({
 
   return {
     highlightedVerses,
-    // Interactivity mirrors the machine's enabled/disabled gate: with no auth
-    // provider the machine is inert and the color row must not render. The flag
-    // is ANDed in by the caller. (`live` also folds in `isAuthenticated`, which
-    // we intentionally exclude here — a signed-out tap still enters the sign-in
-    // flow, so the row stays interactive.)
+    // The caller also checks the feature flag. Authentication-enabled Readers
+    // can start authorization from a swatch, while disabled Readers require an
+    // existing session and grant before showing the color row.
     highlightsInteractive: hasAuthProvider && canUseHighlights,
     refresh: () => {
       if (live) refetch();

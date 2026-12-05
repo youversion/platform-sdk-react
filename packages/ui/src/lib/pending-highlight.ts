@@ -182,3 +182,21 @@ export function readPendingHighlights(now: number = Date.now()): PendingHighligh
 export function clearPendingHighlight(): void {
   removeStorageItem(getSessionStorage(), STORAGE_KEY);
 }
+
+/** Removes only the intents still matching the canceled Reader's pending flow. */
+export function discardMatchingPendingHighlights(intents: readonly PendingHighlight[]): void {
+  if (intents.length === 0) return;
+  const { entries } = readStoredPending(Date.now());
+  const remaining = entries.filter((entry) => !intents.some((intent) =>
+    entry.timestamp === intent.timestamp &&
+    entry.versionId === intent.versionId &&
+    entry.book === intent.book &&
+    entry.chapter === intent.chapter &&
+    entry.color === intent.color &&
+    entry.verses.length === intent.verses.length &&
+    entry.verses.every((verse, index) => verse === intent.verses[index]),
+  ));
+  if (remaining.length === entries.length) return;
+  if (remaining.length === 0) clearPendingHighlight();
+  else writeEntries(remaining);
+}

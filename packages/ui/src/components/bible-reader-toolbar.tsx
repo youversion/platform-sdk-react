@@ -46,20 +46,24 @@ function UserMenu() {
 
   // Prefer host-supplied native actions (e.g. the Expo DOM wrapper bridges these to
   // native PKCE sign-in). Fall back to the Web SDK's own auth for pure-web usage.
-  const handleSignIn = async () => {
+  const handleSignIn = () => {
     const signal = getAuthenticationSignal();
     if (!signal || signal.aborted) return;
     if (onSignInPress) {
       onSignInPress();
-    } else {
-      try {
-        await signIn({
-          scopes: authContext?.isHostControlled === false ? READER_SIGN_IN_SCOPES : ['profile'],
-          signal,
-        });
-      } catch (error) {
-        if (!signal.aborted) throw error;
-      }
+      return;
+    }
+    void startSdkSignIn(signal);
+  };
+
+  const startSdkSignIn = async (signal: AbortSignal) => {
+    try {
+      await signIn({
+        scopes: authContext?.isHostControlled === false ? READER_SIGN_IN_SCOPES : ['profile'],
+        signal,
+      });
+    } catch (error) {
+      if (!signal.aborted) throw error;
     }
   };
   const handleSignOut = () => {
@@ -111,7 +115,7 @@ function UserMenu() {
             <Button
               variant="secondary"
               className="yv:card yv:text-foreground"
-              onClick={() => void handleSignIn()}
+              onClick={handleSignIn}
             >
               {t('signIn')}
             </Button>

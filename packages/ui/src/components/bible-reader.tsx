@@ -316,16 +316,15 @@ function Root({
   children,
 }: RootProps) {
   const interfaceDirection = useInterfaceDirection();
-  const authenticationSignal = useRef<AbortSignal | undefined>(undefined);
-  const getAuthenticationSignal = useCallback(() => authenticationSignal.current, []);
+  const authentication = useRef<AbortController | null>(null);
+  const getAuthenticationSignal = useCallback(() => authentication.current?.signal, []);
   useLayoutEffect(() => {
-    if (!authenticationEnabled) return;
-    const controller = new AbortController();
-    authenticationSignal.current = controller.signal;
-    return () => {
-      controller.abort();
-      authenticationSignal.current = undefined;
-    };
+    if (authenticationEnabled) {
+      authentication.current ??= new AbortController();
+    } else {
+      authentication.current?.abort();
+      authentication.current = null;
+    }
   }, [authenticationEnabled]);
   // Latched at first mount: a transient `undefined` on a controlled reader must
   // render as "no highlights", never fall through to the self-contained path.

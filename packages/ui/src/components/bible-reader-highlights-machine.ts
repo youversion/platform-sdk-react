@@ -48,6 +48,7 @@ import { isPaletteHighlightColor, type HighlightedVerses } from '@/lib/highlight
 import {
   appendPendingHighlight,
   clearPendingHighlight,
+  discardMatchingPendingHighlights,
   peekPendingHighlights,
   readPendingHighlights,
   stashPendingHighlight,
@@ -154,6 +155,7 @@ type HighlightsContext = {
   writeIntent: Map<number, WriteIntentToken>;
   queue: WriteOp[];
   dataExchangeConsumed: boolean;
+  pendingAuthorization: PendingHighlight[];
   /** Set by the TAP_COLOR handlers so the adapter can read the synchronous outcome. */
   lastTapOutcome: TapOutcome;
 };
@@ -530,9 +532,9 @@ export const bibleReaderHighlightsMachine = setup({
     }),
 
     consumeDataExchangeOnce: assign(({ context }) => {
-      if (context.dataExchangeConsumed || context.services.current.authenticationEnabled === false)
-        return {};
-      const returned = context.services.current.consumeDataExchangeReturn();
+      const returned = context.dataExchangeConsumed
+        ? null
+        : context.services.current.consumeDataExchangeReturn();
       // Act on a decline/failure the moment the return is consumed — BEFORE the
       // auth gate. The shipped auth provider hydrates asynchronously, so this
       // runs unauthenticated on the first pass after a redirect return; a decline
@@ -574,15 +576,16 @@ export const bibleReaderHighlightsMachine = setup({
     stashPendingTap: enqueueActions(({ enqueue, context, event }) => {
       if (event.type !== 'TAP_COLOR') return;
       if (!isPaletteHighlightColor(event.color)) return;
-      stashPendingHighlight({
+      const pending = {
         verses: event.verses,
         color: event.color.toLowerCase(),
         versionId: context.scope.versionId,
         book: context.scope.book,
         chapter: context.scope.chapter,
         timestamp: Date.now(),
-      });
-      enqueue.assign({ lastTapOutcome: () => 'flow' as const });
+      };
+      stashPendingHighlight(pending);
+      enqueue.assign({ lastTapOutcome: () => 'flow' as const, pendingAuthorization: [pending] });
     }),
 
     /** Remove: only clear verses currently rendered in the given color. */
@@ -735,7 +738,14 @@ export const bibleReaderHighlightsMachine = setup({
           // Keep this highlight pending and re-prompt the just-in-time dialog.
           // Append (not replace): a sibling batch that already lost permission may
           // hold a different color/verses, and both intents must survive the grant.
-          enqueue(() => appendPendingHighlight(opToPending(op)));
+          const pending = opToPending(op);
+          enqueue(() => appendPendingHighlight(pending));
+          enqueue.assign({
+            pendingAuthorization: ({ context: current }) => [
+              ...current.pendingAuthorization,
+              pending,
+            ],
+          });
           enqueue.raise({ type: 'PERMISSION_LOST' });
         }
       }
@@ -757,7 +767,14 @@ export const bibleReaderHighlightsMachine = setup({
       void startHighlightRedirect(context.services, 'data exchange', () =>
         self.send({ type: 'AUTH_REDIRECT_SETTLED' }),
       ),
-    clearPending: () => clearPendingHighlight(),
+    clearPending: assign(() => {
+      clearPendingHighlight();
+      return { pendingAuthorization: [] };
+    }),
+    clearOwnedPending: assign(({ context }) => {
+      discardMatchingPendingHighlights(context.pendingAuthorization);
+      return { pendingAuthorization: [] };
+    }),
   },
 }).createMachine({
   id: 'bibleReaderHighlights',
@@ -774,6 +791,7 @@ export const bibleReaderHighlightsMachine = setup({
     writeIntent: new Map(),
     queue: [],
     dataExchangeConsumed: false,
+    pendingAuthorization: [],
     lastTapOutcome: 'noop',
   }),
   // These three inputs update context regardless of the active state; state
@@ -841,7 +859,7 @@ export const bibleReaderHighlightsMachine = setup({
               // Wait for the authenticated flip, then resolve the pending intent.
               // No self-target: when still unauthenticated, none match and we stay.
               always: [
-                { guard: 'authorizationDisabled', target: 'idle', actions: 'clearPending' },
+                { guard: 'authorizationDisabled', target: 'idle', actions: 'clearOwnedPending' },
                 { guard: 'noPending', target: 'idle' },
                 {
                   guard: 'pendingAuthedHasPermission',
@@ -853,14 +871,18 @@ export const bibleReaderHighlightsMachine = setup({
             },
             idle: {},
             redirecting: {
-              always: [{ guard: 'authorizationDisabled', target: 'idle', actions: 'clearPending' }],
+              always: [
+                { guard: 'authorizationDisabled', target: 'idle', actions: 'clearOwnedPending' },
+              ],
               on: { AUTH_REDIRECT_SETTLED: { target: 'idle' } },
             },
             signInDialog: {
-              always: [{ guard: 'authorizationDisabled', target: 'idle', actions: 'clearPending' }],
+              always: [
+                { guard: 'authorizationDisabled', target: 'idle', actions: 'clearOwnedPending' },
+              ],
               on: {
                 CONFIRM_SIGN_IN: [
-                  { guard: 'authorizationDisabled', target: 'idle', actions: 'clearPending' },
+                  { guard: 'authorizationDisabled', target: 'idle', actions: 'clearOwnedPending' },
                   { target: 'redirecting', actions: 'startSignIn' },
                 ],
                 DECLINE_SIGN_IN: { target: 'idle', actions: 'clearPending' },
@@ -875,12 +897,12 @@ export const bibleReaderHighlightsMachine = setup({
               // permissionDialog is only ever entered while authenticated, so
               // this guard never misfires on entry.
               always: [
-                { guard: 'authorizationDisabled', target: 'idle', actions: 'clearPending' },
+                { guard: 'authorizationDisabled', target: 'idle', actions: 'clearOwnedPending' },
                 { guard: 'signedOut', target: 'idle', actions: 'clearPending' },
               ],
               on: {
                 CONFIRM_PERMISSION: [
-                  { guard: 'authorizationDisabled', target: 'idle', actions: 'clearPending' },
+                  { guard: 'authorizationDisabled', target: 'idle', actions: 'clearOwnedPending' },
                   { target: 'redirecting', actions: 'startDataExchange' },
                 ],
                 CANCEL_PERMISSION: { target: 'idle', actions: 'clearPending' },
