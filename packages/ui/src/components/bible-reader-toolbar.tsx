@@ -42,28 +42,17 @@ function UserMenu() {
   const { auth, signIn, signOut, userInfo } = useYVAuth();
   const yvContext = useContext(YouVersionContext);
   const authContext = useContext(YouVersionAuthContext);
-  const { getAuthenticationSignal, onSignInPress, onSignOutPress } = useBibleReaderContext();
+  const { onSignInPress, onSignOutPress } = useBibleReaderContext();
 
   // Prefer host-supplied native actions (e.g. the Expo DOM wrapper bridges these to
   // native PKCE sign-in). Fall back to the Web SDK's own auth for pure-web usage.
   const handleSignIn = () => {
-    const signal = getAuthenticationSignal();
-    if (!signal || signal.aborted) return;
     if (onSignInPress) {
       onSignInPress();
-      return;
-    }
-    void startSdkSignIn(signal);
-  };
-
-  const startSdkSignIn = async (signal: AbortSignal) => {
-    try {
-      await signIn({
+    } else {
+      void signIn({
         scopes: authContext?.isHostControlled === false ? READER_SIGN_IN_SCOPES : ['profile'],
-        signal,
       });
-    } catch (error) {
-      if (!signal.aborted) throw error;
     }
   };
   const handleSignOut = () => {

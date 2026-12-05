@@ -134,8 +134,10 @@ export type RootProps = BibleReaderSettingsProps & {
   onLanguageChange?: (languageId: string) => void;
   /**
    * Allows Reader account controls and sign-in and permission flows. Defaults to `true`.
-   * Set to `false` to hide these entry points and use only existing grants for
-   * server-backed Highlights and Notes. Host-controlled highlights keep working.
+   * Set to `false` to hide those controls and use existing grants for server-backed
+   * Highlights and Notes. Host-controlled highlights remain available.
+   * This setting is fixed at mount. Supply a different `key` to change it.
+   * Authorization already started by the previous Reader can still complete.
    */
   authenticationEnabled?: boolean;
   onSignInPress?: () => void;
@@ -297,7 +299,7 @@ function Root({
   languageId,
   defaultLanguageId,
   onLanguageChange,
-  authenticationEnabled = true,
+  authenticationEnabled: initialAuthenticationEnabled = true,
   onSignInPress,
   onSignOutPress,
   onCopy,
@@ -316,16 +318,7 @@ function Root({
   children,
 }: RootProps) {
   const interfaceDirection = useInterfaceDirection();
-  const authentication = useRef<AbortController | null>(null);
-  const getAuthenticationSignal = useCallback(() => authentication.current?.signal, []);
-  useLayoutEffect(() => {
-    if (authenticationEnabled) {
-      authentication.current ??= new AbortController();
-    } else {
-      authentication.current?.abort();
-      authentication.current = null;
-    }
-  }, [authenticationEnabled]);
+  const [authenticationEnabled] = useState(initialAuthenticationEnabled);
   // Latched at first mount: a transient `undefined` on a controlled reader must
   // render as "no highlights", never fall through to the self-contained path.
   const isHighlightsControlled = useHighlightsControlledLatch(highlights, 'BibleReader.Root');
@@ -470,7 +463,6 @@ function Root({
     defaultLanguageId,
     onLanguageChange,
     authenticationEnabled,
-    getAuthenticationSignal,
     onSignInPress,
     onSignOutPress,
     onCopy,
@@ -524,7 +516,6 @@ function Content() {
     onCopy,
     onShare,
     authenticationEnabled,
-    getAuthenticationSignal,
     onSignInPress,
     highlights,
     isHighlightsControlled,
@@ -632,9 +623,7 @@ function Content() {
     verseFocusRestoreTargetRef.current = null;
     return target;
   }, []);
-  const [highlightRedirectSignal, setHighlightRedirectSignal] = useState<AbortSignal>();
-  const highlightRedirectPending =
-    authenticationEnabled && highlightRedirectSignal?.aborted === false;
+  const [highlightRedirectPending, setHighlightRedirectPending] = useState(false);
   const lastSelectionRef = useRef<number[]>([]);
   const highlightRedirectRef = useRef({
     onStarted: () => undefined,
@@ -674,7 +663,6 @@ function Content() {
     chapter,
     retainedScope: isHighlightsControlled ? null : retainedChapter,
     authenticationEnabled,
-    getAuthenticationSignal,
     hostOwnsSignIn: !!onSignInPress,
     controlled: isHighlightsControlled
       ? {
@@ -1065,11 +1053,11 @@ function Content() {
 
   highlightRedirectRef.current = {
     onStarted: () => {
-      setHighlightRedirectSignal(undefined);
+      setHighlightRedirectPending(false);
       closeAndClearSelection();
     },
     onFailed: () => {
-      setHighlightRedirectSignal(undefined);
+      setHighlightRedirectPending(false);
     },
   };
 
@@ -1096,9 +1084,7 @@ function Content() {
   function confirmHighlightPrompt(confirm: () => void) {
     // Hide the menu without dropping the selection. The selection clears only
     // after the redirect promise fulfills. If it rejects, the menu comes back.
-    const signal = getAuthenticationSignal();
-    if (!authenticationEnabled || !signal || signal.aborted) return;
-    setHighlightRedirectSignal(signal);
+    setHighlightRedirectPending(true);
     confirm();
   }
 
@@ -1244,41 +1230,37 @@ function Content() {
             </VerseActionPopoverFocusRestoreProvider>
           )}
 
-          {authenticationEnabled && (
-            <>
-              <HighlightPermissionDialog
-                open={permissionDialogOpen}
-                onOpenChange={onPermissionDialogOpenChange}
-                onConfirm={() => confirmHighlightPrompt(confirmPermissionDialog)}
-                onCancel={cancelPermissionDialog}
-                theme={background}
-              />
+          <HighlightPermissionDialog
+            open={permissionDialogOpen}
+            onOpenChange={onPermissionDialogOpenChange}
+            onConfirm={() => confirmHighlightPrompt(confirmPermissionDialog)}
+            onCancel={cancelPermissionDialog}
+            theme={background}
+          />
 
-              <SignInDialog
-                open={signInDialogOpen}
-                onOpenChange={(open) => {
-                  if (!open) cancelSignInDialog();
-                }}
-                appName={signInAppName}
-                promptMessage={signInPromptMessage}
-                onConfirm={() => confirmHighlightPrompt(confirmSignInDialog)}
-                onDecline={cancelSignInDialog}
-                theme={background}
-              />
+          <SignInDialog
+            open={signInDialogOpen}
+            onOpenChange={(open) => {
+              if (!open) cancelSignInDialog();
+            }}
+            appName={signInAppName}
+            promptMessage={signInPromptMessage}
+            onConfirm={() => confirmHighlightPrompt(confirmSignInDialog)}
+            onDecline={cancelSignInDialog}
+            theme={background}
+          />
 
-              <SignInDialog
-                open={notes.flow?.phase === 'authorize'}
-                onOpenChange={(open) => {
-                  if (!open) notes.cancelAuthorization();
-                }}
-                appName={signInAppName}
-                promptMessage={signInPromptMessage}
-                onConfirm={() => void notes.authorize()}
-                onDecline={notes.cancelAuthorization}
-                theme={background}
-              />
-            </>
-          )}
+          <SignInDialog
+            open={notes.flow?.phase === 'authorize'}
+            onOpenChange={(open) => {
+              if (!open) notes.cancelAuthorization();
+            }}
+            appName={signInAppName}
+            promptMessage={signInPromptMessage}
+            onConfirm={() => void notes.authorize()}
+            onDecline={notes.cancelAuthorization}
+            theme={background}
+          />
 
           {(notes.flow?.phase === 'compose' || notes.flow?.phase === 'save') && (
             <BibleReaderNotesComposer

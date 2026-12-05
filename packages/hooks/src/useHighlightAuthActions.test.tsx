@@ -1,12 +1,11 @@
-import { renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import {
   DataExchangeClient,
   YouVersionAPIUsers,
   YouVersionPlatformConfiguration,
 } from '@youversion/platform-core';
-import { createAuthProviderWrapper } from './__tests__/utils/test-utils';
 import { YouVersionContext } from './context';
 import { YouVersionAuthContext } from './context/YouVersionAuthContext';
 import { useHighlightAuthActions } from './useHighlightAuthActions';
@@ -28,38 +27,6 @@ function wrapper({ children }: { children: ReactNode }) {
     </YouVersionContext.Provider>
   );
 }
-
-function prepareDataExchange() {
-  const locationDescriptor = Object.getOwnPropertyDescriptor(window, 'location');
-  onTestFinished(() => {
-    if (locationDescriptor) Object.defineProperty(window, 'location', locationDescriptor);
-    YouVersionPlatformConfiguration.clearAuthTokens();
-    vi.restoreAllMocks();
-  });
-  YouVersionPlatformConfiguration.clearAuthTokens();
-  YouVersionPlatformConfiguration.saveUserInfo({ id: 'user-1' });
-  Object.defineProperty(window, 'location', {
-    value: { href: 'https://host.example/read' },
-    writable: true,
-    configurable: true,
-  });
-  return createAuthProviderWrapper();
-}
-
-it('starts a data exchange when its callback is used as a button click handler', async () => {
-  const wrapper = prepareDataExchange();
-  const updateToken = vi
-    .spyOn(DataExchangeClient.prototype, 'updateToken')
-    .mockResolvedValue('dx-token');
-  const { result } = renderHook(() => useHighlightAuthActions(), { wrapper });
-  await waitFor(() => expect(result.current).toBeTruthy());
-  const onClick: (event: MouseEvent) => Promise<void> =
-    result.current.startDataExchangeForHighlights;
-  await onClick(new MouseEvent('click'));
-
-  expect(updateToken).toHaveBeenCalledWith(['highlights']);
-  expect(window.location.href).toContain('token=dx-token');
-});
 
 describe('useHighlightAuthActions', () => {
   beforeEach(() => {
@@ -147,51 +114,4 @@ describe('useHighlightAuthActions', () => {
     await expect(result.current.startDataExchangeForHighlights()).rejects.toThrow('mint failed');
     expect(YouVersionPlatformConfiguration.dataExchangeInitiator).toBeNull();
   });
-});
-
-it('keeps a newer data exchange when a canceled token mint rejects late', async () => {
-  const wrapper = prepareDataExchange();
-  let rejectFirstToken!: (error: Error) => void;
-  const firstToken = new Promise<string>((_resolve, reject) => {
-    rejectFirstToken = reject;
-  });
-  vi.spyOn(DataExchangeClient.prototype, 'updateToken')
-    .mockReturnValueOnce(firstToken)
-    .mockResolvedValueOnce('new-token');
-  const controller = new AbortController();
-  let activeSignal = controller.signal;
-  const { result } = renderHook(
-    () => useHighlightAuthActions({ getDataExchangeSignal: () => activeSignal }),
-    { wrapper },
-  );
-  await waitFor(() => expect(result.current).toBeTruthy());
-
-  const first = result.current.startDataExchangeForHighlights();
-  controller.abort();
-  activeSignal = new AbortController().signal;
-  await result.current.startDataExchangeForHighlights();
-  expect(window.location.href).toContain('token=new-token');
-
-  rejectFirstToken(new Error('First mint failed'));
-  await expect(first).rejects.toThrow('First mint failed');
-  expect(YouVersionPlatformConfiguration.dataExchangeInitiator).toBe('user-1');
-  expect(window.location.href).toContain('token=new-token');
-});
-
-it('prevents navigation if the signal aborts before a successful mint settles', async () => {
-  const wrapper = prepareDataExchange();
-  const controller = new AbortController();
-  vi.spyOn(DataExchangeClient.prototype, 'updateToken').mockImplementation(async () => {
-    controller.abort();
-    return 'late-token';
-  });
-  const { result } = renderHook(
-    () => useHighlightAuthActions({ getDataExchangeSignal: () => controller.signal }),
-    { wrapper },
-  );
-  await waitFor(() => expect(result.current).toBeTruthy());
-
-  await expect(result.current.startDataExchangeForHighlights()).rejects.toThrow();
-  expect(YouVersionPlatformConfiguration.dataExchangeInitiator).toBeNull();
-  expect(window.location.href).toBe('https://host.example/read');
 });

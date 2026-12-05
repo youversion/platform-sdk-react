@@ -56,7 +56,10 @@ Optional `locale` sets bundled UI copy (Verse of the Day heading, buttons, etc.)
 For an anonymous-first or child-directed experience, set
 `authenticationEnabled={false}` on `BibleReader.Root`. The Reader hides its
 account menu, sign-in prompts, and permission prompts. Users can still read,
-navigate, copy, and share verses. The setting defaults to `true`.
+navigate, copy, and share verses. The setting defaults to `true` and is read
+once when the Reader mounts. To change the policy, remount `BibleReader.Root`
+with a different `key`. An authorization flow started by the previous Reader
+can still complete after remounting.
 
 ```tsx
 <BibleReader.Root authenticationEnabled={false} defaultVersionId={3034}>
@@ -65,11 +68,10 @@ navigate, copy, and share verses. The setting defaults to `true`.
 </BibleReader.Root>
 ```
 
-The Reader shows its built-in highlight actions only if the current session
-already has the `highlights` permission. Save requires an existing `write_notes`
-grant. If authorization is missing, the Reader omits the corresponding action.
-If authorization is lost while writing, the write fails without a prompt or
-redirect.
+With authentication disabled, built-in highlight actions require an existing
+`highlights` permission and Save requires an existing `write_notes` grant.
+If authorization is missing, the Reader omits the corresponding action. If
+authorization is lost while writing, the write fails without a prompt or redirect.
 
 The setting applies to this Reader instance. Any parent sign-in offered
 elsewhere in the host app can still establish a session. With controlled

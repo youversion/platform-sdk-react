@@ -21,8 +21,6 @@ export interface UseYVAuthReturn {
     scopes?: AuthenticationScopes[];
     /** YouVersion data-exchange permissions (e.g. `highlights`), separate from OAuth scopes. */
     permissions?: SignInWithYouVersionPermissionValues[];
-    /** Cancels sign-in before navigation, including while the OAuth request is prepared. */
-    signal?: AbortSignal;
   }) => Promise<void>;
   signOut: () => void;
 
@@ -143,15 +141,7 @@ export function useYVAuth(): UseYVAuthReturn {
           'redirectUrl is required. Provide it via signIn params or configure redirectUri in the auth provider.',
         );
       }
-      const signal = params?.signal;
-      if (signal) {
-        signal.throwIfAborted();
-        await YouVersionAPIUsers.signIn(url, params?.scopes, params?.permissions, () =>
-          signal.throwIfAborted(),
-        );
-      } else {
-        await YouVersionAPIUsers.signIn(url, params?.scopes, params?.permissions);
-      }
+      await YouVersionAPIUsers.signIn(url, params?.scopes, params?.permissions);
       // Note: This will redirect, so code after this won't execute
     },
     [redirectUri],

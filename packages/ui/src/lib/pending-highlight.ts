@@ -30,8 +30,6 @@ export type PendingHighlight = {
   chapter: string;
   /** Epoch ms when stashed; drives per-entry expiry. */
   timestamp: number;
-  /** Identifies the Reader that stashed this intent, including after a merge. */
-  readerId?: string;
 };
 
 const STORAGE_KEY = 'youversion-platform:pending-highlight';
@@ -67,11 +65,10 @@ function parsePendingHighlight(item: JsonObject): PendingHighlight | undefined {
   const chapter = item.chapter;
   const versionId = item.versionId;
   const timestamp = item.timestamp;
-  const readerId = item.readerId;
   if (!Array.isArray(verses) || !verses.every(isFiniteNumber)) return undefined;
   if (!isText(color) || !isText(book) || !isText(chapter)) return undefined;
   if (!isFiniteNumber(versionId) || !isFiniteNumber(timestamp)) return undefined;
-  const pending: PendingHighlight = {
+  return {
     verses,
     color,
     versionId,
@@ -79,8 +76,6 @@ function parsePendingHighlight(item: JsonObject): PendingHighlight | undefined {
     chapter,
     timestamp,
   };
-  if (isText(readerId)) pending.readerId = readerId;
-  return pending;
 }
 
 function parsePendingHighlightList(raw: string): PendingHighlight[] | undefined {
@@ -186,13 +181,4 @@ export function readPendingHighlights(now: number = Date.now()): PendingHighligh
 /** Discards all pending entries. Safe to call when there are none. */
 export function clearPendingHighlight(): void {
   removeStorageItem(getSessionStorage(), STORAGE_KEY);
-}
-
-/** Removes only the intents still matching the canceled Reader's pending flow. */
-export function discardPendingHighlightsForReader(readerId: string): void {
-  const { entries } = readStoredPending(Date.now());
-  const remaining = entries.filter((entry) => entry.readerId !== readerId);
-  if (remaining.length === entries.length) return;
-  if (remaining.length === 0) clearPendingHighlight();
-  else writeEntries(remaining);
 }

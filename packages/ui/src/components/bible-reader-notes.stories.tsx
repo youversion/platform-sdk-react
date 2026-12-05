@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import {
-  DataExchangeClient,
   YouVersionAPIUsers,
   YouVersionPlatformConfiguration,
   type CreateNote,
@@ -10,7 +9,6 @@ import { useYVAuth } from '@youversion/platform-react-hooks';
 import { http, HttpResponse } from 'msw';
 import { getWorker } from 'msw-storybook-addon';
 import { useState } from 'react';
-import { flushSync } from 'react-dom';
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 import * as z from 'zod/mini';
 import spanish from '@/i18n/locales/es.json';
@@ -117,7 +115,7 @@ async function prepareCallback() {
 
 async function prepareSignedOut() {
   YouVersionPlatformConfiguration.clearAuthTokens();
-  return {};
+  return { originalNotesCallbackUrl: location.href };
 }
 
 type Play = NonNullable<Story['play']>;
@@ -1214,15 +1212,12 @@ async function returnFromNoteAuthorization(canvasElement: HTMLElement) {
   }
 }
 
+const notesAuthorizationReturn = { ...writableSession, includeAuth: false };
+
 export const OAuthReturnsToTheInitiatingReader: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
-  parameters: { ...writableSession, includeAuth: false },
-  loaders: [
-    async () => {
-      YouVersionPlatformConfiguration.clearAuthTokens();
-      return { originalNotesCallbackUrl: location.href };
-    },
-  ],
+  parameters: notesAuthorizationReturn,
+  loaders: [prepareSignedOut],
   render: () => <ParallelReaders />,
   play: withWritableSession(async ({ canvasElement }) => {
     const returned = await returnFromNoteAuthorization(canvasElement);
@@ -1237,8 +1232,9 @@ export const OAuthReturnsToTheInitiatingReader: Story = {
 };
 
 export const OAuthDoesNotResumeNotesInDisabledReader: Story = {
-  ...OAuthReturnsToTheInitiatingReader,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
+  parameters: notesAuthorizationReturn,
+  loaders: [prepareSignedOut],
   render: () => <ParallelReaders disableAuthenticationOnReturn />,
   play: withWritableSession(async ({ canvasElement }) => {
     try {
@@ -1282,30 +1278,7 @@ function AuthOptionReader(props: BibleReaderRootProps) {
   );
 }
 
-function ToggleReaderAuthentication({ initiallyEnabled }: { initiallyEnabled?: boolean }) {
-  const [authenticationEnabled, setAuthenticationEnabled] = useState(initiallyEnabled);
-  const [copied, setCopied] = useState('');
-  const [shared, setShared] = useState('');
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setAuthenticationEnabled((enabled) => enabled === false)}
-      >
-        Toggle Reader authentication
-      </button>
-      <output aria-label="Copied reference">{copied}</output>
-      <output aria-label="Shared reference">{shared}</output>
-      <AuthOptionReader
-        authenticationEnabled={authenticationEnabled}
-        onCopy={({ reference }) => setCopied(reference)}
-        onShare={({ reference }) => setShared(reference)}
-      />
-    </>
-  );
-}
-
-export const ReaderAuthenticationCanBeDisabled: Story = {
+export const ReaderAuthenticationIsFixedAtMount: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareSignedOut],
   parameters: {
@@ -1323,80 +1296,95 @@ export const ReaderAuthenticationCanBeDisabled: Story = {
       ],
     },
   },
-  render: () => <ToggleReaderAuthentication />,
+  render: function ReaderAuthenticationPolicy() {
+    const [authenticationEnabled, setAuthenticationEnabled] = useState<boolean>();
+    const [readerKey, setReaderKey] = useState(0);
+    const [copied, setCopied] = useState('');
+    const [shared, setShared] = useState('');
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => setAuthenticationEnabled((enabled) => enabled === false)}
+        >
+          Toggle Reader authentication prop
+        </button>
+        <button type="button" onClick={() => setReaderKey((key) => key + 1)}>
+          Remount Reader
+        </button>
+        <output aria-label="Copied reference">{copied}</output>
+        <output aria-label="Shared reference">{shared}</output>
+        <AuthOptionReader
+          key={readerKey}
+          authenticationEnabled={authenticationEnabled}
+          onCopy={({ reference }) => setCopied(reference)}
+          onShare={({ reference }) => setShared(reference)}
+        />
+      </>
+    );
+  },
   play: async ({ canvasElement }) => {
     const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockResolvedValue(undefined);
     try {
-      const root = await waitForShadowRoot(canvasElement);
-      const reader = within(await waitForShadowContent(root));
-      const toggle = within(canvasElement).getByRole('button', {
-        name: 'Toggle Reader authentication',
-      });
-      await userEvent.click(await reader.findByRole('button', { name: 'Sign in' }));
-      const overlays = await readerOverlays(root);
-      const menu = await overlays.findByRole('dialog', { name: 'Sign in' });
+      const host = within(canvasElement);
+      const toggle = await host.findByRole('button', { name: 'Toggle Reader authentication prop' });
+      const remount = host.getByRole('button', { name: 'Remount Reader' });
+      const enabledRoot = await waitForShadowRoot(canvasElement);
+      const enabled = within(await waitForShadowContent(enabledRoot));
+      await userEvent.click(await enabled.findByRole('button', { name: 'Sign in' }));
+      const enabledOverlays = await readerOverlays(enabledRoot);
+      const menu = await enabledOverlays.findByRole('dialog', { name: 'Sign in' });
       await expect(within(menu).getByRole('button', { name: 'Sign in' })).toBeVisible();
       await userEvent.keyboard('{Escape}');
-      await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'Sign in' })).toBeNull());
+      await waitFor(() =>
+        expect(enabledOverlays.queryByRole('dialog', { name: 'Sign in' })).toBeNull(),
+      );
 
-      await selectVerses(root, [1]);
+      await userEvent.click(toggle);
+      await expect(enabled.getByRole('button', { name: 'Sign in' })).toBeVisible();
+      await selectVerses(enabledRoot, [1]);
+      const enabledActions = within(
+        await enabledOverlays.findByRole('dialog', { name: 'Verse actions' }),
+      );
+      await userEvent.click(enabledActions.getByRole('button', { name: 'Save' }));
+      await waitFor(() =>
+        expect(enabledOverlays.getByRole('button', { name: 'Yes Please' })).toBeVisible(),
+      );
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() =>
+        expect(enabledOverlays.queryByRole('button', { name: 'Yes Please' })).toBeNull(),
+      );
+
+      await userEvent.click(remount);
+      await waitFor(() => expect(enabledRoot.host.isConnected).toBe(false));
+      const disabledRoot = await waitForShadowRoot(canvasElement);
+      const disabled = within(await waitForShadowContent(disabledRoot));
+      await expect(disabled.queryByRole('button', { name: 'Sign in' })).toBeNull();
+      await userEvent.click(toggle);
+      await expect(disabled.queryByRole('button', { name: 'Sign in' })).toBeNull();
+
+      await selectVerses(disabledRoot, [1]);
+      const overlays = await readerOverlays(disabledRoot);
       let actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
-      await userEvent.click(actions.getByRole('button', { name: 'Save' }));
-      const confirm = await overlays.findByRole('button', { name: 'Yes Please' });
-      await waitFor(() => expect(confirm).toBeVisible());
-
-      // A host state transition can occur while the Reader's modal traps focus.
-      flushSync(() => toggle.click());
-      await expect(confirm.isConnected).toBe(false);
-      await expect(reader.queryByRole('button', { name: 'Sign in' })).toBeNull();
-      // Re-select when the dismissed modal closes the verse-actions popover.
-      const verse = await readerVerse(root, 1);
-      if (!verse.classList.contains('yv-v-selected')) await userEvent.click(verse);
-      actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
       await expect(actions.queryByRole('button', { name: 'Save' })).toBeNull();
       await expect(actions.queryByRole('group', { name: 'Highlight colors' })).toBeNull();
-      const host = within(canvasElement);
       await userEvent.click(actions.getByRole('button', { name: 'Copy' }));
       await expect(host.getByLabelText('Copied reference')).toHaveTextContent('John 1:1');
       await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
-      await selectVerses(root, [1]);
+      await selectVerses(disabledRoot, [1]);
       actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
       await userEvent.click(actions.getByRole('button', { name: 'Share' }));
       await expect(host.getByLabelText('Shared reference')).toHaveTextContent('John 1:1');
-      await userEvent.click(reader.getByRole('button', { name: 'Next chapter' }));
-      await expect(await reader.findByText('The wedding at Cana.')).toBeVisible();
-
-      await userEvent.click(toggle);
-      await expect(await reader.findByRole('button', { name: 'Sign in' })).toBeVisible();
-      await expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull();
+      await userEvent.click(disabled.getByRole('button', { name: 'Next chapter' }));
+      await expect(await disabled.findByText('The wedding at Cana.')).toBeVisible();
       await expect(signIn).not.toHaveBeenCalled();
 
-      const signInStarted = deferred<void>();
-      const releaseSignIn = deferred<void>();
-      const redirectAllowed = deferred<boolean>();
-      signIn.mockImplementationOnce(async (_url, _scopes, _permissions, beforeRedirect) => {
-        signInStarted.resolve();
-        await releaseSignIn.promise;
-        try {
-          beforeRedirect?.('mock-authorization-state');
-          redirectAllowed.resolve(true);
-        } catch (error) {
-          redirectAllowed.resolve(false);
-          throw error;
-        }
-      });
-      try {
-        await userEvent.click(reader.getByRole('button', { name: 'Sign in' }));
-        const reopenedMenu = await overlays.findByRole('dialog', { name: 'Sign in' });
-        await userEvent.click(within(reopenedMenu).getByRole('button', { name: 'Sign in' }));
-        await signInStarted.promise;
-        toggle.click();
-        await waitFor(() => expect(reader.queryByRole('button', { name: 'Sign in' })).toBeNull());
-        releaseSignIn.resolve();
-        await expect(await redirectAllowed.promise).toBe(false);
-      } finally {
-        releaseSignIn.resolve();
-      }
+      await userEvent.click(remount);
+      await waitFor(() => expect(disabledRoot.host.isConnected).toBe(false));
+      const enabledAgain = within(
+        await waitForShadowContent(await waitForShadowRoot(canvasElement)),
+      );
+      await expect(await enabledAgain.findByRole('button', { name: 'Sign in' })).toBeVisible();
     } finally {
       signIn.mockRestore();
     }
@@ -1407,12 +1395,23 @@ export const DisabledAuthenticationUsesExistingGrants: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
   parameters: writableSession,
-  render: () => <AuthOptionReader authenticationEnabled={false} />,
+  render: function DisabledReaderWithHostAccount() {
+    const { signOut } = useYVAuth();
+    return (
+      <>
+        <button type="button" onClick={signOut}>
+          Sign out of host
+        </button>
+        <AuthOptionReader authenticationEnabled={false} />
+      </>
+    );
+  },
   play: withWritableSession(async ({ canvasElement }) => {
     const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockResolvedValue(undefined);
     try {
       const root = await waitForShadowRoot(canvasElement);
       const reader = within(await waitForShadowContent(root));
+      const signOut = within(canvasElement).getByRole('button', { name: 'Sign out of host' });
       await selectVerses(root, [1]);
       const overlays = await readerOverlays(root);
       const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
@@ -1449,58 +1448,19 @@ export const DisabledAuthenticationUsesExistingGrants: Story = {
       await expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull();
       await expect(signIn).not.toHaveBeenCalled();
       await expect(deniedWrites).toBe(1);
+
+      // The host can change the account while the Reader composer has focus.
+      signOut.click();
+      await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+      await selectVerses(root, [3]);
+      const signedOutActions = within(
+        await overlays.findByRole('dialog', { name: 'Verse actions' }),
+      );
+      await expect(signedOutActions.queryByRole('button', { name: 'Save' })).toBeNull();
     } finally {
       signIn.mockRestore();
     }
   }),
-};
-
-export const DefaultReaderSignInSurvivesUnmount: Story = {
-  tags: ['integration', 'shadow-dom', 'cross-browser'],
-  loaders: [prepareSignedOut],
-  render: function RemovableReader() {
-    const [showReader, setShowReader] = useState(true);
-    return (
-      <>
-        <button type="button" onClick={() => setShowReader(false)}>
-          Hide Reader
-        </button>
-        {showReader && <AuthOptionReader />}
-      </>
-    );
-  },
-  play: async ({ canvasElement }) => {
-    const release = deferred<void>();
-    const redirect = deferred<boolean>();
-    const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockImplementation(
-      async (_url, _scopes, _permissions, beforeRedirect) => {
-        await release.promise;
-        try {
-          beforeRedirect?.('mock-authorization-state');
-          redirect.resolve(true);
-        } catch (error) {
-          redirect.resolve(false);
-          throw error;
-        }
-      },
-    );
-    try {
-      const hideReader = within(canvasElement).getByRole('button', { name: 'Hide Reader' });
-      const root = await waitForShadowRoot(canvasElement);
-      const reader = within(await waitForShadowContent(root));
-      await userEvent.click(await reader.findByRole('button', { name: 'Sign in' }));
-      const overlays = await readerOverlays(root);
-      await userEvent.click(await overlays.findByRole('button', { name: 'Sign in' }));
-      await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
-      hideReader.click();
-      await waitFor(() => expect(root.host.isConnected).toBe(false));
-      release.resolve();
-      await expect(await redirect.promise).toBe(true);
-    } finally {
-      release.resolve();
-      signIn.mockRestore();
-    }
-  },
 };
 
 export const HighlightPermissionCannotReopenDisabledAuthentication: Story = {
@@ -1541,7 +1501,7 @@ export const HighlightPermissionCannotReopenDisabledAuthentication: Story = {
       ],
     },
   },
-  render: () => <ToggleReaderAuthentication initiallyEnabled={false} />,
+  render: () => <AuthOptionReader authenticationEnabled={false} />,
   play: withWritableSession(async ({ canvasElement }) => {
     type HighlightRequest = { highlight: { bible_id: number; passage_id: string; color: string } };
     const created = deferred<HighlightRequest['highlight']>();
@@ -1593,33 +1553,6 @@ export const HighlightPermissionCannotReopenDisabledAuthentication: Story = {
     const actions = await overlays.findByRole('dialog', { name: 'Verse actions' });
     await expect(within(actions).queryByRole('group', { name: 'Highlight colors' })).toBeNull();
     await expect(overlays.queryByRole('button', { name: 'Continue' })).toBeNull();
-
-    const token = deferred<string>();
-    const updateToken = spyOn(DataExchangeClient.prototype, 'updateToken').mockReturnValue(
-      token.promise,
-    );
-    const toggle = within(canvasElement).getByRole('button', {
-      name: 'Toggle Reader authentication',
-    });
-    try {
-      // Host state changes independently of where the Reader has moved focus.
-      toggle.click();
-      await userEvent.click((await overlays.findAllByRole('button', { name: applyColor }))[0]!);
-      await userEvent.click(await overlays.findByRole('button', { name: 'Continue' }));
-      await waitFor(() => expect(updateToken).toHaveBeenCalledWith(['highlights']));
-      const originalLocation = location.href;
-      toggle.click();
-      await waitFor(() => expect(peekPendingHighlights()).toEqual([]));
-      token.resolve('mock-consent-token');
-      // The hook registered its await before the test joined the mint promise.
-      await token.promise;
-      await expect(YouVersionPlatformConfiguration.dataExchangeInitiator).toBeNull();
-      await expect(location.href).toBe(originalLocation);
-      await waitFor(() => expect(overlays.queryByRole('button', { name: 'Continue' })).toBeNull());
-    } finally {
-      token.resolve('mock-consent-token');
-      updateToken.mockRestore();
-    }
   }),
 };
 
@@ -1753,7 +1686,6 @@ export const HostTakesOverSignIn: Story = {
         expect.any(String),
         ['profile', 'read_notes', 'write_notes'],
         undefined,
-        expect.any(Function),
       );
 
       const takeOver = await page.findByRole('button', { name: 'Use host sign-in' });

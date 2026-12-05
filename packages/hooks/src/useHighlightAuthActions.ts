@@ -54,12 +54,10 @@ export type UseHighlightAuthActionsResult = {
    * Redirects to sign-in with the `highlights` permission and supplied OAuth
    * scopes. The scopes default to `profile` when omitted. Returns to `redirectUrl`
    * or the provider's `redirectUri`, falling back to the current URL.
-   * An optional signal cancels before OAuth navigation.
    */
   startSignInForHighlights: (
     redirectUrl?: string,
     scopes?: AuthenticationScopes[],
-    signal?: AbortSignal,
   ) => Promise<void>;
   /**
    * Just-in-time: mint a data-exchange token then full-page redirect to the
@@ -68,12 +66,7 @@ export type UseHighlightAuthActionsResult = {
   startDataExchangeForHighlights: () => Promise<void>;
 };
 
-export function useHighlightAuthActions({
-  getDataExchangeSignal,
-}: {
-  /** Gets the signal for the current attempt. Aborting it prevents navigation. */
-  getDataExchangeSignal?: () => AbortSignal | undefined;
-} = {}): UseHighlightAuthActionsResult {
+export function useHighlightAuthActions(): UseHighlightAuthActionsResult {
   const context = useContext(YouVersionContext);
   const authContext = useContext(YouVersionAuthContext);
   const redirectUri = authContext?.redirectUri;
@@ -85,23 +78,12 @@ export function useHighlightAuthActions({
   );
 
   const startSignInForHighlights = useCallback(
-    async (
-      redirectUrl?: string,
-      scopes: AuthenticationScopes[] = ['profile'],
-      signal?: AbortSignal,
-    ) => {
+    async (redirectUrl?: string, scopes: AuthenticationScopes[] = ['profile']) => {
       const url = redirectUrl ?? redirectUri ?? globalThis.window?.location.href;
       if (!url) {
         throw new Error('A redirect URL is required to start sign-in for highlights.');
       }
-      if (signal) {
-        signal.throwIfAborted();
-        await YouVersionAPIUsers.signIn(url, scopes, [HIGHLIGHTS_PERMISSION], () =>
-          signal.throwIfAborted(),
-        );
-      } else {
-        await YouVersionAPIUsers.signIn(url, scopes, [HIGHLIGHTS_PERMISSION]);
-      }
+      await YouVersionAPIUsers.signIn(url, scopes, [HIGHLIGHTS_PERMISSION]);
     },
     [redirectUri],
   );
@@ -110,27 +92,13 @@ export function useHighlightAuthActions({
     if (!dataExchangeClient || !context?.appKey) {
       throw new Error('YouVersion context is required to start a data exchange.');
     }
-    const signal = getDataExchangeSignal?.();
-    signal?.throwIfAborted();
-    const userId = YouVersionPlatformConfiguration.storedUserInfo?.id;
-    let savedInitiator = false;
-    if (!signal) {
-      YouVersionPlatformConfiguration.saveDataExchangeInitiator();
-      savedInitiator = true;
-    }
+    // Record the initiator BEFORE minting the token. A mid-await user switch
+    // (another tab) must not stamp the new session as the initiator — that
+    // would let the callback honor a grant the new user never consented to.
+    // Saving first fails closed on mismatch instead.
+    YouVersionPlatformConfiguration.saveDataExchangeInitiator();
     try {
       const token = await dataExchangeClient.updateToken([HIGHLIGHTS_PERMISSION]);
-      // A cancelable request only takes ownership of the handoff once it is
-      // ready to navigate. A late failure must not clear a newer attempt's
-      // initiator, and a mid-mint account switch must not inherit the grant.
-      if (signal) {
-        signal.throwIfAborted();
-        if (userId !== YouVersionPlatformConfiguration.storedUserInfo?.id) {
-          throw new Error('The account changed before starting the data exchange.');
-        }
-        YouVersionPlatformConfiguration.saveDataExchangeInitiator();
-        savedInitiator = true;
-      }
       if (globalThis.window) {
         globalThis.window.location.href = buildDataExchangeUrl(
           token,
@@ -141,10 +109,10 @@ export function useHighlightAuthActions({
     } catch (error) {
       // Mint/redirect aborted — drop the initiator so a later unrelated
       // `granted` return cannot ride this abandoned attempt.
-      if (savedInitiator) YouVersionPlatformConfiguration.clearDataExchangeInitiator();
+      YouVersionPlatformConfiguration.clearDataExchangeInitiator();
       throw error;
     }
-  }, [dataExchangeClient, context?.appKey, context?.apiHost, getDataExchangeSignal]);
+  }, [dataExchangeClient, context?.appKey, context?.apiHost]);
 
   return {
     hasHighlightsPermission,

@@ -9,10 +9,9 @@
  * with `createActor` and controlled service promises — no React.
  */
 import { createActor } from 'xstate';
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   appendPendingHighlight,
-  clearPendingHighlight,
   peekPendingHighlights,
   readPendingHighlights,
 } from '@/lib/pending-highlight';
@@ -21,7 +20,6 @@ import {
   type HighlightScope,
   type HighlightServices,
   type HighlightServicesRef,
-  type HighlightsEvent,
 } from './bible-reader-highlights-machine';
 
 function httpError(status: number): Error {
@@ -76,118 +74,13 @@ function startMachine(ref: HighlightServicesRef, scope: HighlightScope = scopeJH
   return actor;
 }
 
-function cleanUpLegacyMachineTest() {
+afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
   sessionStorage.clear();
-}
-
-it('keeps a newer pending highlight when a canceled redirect rejects late', async () => {
-  clearPendingHighlight();
-  const first = deferred();
-  const redirect = first.promise.then(() => {
-    throw new Error('First mint failed');
-  });
-  const controller = new AbortController();
-  const onAuthRedirectFailed = vi.fn();
-  const startDataExchangeForHighlights = vi.fn(() => redirect);
-  const { ref } = makeServices({
-    getAuthenticationSignal: () => controller.signal,
-    hasHighlightsPermission: () => false,
-    startDataExchangeForHighlights,
-    onAuthRedirectFailed,
-  });
-  const actor = startMachine(ref);
-  const sibling = startMachine(
-    makeServices({ hasHighlightsPermission: () => false }).ref,
-    scopeJHN4,
-  );
-  onTestFinished(() => {
-    actor.stop();
-    sibling.stop();
-    clearPendingHighlight();
-  });
-  const authChanged: HighlightsEvent = {
-    type: 'AUTH_CHANGED',
-    flagOn: true,
-    hasAuthProvider: true,
-    isAuthenticated: true,
-    userId: 'user-a',
-  };
-
-  actor.send({ type: 'TAP_COLOR', color: 'FFEC5B', verses: [16] });
-  actor.send({ type: 'CONFIRM_PERMISSION' });
-  expect(startDataExchangeForHighlights).toHaveBeenCalledExactlyOnceWith(controller.signal);
-  sibling.send({ type: 'TAP_COLOR', color: 'FFEC5B', verses: [17] });
-  controller.abort();
-  ref.current.authenticationEnabled = false;
-  actor.send(authChanged);
-  expect(peekPendingHighlights()).toEqual([
-    expect.objectContaining({ chapter: '4', verses: [17] }),
-  ]);
-
-  first.resolve();
-  await expect(redirect).rejects.toThrow('First mint failed');
-  expect(peekPendingHighlights()).toEqual([
-    expect.objectContaining({ chapter: '4', verses: [17] }),
-  ]);
-  expect(onAuthRedirectFailed).not.toHaveBeenCalled();
-
-  // Mounting another Reader while the stash exists doesn't make it the owner.
-  const newcomer = makeServices({ hasHighlightsPermission: () => false });
-  const mounted = startMachine(newcomer.ref);
-  onTestFinished(() => {
-    mounted.stop();
-  });
-  newcomer.ref.current.authenticationEnabled = false;
-  mounted.send(authChanged);
-  expect(peekPendingHighlights()).toEqual([
-    expect.objectContaining({ chapter: '4', verses: [17] }),
-  ]);
-});
-
-it('discards trimmed pending highlights while preserving an identical replacement from another Reader', async () => {
-  clearPendingHighlight();
-  const timestamp = Date.now();
-  const now = vi.spyOn(Date, 'now').mockReturnValue(timestamp);
-  const logError = vi.spyOn(console, 'error').mockImplementation(vi.fn());
-  const createHighlight = vi.fn().mockRejectedValue(httpError(403));
-  const { ref, refetch } = makeServices({ createHighlight });
-  const { ref: siblingRef, refetch: siblingRefetch } = makeServices({ createHighlight });
-  const actor = startMachine(ref);
-  const sibling = startMachine(siblingRef);
-  onTestFinished(() => {
-    actor.stop();
-    sibling.stop();
-    clearPendingHighlight();
-    now.mockRestore();
-    logError.mockRestore();
-  });
-
-  actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [1, 2] });
-  actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2, 3] });
-  await vi.waitFor(() => expect(refetch).toHaveBeenCalledTimes(2));
-  expect(peekPendingHighlights()).toMatchObject([
-    { verses: [1], color: 'ffec5b', timestamp },
-    { verses: [2, 3], color: 'b4ffc1', timestamp },
-  ]);
-
-  sibling.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2, 3] });
-  await vi.waitFor(() => expect(siblingRefetch).toHaveBeenCalledOnce());
-  ref.current.authenticationEnabled = false;
-  actor.send({
-    type: 'AUTH_CHANGED',
-    flagOn: true,
-    hasAuthProvider: true,
-    isAuthenticated: true,
-    userId: 'user-a',
-  });
-
-  expect(peekPendingHighlights()).toMatchObject([{ verses: [2, 3], color: 'b4ffc1', timestamp }]);
 });
 
 describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
-  afterEach(cleanUpLegacyMachineTest);
   it('releases a verse writeIntent entry once its write settles', async () => {
     const { ref, refetch } = makeServices();
     const actor = startMachine(ref);
@@ -273,7 +166,6 @@ describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
 });
 
 describe('bibleReaderHighlightsMachine — pending stash on lost permission', () => {
-  afterEach(cleanUpLegacyMachineTest);
   it('preserves BOTH intents when two queued apply writes each lose permission', async () => {
     // The exact review scenario: tap color A on verses 1-3, then color B on 4-6
     // before the first write settles; both 401. A single-slot stash would let the
@@ -374,7 +266,6 @@ describe('bibleReaderHighlightsMachine — pending stash on lost permission', ()
 });
 
 describe('bibleReaderHighlightsMachine — account change', () => {
-  afterEach(cleanUpLegacyMachineTest);
   it('clears the optimistic overlay when the account changes without a sign-out', async () => {
     const pending = deferred();
     const createHighlight = vi.fn().mockReturnValue(pending.promise);
