@@ -41,7 +41,7 @@ export type UseBibleReaderHighlightsOptions = {
   chapter: string;
   /** The chapter still painted during passage navigation. */
   retainedScope?: HighlightScope | null;
-  authenticationEnabled?: boolean;
+  authenticationEnabled: boolean;
   /** Retains legacy scopes when a host owns Reader sign-in. */
   hostOwnsSignIn?: boolean;
   /** Presence selects controlled mode (latched by the caller at first mount). */
@@ -174,7 +174,7 @@ export function useBibleReaderHighlights({
   book,
   chapter,
   retainedScope,
-  authenticationEnabled = true,
+  authenticationEnabled,
   hostOwnsSignIn,
   controlled,
   onAuthRedirectStarted,

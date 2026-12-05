@@ -31,6 +31,9 @@ import { BibleReader, type BibleReaderRootProps } from './bible-reader';
 import { BibleReaderNavigation } from './bible-reader-navigation';
 import { YouVersionProvider } from './YouVersionProvider';
 
+const applyHighlightName = /^(Add \w+|Apply) highlight$/;
+const removeHighlightName = /^(Remove \w+|Clear) highlight$/;
+
 const meta: Meta = {
   title: 'Components/BibleReader/Notes',
   // In the shared Firefox process, the Reader's network calls can bypass MSW
@@ -220,7 +223,7 @@ export const SavePassage: Story = {
     await expect(actions.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
     await expect(actions.getByRole('button', { name: 'Share' })).toBeInTheDocument();
     await expectSwatchBorder(
-      actions.getAllByRole('button', { name: /^(Add \w+|Apply) highlight$/ })[0],
+      actions.getAllByRole('button', { name: applyHighlightName })[0],
       'rgba(18, 18, 18, 0.2)',
     );
     await expect(actions.queryByRole('button', { name: 'Save' })).toBeNull();
@@ -294,7 +297,7 @@ export const EditAndRetry: Story = {
       await (await readerOverlays(root)).findByRole('dialog', { name: 'Verse actions' }),
     );
     await expectSwatchBorder(
-      actions.getAllByRole('button', { name: /^(Add \w+|Apply) highlight$/ })[0],
+      actions.getAllByRole('button', { name: applyHighlightName })[0],
       'rgba(255, 255, 255, 0.2)',
     );
     const { overlays, composer } = await openComposer(root, 'John 1:2');
@@ -578,7 +581,7 @@ export const ControlledHighlightsDuringSameChapterNavigation: Story = {
       const overlays = await readerOverlays(root);
       const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
       await waitFor(() => expect(actions.getByRole('button', { name: 'Copy' })).toBeVisible());
-      const [color] = actions.getAllByRole('button', { name: /^(Add \w+|Apply) highlight$/ });
+      const [color] = actions.getAllByRole('button', { name: applyHighlightName });
       if (!color) throw new Error('Controlled highlight swatches are missing');
       await userEvent.click(color);
       await expect(
@@ -801,12 +804,8 @@ export const RefreshRetainedChapterWhileNavigationLoads: Story = {
       await waitFor(() => expect(actions.getByRole('button', { name: 'Copy' })).toBeVisible());
       await expect(actions.getByRole('button', { name: 'Share' })).toBeVisible();
       await expect(actions.queryByRole('button', { name: 'Save' })).toBeNull();
-      await expect(
-        actions.queryByRole('button', { name: /^(Remove \w+|Clear) highlight$/ }),
-      ).toBeNull();
-      await expect(
-        actions.queryAllByRole('button', { name: /^(Add \w+|Apply) highlight$/ }),
-      ).toHaveLength(0);
+      await expect(actions.queryByRole('button', { name: removeHighlightName })).toBeNull();
+      await expect(actions.queryAllByRole('button', { name: applyHighlightName })).toHaveLength(0);
       await expect(getBackgroundColorChannels(retained)).toEqual([180, 255, 193, 255]);
       releaseChapter.resolve();
       await waitFor(() =>
@@ -823,9 +822,7 @@ export const RefreshRetainedChapterWhileNavigationLoads: Story = {
       await selectVerses(root, [16]);
       const currentActions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
       await waitFor(() =>
-        expect(
-          currentActions.getAllByRole('button', { name: /^(Add \w+|Apply) highlight$/ }),
-        ).toHaveLength(6),
+        expect(currentActions.getAllByRole('button', { name: applyHighlightName })).toHaveLength(6),
       );
     } finally {
       releaseNote.resolve();
@@ -1574,14 +1571,11 @@ export const HighlightPermissionCannotReopenDisabledAuthentication: Story = {
       await expect(params.get('reader_state')).toBe('retained');
       await selectVerses(root, [3]);
       const overlays = await readerOverlays(root);
-      await userEvent.click(
-        await overlays.findByRole('button', { name: /^(Remove \w+|Clear) highlight$/ }),
-      );
+      await userEvent.click(await overlays.findByRole('button', { name: removeHighlightName }));
       await expect(await deleted.promise).toBe('111');
       await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
       await selectVerses(root, [1]);
-      const applyColor = /^(Add \w+|Apply) highlight$/;
-      const swatches = await overlays.findAllByRole('button', { name: applyColor });
+      const swatches = await overlays.findAllByRole('button', { name: applyHighlightName });
       await expect(peekPendingHighlights()).toEqual([expect.objectContaining({ verses: [4] })]);
       await expect(loaded.postedHighlights).toEqual([]);
       await userEvent.click(swatches[0]!);
@@ -1593,7 +1587,9 @@ export const HighlightPermissionCannotReopenDisabledAuthentication: Story = {
       await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
 
       await selectVerses(root, [2]);
-      await userEvent.click((await overlays.findAllByRole('button', { name: applyColor }))[0]!);
+      await userEvent.click(
+        (await overlays.findAllByRole('button', { name: applyHighlightName }))[0]!,
+      );
       await waitFor(() =>
         expect(YouVersionPlatformConfiguration.hasPermission('highlights')).toBe(false),
       );
@@ -1640,22 +1636,16 @@ export const DisabledAuthenticationKeepsHostHighlights: Story = {
     await selectVerses(root, [1]);
     const overlays = await readerOverlays(root);
     await userEvent.click(
-      (await overlays.findAllByRole('button', { name: /^(Add \w+|Apply) highlight$/ }))[0]!,
+      (await overlays.findAllByRole('button', { name: applyHighlightName }))[0]!,
     );
     await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
     await selectVerses(root, [1]);
-    await userEvent.click(
-      await overlays.findByRole('button', { name: /^(Remove \w+|Clear) highlight$/ }),
-    );
+    await userEvent.click(await overlays.findByRole('button', { name: removeHighlightName }));
     await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
     await selectVerses(root, [1]);
     const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
-    await expect(
-      actions.getAllByRole('button', { name: /^(Add \w+|Apply) highlight$/ }),
-    ).toHaveLength(6);
-    await expect(
-      actions.queryByRole('button', { name: /^(Remove \w+|Clear) highlight$/ }),
-    ).toBeNull();
+    await expect(actions.getAllByRole('button', { name: applyHighlightName })).toHaveLength(6);
+    await expect(actions.queryByRole('button', { name: removeHighlightName })).toBeNull();
     await expect(within(canvasElement).queryByRole('status')).toBeNull();
   },
 };

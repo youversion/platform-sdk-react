@@ -64,6 +64,7 @@ function startMachine(ref: HighlightServicesRef, scope: HighlightScope = scopeJH
     input: {
       services: ref,
       scope,
+      authenticationEnabled: true,
       flagOn: true,
       hasAuthProvider: true,
       isAuthenticated: true,

@@ -131,7 +131,7 @@ export type HighlightServicesRef = { current: HighlightServices };
 export type HighlightsMachineInput = {
   services: HighlightServicesRef;
   scope: HighlightScope;
-  authenticationEnabled?: boolean;
+  authenticationEnabled: boolean;
   flagOn: boolean;
   hasAuthProvider: boolean;
   isAuthenticated: boolean;
@@ -760,7 +760,7 @@ export const bibleReaderHighlightsMachine = setup({
   context: ({ input }) => ({
     services: input.services,
     scope: input.scope,
-    authenticationEnabled: input.authenticationEnabled ?? true,
+    authenticationEnabled: input.authenticationEnabled,
     flagOn: input.flagOn,
     hasAuthProvider: input.hasAuthProvider,
     isAuthenticated: input.isAuthenticated,
