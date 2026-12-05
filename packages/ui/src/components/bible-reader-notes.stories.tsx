@@ -2727,7 +2727,7 @@ export const ExplicitSignOutClearsTheRecoveredDraft: Story = {
     await selectVerses(root, [1, 4, 2]);
     const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
     await userEvent.click(actions.getByRole('button', { name: 'Save' }));
-    await expect(await overlays.findByRole('button', { name: 'Yes Please' })).toBeVisible();
+    await waitFor(() => expect(overlays.getByRole('button', { name: 'Yes Please' })).toBeVisible());
     // Sign-out can originate outside the modal, such as in another browser tab.
     signOut.click();
 
