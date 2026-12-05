@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type RefObject,
 } from 'react';
 import {
@@ -254,6 +255,11 @@ export function useBibleReaderNote({
 }): UseBibleReaderNoteResult {
   const auth = useContext(YouVersionAuthContext);
   const account = auth?.userInfo?.userId || null;
+  const writeToken = useSyncExternalStore(
+    config.subscribeToAuthSessionChanges,
+    () => writerToken(account),
+    () => null,
+  );
   const accountRevision = auth?.accountRevision ?? 0;
   const lastAccountRevision = useRef(accountRevision);
   const authLoading = auth?.isLoading ?? false;
@@ -770,7 +776,7 @@ export function useBibleReaderNote({
       ))
       ? null
       : flow;
-  const canCompose = enabled && !authLoading && !!writerToken(account);
+  const canCompose = enabled && !authLoading && !!writeToken;
   return {
     flow: visibleFlow,
     available: canCompose || (!authLoading && canAuthorize),
