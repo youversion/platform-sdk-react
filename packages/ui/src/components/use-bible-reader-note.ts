@@ -71,6 +71,7 @@ const draftSchema = z.object({
 
 const handoffSchema = z.object({
   draft: draftSchema,
+  retainedDraft: z.optional(draftSchema),
   readerKey: z.string(),
   callbackReaderKey: z.optional(z.string()),
   state: z.string(),
@@ -110,6 +111,10 @@ export function canSaveNoteDraft(draft: NoteDraft): boolean {
     draft.recovery !== undefined ||
     draft.uncertainUpdate !== undefined
   );
+}
+
+function hasPendingCreate(draft: NoteDraft): boolean {
+  return !draft.original && (draft.recovery !== undefined || hasNoteDraftChanges(draft));
 }
 
 type Flow = {
@@ -299,7 +304,8 @@ export function useBibleReaderNote({
       show({ ...active, phase: 'compose', failed: failed || active.failed });
       return;
     }
-    retainedDraft.current = active.draft;
+    if (hasPendingCreate(active.draft) || !retainedDraft.current)
+      retainedDraft.current = active.draft;
     if (failed) setAuthorizationFailed(true);
     show(null);
   }
@@ -349,6 +355,11 @@ export function useBibleReaderNote({
     ) {
       return;
     }
+    const retained = handoff.retainedDraft;
+    if (retained && retained.ownerId === handoff.draft.ownerId) {
+      retainedDraft.current = retained;
+      draftAuthorizationState.current = handoff.state;
+    }
     if (!handoff.draft.original) setRestoredSelection(handoff.draft.selection);
     if (oauthCallbackState === handoff.state && writerToken(account)) {
       show({ phase: 'compose', draft: { ...handoff.draft, ownerId: account } });
@@ -356,7 +367,8 @@ export function useBibleReaderNote({
       draftAuthorizationState.current = handoff.state;
       show({ phase: 'compose', draft: handoff.draft, failed: oauthFailedCallbackState !== null });
     } else {
-      retainedDraft.current = handoff.draft;
+      if (hasPendingCreate(handoff.draft) || !retainedDraft.current)
+        retainedDraft.current = handoff.draft;
       draftAuthorizationState.current = handoff.state;
     }
   }, [
@@ -413,7 +425,7 @@ export function useBibleReaderNote({
     // and uncertain saves bound to their original draft and request ID.
     const reusableDraft =
       retained &&
-      (retained.recovery !== undefined || hasNoteDraftChanges(retained)) &&
+      hasPendingCreate(retained) &&
       sameSelection(retained.selection, selection) &&
       (!retained.ownerId ||
         matchesDraftOwner(
@@ -426,8 +438,8 @@ export function useBibleReaderNote({
       setAuthorizationFailed(true);
       return;
     }
-    retainedDraft.current = null;
-    if (!reusableDraft) draftAuthorizationState.current = null;
+    if (reusableDraft) retainedDraft.current = null;
+    else if (!retained) draftAuthorizationState.current = null;
     setAuthorizationFailed(false);
     const draft = reusableDraft
       ? { ...retained, ownerId: retained.ownerId ?? account }
@@ -463,8 +475,7 @@ export function useBibleReaderNote({
       color: note.color?.toLowerCase() ?? null,
     };
     const { text, visibility, color } = original;
-    retainedDraft.current = null;
-    draftAuthorizationState.current = null;
+    if (!retainedDraft.current) draftAuthorizationState.current = null;
     setAuthorizationFailed(false);
     show({
       phase: 'compose',
@@ -519,11 +530,13 @@ export function useBibleReaderNote({
         ) {
           throw new Error('The Reader account changed before authorization');
         }
+        const retained = retainedDraft.current;
         const stored = setStorageItem(
           getSessionStorage(),
           HANDOFF_KEY,
           JSON.stringify({
             draft: redirect.draft,
+            retainedDraft: retained?.ownerId === redirect.draft.ownerId ? retained : undefined,
             readerKey,
             callbackReaderKey,
             state,
@@ -615,8 +628,8 @@ export function useBibleReaderNote({
   function dismiss(intent: 'cancel' | 'discard') {
     const active = currentFlow.current;
     if (active?.phase !== 'compose') return;
-    retainedDraft.current = intent === 'cancel' ? active.draft : null;
-    if (intent === 'discard') draftAuthorizationState.current = null;
+    if (intent === 'cancel' && hasPendingCreate(active.draft)) retainedDraft.current = active.draft;
+    if (!retainedDraft.current) draftAuthorizationState.current = null;
     show(null);
   }
 
@@ -743,7 +756,7 @@ export function useBibleReaderNote({
     }
     if (!isCurrent()) return;
     show(null);
-    latest.current.onSaved(selection);
+    latest.current.onSaved(draft.sourceSelection ?? selection);
   }
 
   const visibleFlow =
