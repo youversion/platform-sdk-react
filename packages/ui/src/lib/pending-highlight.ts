@@ -30,6 +30,8 @@ export type PendingHighlight = {
   chapter: string;
   /** Epoch ms when stashed; drives per-entry expiry. */
   timestamp: number;
+  /** Identifies the Reader that stashed this intent, including after a merge. */
+  readerId?: string;
 };
 
 const STORAGE_KEY = 'youversion-platform:pending-highlight';
@@ -65,10 +67,11 @@ function parsePendingHighlight(item: JsonObject): PendingHighlight | undefined {
   const chapter = item.chapter;
   const versionId = item.versionId;
   const timestamp = item.timestamp;
+  const readerId = item.readerId;
   if (!Array.isArray(verses) || !verses.every(isFiniteNumber)) return undefined;
   if (!isText(color) || !isText(book) || !isText(chapter)) return undefined;
   if (!isFiniteNumber(versionId) || !isFiniteNumber(timestamp)) return undefined;
-  return {
+  const pending: PendingHighlight = {
     verses,
     color,
     versionId,
@@ -76,6 +79,8 @@ function parsePendingHighlight(item: JsonObject): PendingHighlight | undefined {
     chapter,
     timestamp,
   };
+  if (isText(readerId)) pending.readerId = readerId;
+  return pending;
 }
 
 function parsePendingHighlightList(raw: string): PendingHighlight[] | undefined {
@@ -184,18 +189,9 @@ export function clearPendingHighlight(): void {
 }
 
 /** Removes only the intents still matching the canceled Reader's pending flow. */
-export function discardMatchingPendingHighlights(intents: readonly PendingHighlight[]): void {
-  if (intents.length === 0) return;
+export function discardPendingHighlightsForReader(readerId: string): void {
   const { entries } = readStoredPending(Date.now());
-  const remaining = entries.filter((entry) => !intents.some((intent) =>
-    entry.timestamp === intent.timestamp &&
-    entry.versionId === intent.versionId &&
-    entry.book === intent.book &&
-    entry.chapter === intent.chapter &&
-    entry.color === intent.color &&
-    entry.verses.length === intent.verses.length &&
-    entry.verses.every((verse, index) => verse === intent.verses[index]),
-  ));
+  const remaining = entries.filter((entry) => entry.readerId !== readerId);
   if (remaining.length === entries.length) return;
   if (remaining.length === 0) clearPendingHighlight();
   else writeEntries(remaining);

@@ -1244,37 +1244,41 @@ function Content() {
             </VerseActionPopoverFocusRestoreProvider>
           )}
 
-          <HighlightPermissionDialog
-            open={permissionDialogOpen}
-            onOpenChange={onPermissionDialogOpenChange}
-            onConfirm={() => confirmHighlightPrompt(confirmPermissionDialog)}
-            onCancel={cancelPermissionDialog}
-            theme={background}
-          />
+          {authenticationEnabled && (
+            <>
+              <HighlightPermissionDialog
+                open={permissionDialogOpen}
+                onOpenChange={onPermissionDialogOpenChange}
+                onConfirm={() => confirmHighlightPrompt(confirmPermissionDialog)}
+                onCancel={cancelPermissionDialog}
+                theme={background}
+              />
 
-          <SignInDialog
-            open={signInDialogOpen}
-            onOpenChange={(open) => {
-              if (!open) cancelSignInDialog();
-            }}
-            appName={signInAppName}
-            promptMessage={signInPromptMessage}
-            onConfirm={() => confirmHighlightPrompt(confirmSignInDialog)}
-            onDecline={cancelSignInDialog}
-            theme={background}
-          />
+              <SignInDialog
+                open={signInDialogOpen}
+                onOpenChange={(open) => {
+                  if (!open) cancelSignInDialog();
+                }}
+                appName={signInAppName}
+                promptMessage={signInPromptMessage}
+                onConfirm={() => confirmHighlightPrompt(confirmSignInDialog)}
+                onDecline={cancelSignInDialog}
+                theme={background}
+              />
 
-          <SignInDialog
-            open={notes.flow?.phase === 'authorize'}
-            onOpenChange={(open) => {
-              if (!open) notes.cancelAuthorization();
-            }}
-            appName={signInAppName}
-            promptMessage={signInPromptMessage}
-            onConfirm={() => void notes.authorize()}
-            onDecline={notes.cancelAuthorization}
-            theme={background}
-          />
+              <SignInDialog
+                open={notes.flow?.phase === 'authorize'}
+                onOpenChange={(open) => {
+                  if (!open) notes.cancelAuthorization();
+                }}
+                appName={signInAppName}
+                promptMessage={signInPromptMessage}
+                onConfirm={() => void notes.authorize()}
+                onDecline={notes.cancelAuthorization}
+                theme={background}
+              />
+            </>
+          )}
 
           {(notes.flow?.phase === 'compose' || notes.flow?.phase === 'save') && (
             <BibleReaderNotesComposer

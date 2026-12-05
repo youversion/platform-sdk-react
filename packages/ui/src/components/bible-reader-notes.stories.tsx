@@ -10,6 +10,7 @@ import { useYVAuth } from '@youversion/platform-react-hooks';
 import { http, HttpResponse } from 'msw';
 import { getWorker } from 'msw-storybook-addon';
 import { useState } from 'react';
+import { flushSync } from 'react-dom';
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 import * as z from 'zod/mini';
 import spanish from '@/i18n/locales/es.json';
@@ -1341,15 +1342,12 @@ export const ReaderAuthenticationCanBeDisabled: Story = {
       await selectVerses(root, [1]);
       let actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
       await userEvent.click(actions.getByRole('button', { name: 'Save' }));
-      await waitFor(() =>
-        expect(overlays.getByRole('button', { name: 'Yes Please' })).toBeVisible(),
-      );
+      const confirm = await overlays.findByRole('button', { name: 'Yes Please' });
+      await waitFor(() => expect(confirm).toBeVisible());
 
       // A host state transition can occur while the Reader's modal traps focus.
-      toggle.click();
-      await waitFor(() =>
-        expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull(),
-      );
+      flushSync(() => toggle.click());
+      await expect(confirm.isConnected).toBe(false);
       await expect(reader.queryByRole('button', { name: 'Sign in' })).toBeNull();
       // Re-select when the dismissed modal closes the verse-actions popover.
       const verse = await readerVerse(root, 1);

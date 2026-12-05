@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import {
@@ -6,6 +6,7 @@ import {
   YouVersionAPIUsers,
   YouVersionPlatformConfiguration,
 } from '@youversion/platform-core';
+import { createAuthProviderWrapper } from './__tests__/utils/test-utils';
 import { YouVersionContext } from './context';
 import { YouVersionAuthContext } from './context/YouVersionAuthContext';
 import { useHighlightAuthActions } from './useHighlightAuthActions';
@@ -42,14 +43,16 @@ function prepareDataExchange() {
     writable: true,
     configurable: true,
   });
+  return createAuthProviderWrapper();
 }
 
 it('starts a data exchange when its callback is used as a button click handler', async () => {
-  prepareDataExchange();
+  const wrapper = prepareDataExchange();
   const updateToken = vi
     .spyOn(DataExchangeClient.prototype, 'updateToken')
     .mockResolvedValue('dx-token');
   const { result } = renderHook(() => useHighlightAuthActions(), { wrapper });
+  await waitFor(() => expect(result.current).toBeTruthy());
   const onClick: (event: MouseEvent) => Promise<void> =
     result.current.startDataExchangeForHighlights;
   await onClick(new MouseEvent('click'));
@@ -147,7 +150,7 @@ describe('useHighlightAuthActions', () => {
 });
 
 it('keeps a newer data exchange when a canceled token mint rejects late', async () => {
-  prepareDataExchange();
+  const wrapper = prepareDataExchange();
   let rejectFirstToken!: (error: Error) => void;
   const firstToken = new Promise<string>((_resolve, reject) => {
     rejectFirstToken = reject;
@@ -161,6 +164,7 @@ it('keeps a newer data exchange when a canceled token mint rejects late', async 
     () => useHighlightAuthActions({ getDataExchangeSignal: () => activeSignal }),
     { wrapper },
   );
+  await waitFor(() => expect(result.current).toBeTruthy());
 
   const first = result.current.startDataExchangeForHighlights();
   controller.abort();
@@ -175,7 +179,7 @@ it('keeps a newer data exchange when a canceled token mint rejects late', async 
 });
 
 it('prevents navigation if the signal aborts before a successful mint settles', async () => {
-  prepareDataExchange();
+  const wrapper = prepareDataExchange();
   const controller = new AbortController();
   vi.spyOn(DataExchangeClient.prototype, 'updateToken').mockImplementation(async () => {
     controller.abort();
@@ -185,6 +189,7 @@ it('prevents navigation if the signal aborts before a successful mint settles', 
     () => useHighlightAuthActions({ getDataExchangeSignal: () => controller.signal }),
     { wrapper },
   );
+  await waitFor(() => expect(result.current).toBeTruthy());
 
   await expect(result.current.startDataExchangeForHighlights()).rejects.toThrow();
   expect(YouVersionPlatformConfiguration.dataExchangeInitiator).toBeNull();

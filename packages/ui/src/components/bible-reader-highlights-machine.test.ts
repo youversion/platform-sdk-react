@@ -136,12 +136,54 @@ it('keeps a newer pending highlight when a canceled redirect rejects late', asyn
   // Mounting another Reader while the stash exists doesn't make it the owner.
   const newcomer = makeServices({ hasHighlightsPermission: () => false });
   const mounted = startMachine(newcomer.ref);
-  onTestFinished(() => mounted.stop());
+  onTestFinished(() => {
+    mounted.stop();
+  });
   newcomer.ref.current.authenticationEnabled = false;
   mounted.send(authChanged);
   expect(peekPendingHighlights()).toEqual([
     expect.objectContaining({ chapter: '4', verses: [17] }),
   ]);
+});
+
+it('discards trimmed pending highlights while preserving an identical replacement from another Reader', async () => {
+  clearPendingHighlight();
+  const timestamp = Date.now();
+  const now = vi.spyOn(Date, 'now').mockReturnValue(timestamp);
+  const logError = vi.spyOn(console, 'error').mockImplementation(vi.fn());
+  const createHighlight = vi.fn().mockRejectedValue(httpError(403));
+  const { ref, refetch } = makeServices({ createHighlight });
+  const { ref: siblingRef, refetch: siblingRefetch } = makeServices({ createHighlight });
+  const actor = startMachine(ref);
+  const sibling = startMachine(siblingRef);
+  onTestFinished(() => {
+    actor.stop();
+    sibling.stop();
+    clearPendingHighlight();
+    now.mockRestore();
+    logError.mockRestore();
+  });
+
+  actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [1, 2] });
+  actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2, 3] });
+  await vi.waitFor(() => expect(refetch).toHaveBeenCalledTimes(2));
+  expect(peekPendingHighlights()).toMatchObject([
+    { verses: [1], color: 'ffec5b', timestamp },
+    { verses: [2, 3], color: 'b4ffc1', timestamp },
+  ]);
+
+  sibling.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2, 3] });
+  await vi.waitFor(() => expect(siblingRefetch).toHaveBeenCalledOnce());
+  ref.current.authenticationEnabled = false;
+  actor.send({
+    type: 'AUTH_CHANGED',
+    flagOn: true,
+    hasAuthProvider: true,
+    isAuthenticated: true,
+    userId: 'user-a',
+  });
+
+  expect(peekPendingHighlights()).toMatchObject([{ verses: [2, 3], color: 'b4ffc1', timestamp }]);
 });
 
 describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {

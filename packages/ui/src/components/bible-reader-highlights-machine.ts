@@ -48,7 +48,7 @@ import { isPaletteHighlightColor, type HighlightedVerses } from '@/lib/highlight
 import {
   appendPendingHighlight,
   clearPendingHighlight,
-  discardMatchingPendingHighlights,
+  discardPendingHighlightsForReader,
   peekPendingHighlights,
   readPendingHighlights,
   stashPendingHighlight,
@@ -155,7 +155,7 @@ type HighlightsContext = {
   writeIntent: Map<number, WriteIntentToken>;
   queue: WriteOp[];
   dataExchangeConsumed: boolean;
-  pendingAuthorization: PendingHighlight[];
+  pendingHighlightReaderId: string | null;
   /** Set by the TAP_COLOR handlers so the adapter can read the synchronous outcome. */
   lastTapOutcome: TapOutcome;
 };
@@ -273,7 +273,14 @@ function logWriteFailures(failures: BibleReaderHighlightError[], color: string):
   }
 }
 
-function opToPending(op: WriteOp): PendingHighlight {
+function createPendingHighlightReaderId(): string {
+  return (
+    globalThis.crypto?.randomUUID?.() ??
+    `reader-${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`
+  );
+}
+
+function opToPending(op: WriteOp, readerId: string): PendingHighlight {
   return {
     verses: op.verses,
     color: op.color,
@@ -281,6 +288,7 @@ function opToPending(op: WriteOp): PendingHighlight {
     book: op.scope.book,
     chapter: op.scope.chapter,
     timestamp: Date.now(),
+    readerId,
   };
 }
 
@@ -576,16 +584,17 @@ export const bibleReaderHighlightsMachine = setup({
     stashPendingTap: enqueueActions(({ enqueue, context, event }) => {
       if (event.type !== 'TAP_COLOR') return;
       if (!isPaletteHighlightColor(event.color)) return;
-      const pending = {
+      const readerId = context.pendingHighlightReaderId ?? createPendingHighlightReaderId();
+      stashPendingHighlight({
         verses: event.verses,
         color: event.color.toLowerCase(),
         versionId: context.scope.versionId,
         book: context.scope.book,
         chapter: context.scope.chapter,
         timestamp: Date.now(),
-      };
-      stashPendingHighlight(pending);
-      enqueue.assign({ lastTapOutcome: () => 'flow' as const, pendingAuthorization: [pending] });
+        readerId,
+      });
+      enqueue.assign({ lastTapOutcome: () => 'flow' as const, pendingHighlightReaderId: readerId });
     }),
 
     /** Remove: only clear verses currently rendered in the given color. */
@@ -738,14 +747,10 @@ export const bibleReaderHighlightsMachine = setup({
           // Keep this highlight pending and re-prompt the just-in-time dialog.
           // Append (not replace): a sibling batch that already lost permission may
           // hold a different color/verses, and both intents must survive the grant.
-          const pending = opToPending(op);
+          const readerId = context.pendingHighlightReaderId ?? createPendingHighlightReaderId();
+          const pending = opToPending(op, readerId);
           enqueue(() => appendPendingHighlight(pending));
-          enqueue.assign({
-            pendingAuthorization: ({ context: current }) => [
-              ...current.pendingAuthorization,
-              pending,
-            ],
-          });
+          enqueue.assign({ pendingHighlightReaderId: readerId });
           enqueue.raise({ type: 'PERMISSION_LOST' });
         }
       }
@@ -767,14 +772,12 @@ export const bibleReaderHighlightsMachine = setup({
       void startHighlightRedirect(context.services, 'data exchange', () =>
         self.send({ type: 'AUTH_REDIRECT_SETTLED' }),
       ),
-    clearPending: assign(() => {
-      clearPendingHighlight();
-      return { pendingAuthorization: [] };
-    }),
-    clearOwnedPending: assign(({ context }) => {
-      discardMatchingPendingHighlights(context.pendingAuthorization);
-      return { pendingAuthorization: [] };
-    }),
+    clearPending: () => clearPendingHighlight(),
+    clearOwnedPending: ({ context }) => {
+      if (context.pendingHighlightReaderId) {
+        discardPendingHighlightsForReader(context.pendingHighlightReaderId);
+      }
+    },
   },
 }).createMachine({
   id: 'bibleReaderHighlights',
@@ -791,7 +794,7 @@ export const bibleReaderHighlightsMachine = setup({
     writeIntent: new Map(),
     queue: [],
     dataExchangeConsumed: false,
-    pendingAuthorization: [],
+    pendingHighlightReaderId: null,
     lastTapOutcome: 'noop',
   }),
   // These three inputs update context regardless of the active state; state
