@@ -114,4 +114,43 @@ describe('useHighlightAuthActions', () => {
     await expect(result.current.startDataExchangeForHighlights()).rejects.toThrow('mint failed');
     expect(YouVersionPlatformConfiguration.dataExchangeInitiator).toBeNull();
   });
+
+  it('keeps a newer data exchange when a canceled token mint rejects late', async () => {
+    YouVersionPlatformConfiguration.saveUserInfo({ id: 'user-1' });
+    let rejectFirstToken!: (error: Error) => void;
+    const firstToken = new Promise<string>((_resolve, reject) => {
+      rejectFirstToken = reject;
+    });
+    vi.spyOn(DataExchangeClient.prototype, 'updateToken')
+      .mockReturnValueOnce(firstToken)
+      .mockResolvedValueOnce('new-token');
+    const controller = new AbortController();
+    const { result } = renderHook(() => useHighlightAuthActions(), { wrapper });
+
+    const first = result.current.startDataExchangeForHighlights(controller.signal);
+    controller.abort();
+    await result.current.startDataExchangeForHighlights(new AbortController().signal);
+    expect(window.location.href).toContain('token=new-token');
+
+    rejectFirstToken(new Error('First mint failed'));
+    await expect(first).rejects.toThrow('First mint failed');
+    expect(YouVersionPlatformConfiguration.dataExchangeInitiator).toBe('user-1');
+    expect(window.location.href).toContain('token=new-token');
+  });
+
+  it('prevents navigation if the signal aborts before a successful mint settles', async () => {
+    YouVersionPlatformConfiguration.saveUserInfo({ id: 'user-1' });
+    const controller = new AbortController();
+    vi.spyOn(DataExchangeClient.prototype, 'updateToken').mockImplementation(async () => {
+      controller.abort();
+      return 'late-token';
+    });
+    const { result } = renderHook(() => useHighlightAuthActions(), { wrapper });
+
+    await expect(
+      result.current.startDataExchangeForHighlights(controller.signal),
+    ).rejects.toThrow();
+    expect(YouVersionPlatformConfiguration.dataExchangeInitiator).toBeNull();
+    expect(window.location.href).toBe('https://host.example/read');
+  });
 });

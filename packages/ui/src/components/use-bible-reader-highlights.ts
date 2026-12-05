@@ -41,6 +41,8 @@ export type UseBibleReaderHighlightsOptions = {
   chapter: string;
   /** The chapter still painted during passage navigation. */
   retainedScope?: HighlightScope | null;
+  authenticationEnabled?: boolean;
+  getAuthenticationSignal?: () => AbortSignal | undefined;
   /** Retains legacy scopes when a host owns Reader sign-in. */
   hostOwnsSignIn?: boolean;
   /** Presence selects controlled mode (latched by the caller at first mount). */
@@ -176,6 +178,8 @@ export function useBibleReaderHighlights({
   book,
   chapter,
   retainedScope,
+  authenticationEnabled = true,
+  getAuthenticationSignal,
   hostOwnsSignIn,
   controlled,
   onAuthRedirectStarted,
@@ -204,8 +208,6 @@ export function useBibleReaderHighlights({
   // Controlled mode keeps the machine disabled (provably inert) and never hits
   // the network — the dark-launch flag only gates the self-contained server path.
   const flagOn = !isControlled && isHighlightsLive();
-  const live = flagOn && isAuthenticated;
-
   const {
     hasHighlightsPermission,
     invalidateHighlightsPermission,
@@ -213,6 +215,8 @@ export function useBibleReaderHighlights({
     startSignInForHighlights,
     startDataExchangeForHighlights,
   } = useHighlightAuthActions();
+  const canUseHighlights = authenticationEnabled || (isAuthenticated && hasHighlightsPermission());
+  const live = flagOn && isAuthenticated && canUseHighlights;
 
   const scope: HighlightScope = useMemo(
     () => ({ versionId, book, chapter }),
@@ -246,6 +250,8 @@ export function useBibleReaderHighlights({
   const services: HighlightServices = {
     createHighlight,
     deleteHighlight,
+    authenticationEnabled,
+    getAuthenticationSignal,
     refetch: () => {
       // Highlight writes target the requested scope; Notes refresh targets the
       // displayed chapter separately through `refresh` below.
@@ -255,12 +261,13 @@ export function useBibleReaderHighlights({
     hasHighlightsPermission,
     invalidateHighlightsPermission,
     consumeDataExchangeReturn,
-    startSignInForHighlights: () =>
+    startSignInForHighlights: (signal) =>
       startSignInForHighlights(
         undefined,
         !hostOwnsSignIn && authContext?.isHostControlled === false
           ? READER_SIGN_IN_SCOPES
           : undefined,
+        signal,
       ),
     startDataExchangeForHighlights,
     onAuthRedirectStarted,
@@ -283,7 +290,7 @@ export function useBibleReaderHighlights({
   // ── Feed React-owned inputs to the machine ──────────────────────────────────
   useEffect(() => {
     actorRef.send({ type: 'AUTH_CHANGED', flagOn, hasAuthProvider, isAuthenticated, userId });
-  }, [actorRef, flagOn, hasAuthProvider, isAuthenticated, userId]);
+  }, [actorRef, authenticationEnabled, flagOn, hasAuthProvider, isAuthenticated, userId]);
 
   useEffect(() => {
     actorRef.send({ type: 'SCOPE_CHANGED', scope });
@@ -431,12 +438,12 @@ export function useBibleReaderHighlights({
     // is ANDed in by the caller. (`live` also folds in `isAuthenticated`, which
     // we intentionally exclude here — a signed-out tap still enters the sign-in
     // flow, so the row stays interactive.)
-    highlightsInteractive: hasAuthProvider,
+    highlightsInteractive: hasAuthProvider && canUseHighlights,
     refresh: () => {
       if (live) refetch();
     },
-    permissionDialogOpen,
-    signInDialogOpen,
+    permissionDialogOpen: authenticationEnabled && permissionDialogOpen,
+    signInDialogOpen: authenticationEnabled && signInDialogOpen,
     ...api,
   };
 }

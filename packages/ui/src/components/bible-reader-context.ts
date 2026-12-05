@@ -40,6 +40,8 @@ export type BibleReaderContextType = VerseIndicatorProps & {
   languageId?: string;
   defaultLanguageId?: string;
   onLanguageChange?: (languageId: string) => void;
+  authenticationEnabled: boolean;
+  getAuthenticationSignal: () => AbortSignal | undefined;
   onSignInPress?: () => void;
   onSignOutPress?: () => void;
   onCopy?: (data: BibleReaderShareData) => void | Promise<void>;

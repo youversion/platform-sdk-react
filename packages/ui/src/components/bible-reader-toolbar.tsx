@@ -42,17 +42,24 @@ function UserMenu() {
   const { auth, signIn, signOut, userInfo } = useYVAuth();
   const yvContext = useContext(YouVersionContext);
   const authContext = useContext(YouVersionAuthContext);
-  const { onSignInPress, onSignOutPress } = useBibleReaderContext();
+  const { getAuthenticationSignal, onSignInPress, onSignOutPress } = useBibleReaderContext();
 
   // Prefer host-supplied native actions (e.g. the Expo DOM wrapper bridges these to
   // native PKCE sign-in). Fall back to the Web SDK's own auth for pure-web usage.
-  const handleSignIn = () => {
+  const handleSignIn = async () => {
+    const signal = getAuthenticationSignal();
+    if (!signal || signal.aborted) return;
     if (onSignInPress) {
       onSignInPress();
     } else {
-      void signIn({
-        scopes: authContext?.isHostControlled === false ? READER_SIGN_IN_SCOPES : ['profile'],
-      });
+      try {
+        await signIn({
+          scopes: authContext?.isHostControlled === false ? READER_SIGN_IN_SCOPES : ['profile'],
+          signal,
+        });
+      } catch (error) {
+        if (!signal.aborted) throw error;
+      }
     }
   };
   const handleSignOut = () => {
@@ -104,7 +111,7 @@ function UserMenu() {
             <Button
               variant="secondary"
               className="yv:card yv:text-foreground"
-              onClick={handleSignIn}
+              onClick={() => void handleSignIn()}
             >
               {t('signIn')}
             </Button>
@@ -153,6 +160,7 @@ export function Toolbar({
     languageId,
     defaultLanguageId,
     onLanguageChange,
+    authenticationEnabled,
   } = useBibleReaderContext();
   const yvContext = useContext(YouVersionContext);
   const themesSettingsValuesRef = useRef<BibleThemeSettingsValues>({
@@ -228,6 +236,7 @@ export function Toolbar({
   const canNavigatePrevious = !booksLoading && prevResult !== null;
   const canNavigateNext = !booksLoading && nextResult !== null;
   const showSearch = search !== 'none';
+  const showUserMenu = authenticationEnabled && yvContext?.authEnabled;
 
   return (
     <section
@@ -241,7 +250,7 @@ export function Toolbar({
       <div
         className={cn(
           'yv:grid yv:w-full yv:items-center yv:sm:max-w-lg yv:max-w-[calc(100vw-2rem)] yv:gap-3',
-          yvContext?.authEnabled
+          showUserMenu
             ? showSearch
               ? 'yv:grid-cols-[auto_1fr_auto_auto_auto]'
               : 'yv:grid-cols-[auto_1fr_auto_auto]'
@@ -250,7 +259,7 @@ export function Toolbar({
               : 'yv:grid-cols-[1fr_auto_auto]',
         )}
       >
-        {yvContext?.authEnabled && <UserMenu />}
+        {showUserMenu && <UserMenu />}
 
         <ReuseShadowBoundary>
           <BibleChapterPicker.Root

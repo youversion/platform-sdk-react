@@ -20,6 +20,7 @@ import {
   type HighlightScope,
   type HighlightServices,
   type HighlightServicesRef,
+  type HighlightsEvent,
 } from './bible-reader-highlights-machine';
 
 function httpError(status: number): Error {
@@ -78,6 +79,45 @@ afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
   sessionStorage.clear();
+});
+
+it('keeps a newer pending highlight when a canceled redirect rejects late', async () => {
+  const first = deferred();
+  const redirect = first.promise.then(() => {
+    throw new Error('First mint failed');
+  });
+  const controller = new AbortController();
+  const onAuthRedirectFailed = vi.fn();
+  const { ref } = makeServices({
+    getAuthenticationSignal: () => controller.signal,
+    hasHighlightsPermission: () => false,
+    startDataExchangeForHighlights: () => redirect,
+    onAuthRedirectFailed,
+  });
+  const actor = startMachine(ref);
+  const authChanged: HighlightsEvent = {
+    type: 'AUTH_CHANGED',
+    flagOn: true,
+    hasAuthProvider: true,
+    isAuthenticated: true,
+    userId: 'user-a',
+  };
+
+  actor.send({ type: 'TAP_COLOR', color: 'FFEC5B', verses: [16] });
+  actor.send({ type: 'CONFIRM_PERMISSION' });
+  controller.abort();
+  ref.current.authenticationEnabled = false;
+  actor.send(authChanged);
+  expect(peekPendingHighlights()).toEqual([]);
+
+  ref.current.authenticationEnabled = true;
+  actor.send(authChanged);
+  actor.send({ type: 'TAP_COLOR', color: 'FFEC5B', verses: [17] });
+  first.resolve();
+  await expect(redirect).rejects.toThrow('First mint failed');
+  expect(peekPendingHighlights()).toEqual([expect.objectContaining({ verses: [17] })]);
+  expect(onAuthRedirectFailed).not.toHaveBeenCalled();
+  actor.stop();
 });
 
 describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {

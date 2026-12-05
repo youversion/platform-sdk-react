@@ -185,6 +185,7 @@ function sameSelection(left: NoteSelection, right: NoteSelection): boolean {
 export function useBibleReaderNote({
   reader,
   enabled,
+  authenticationEnabled,
   hostOwnsSignIn,
   onSaved,
   onInvalidated,
@@ -192,6 +193,7 @@ export function useBibleReaderNote({
 }: {
   reader: RefObject<HTMLElement | null>;
   enabled: boolean;
+  authenticationEnabled: boolean;
   hostOwnsSignIn: boolean;
   onSaved: (selection: NoteSelection) => void;
   onInvalidated: (selection: NoteSelection) => void;
@@ -206,7 +208,7 @@ export function useBibleReaderNote({
   const oauthCallbackSuperseded = auth?.oauthCallbackSuperseded;
   const oauthFailedCallbackState = oauthCallbackSuperseded ? null : auth?.oauthFailedCallbackState;
   const canAuthorize =
-    enabled && auth !== null && auth.isHostControlled === false && !hostOwnsSignIn;
+    authenticationEnabled && enabled && auth?.isHostControlled === false && !hostOwnsSignIn;
   const createNote = useCreateNote();
   const updateNote = useUpdateNote();
   const [flow, setFlow] = useState<Flow | null>(null);
@@ -253,6 +255,28 @@ export function useBibleReaderNote({
   }
 
   useLayoutEffect(() => {
+    if (!authenticationEnabled) {
+      // Skip OAuth recovery while disabled, even if this Reader is re-enabled
+      // later in the same document.
+      checkedHandoff.current = true;
+      setRestoredSelection(null);
+      setAuthorizationFailed(false);
+      const active = currentFlow.current;
+      if (active?.phase === 'redirect') {
+        const state = handoffState.current;
+        if (state && reader.current) {
+          consumeNoteHandoff(readerPosition(reader.current), {
+            state,
+            requestId: active.draft.requestId,
+          });
+        }
+        handoffState.current = null;
+        draftAuthorizationState.current = null;
+        restoreAfterAuthorization(active);
+      } else if (active?.phase === 'authorize') {
+        restoreAfterAuthorization(active);
+      }
+    }
     const accountChanged = accountRevision !== lastAccountRevision.current;
     lastAccountRevision.current = accountRevision;
     if (authLoading && !accountChanged) return;
@@ -275,7 +299,15 @@ export function useBibleReaderNote({
       return;
     }
     if (!canAuthorize && active?.phase === 'authorize') restoreAfterAuthorization(active);
-  }, [account, accountRevision, authLoading, canAuthorize, oauthFailedCallbackState]);
+  }, [
+    account,
+    accountRevision,
+    authLoading,
+    authenticationEnabled,
+    canAuthorize,
+    oauthFailedCallbackState,
+    reader,
+  ]);
 
   useEffect(() => {
     if (authLoading || !canAuthorize || checkedHandoff.current || !reader.current) return;
@@ -389,7 +421,7 @@ export function useBibleReaderNote({
   async function authorize() {
     const active = currentFlow.current;
     const readerElement = reader.current;
-    if (active?.phase !== 'authorize' || !canAuthorize || !readerElement) return;
+    if (active?.phase !== 'authorize' || !latest.current.canAuthorize || !readerElement) return;
     const readerKey = readerPosition(readerElement);
     const redirect = { ...active, phase: 'redirect' } as const;
     const previousState = draftAuthorizationState.current;
@@ -569,6 +601,7 @@ export function useBibleReaderNote({
 
   const visibleFlow =
     !enabled ||
+    (!authenticationEnabled && (flow?.phase === 'authorize' || flow?.phase === 'redirect')) ||
     (flow?.draft.ownerId &&
       !matchesDraftOwner(
         flow.draft.ownerId,
@@ -581,8 +614,8 @@ export function useBibleReaderNote({
   return {
     flow: visibleFlow,
     available: enabled && !authLoading && (canAuthorize || !!writerToken(account)),
-    authorizationFailed,
-    restoredSelection,
+    authorizationFailed: authenticationEnabled && authorizationFailed,
+    restoredSelection: authenticationEnabled ? restoredSelection : null,
     clearRestoredSelection,
     open,
     authorize,

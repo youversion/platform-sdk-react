@@ -51,6 +51,32 @@ Optional `locale` sets bundled UI copy (Verse of the Day heading, buttons, etc.)
 </YouVersionProvider>
 ```
 
+### Disable sign-in in the Bible Reader
+
+For an anonymous-first or child-directed experience, set
+`authenticationEnabled={false}` on `BibleReader.Root`. The Reader hides its
+account menu, sign-in prompts, and permission prompts. Users can still read,
+navigate, copy, and share verses. The setting defaults to `true`.
+
+```tsx
+<BibleReader.Root authenticationEnabled={false} defaultVersionId={3034}>
+  <BibleReader.Toolbar />
+  <BibleReader.Content />
+</BibleReader.Root>
+```
+
+The Reader shows its built-in highlight actions only if the current session
+already has the `highlights` permission. Save requires an existing `write_notes`
+grant. If authorization is missing, the Reader omits the corresponding action.
+If authorization is lost while writing, the write fails without a prompt or
+redirect.
+
+The setting applies to this Reader instance. Any parent sign-in offered
+elsewhere in the host app can still establish a session. With controlled
+`highlights`, the Reader renders the data the host supplies and still emits
+`onHighlightApply` and `onHighlightRemove`. Keep any sign-in in host-owned
+actions outside the child-facing flow.
+
 ### Customize verse actions and indicators
 
 Pass `verseActionItems` to `BibleReader.Root` to choose the order of

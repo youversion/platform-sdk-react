@@ -3,6 +3,7 @@ import {
   YouVersionAPIUsers,
   YouVersionPlatformConfiguration,
   type CreateNote,
+  type Highlight,
 } from '@youversion/platform-core';
 import { useYVAuth } from '@youversion/platform-react-hooks';
 import { http, HttpResponse } from 'msw';
@@ -14,12 +15,18 @@ import spanish from '@/i18n/locales/es.json';
 import { globalHandlers } from '@/test/mocks/handlers';
 import mockPassages from '@/test/mock-data/passages.json';
 import {
+  clearPendingHighlight,
+  peekPendingHighlights,
+  stashPendingHighlight,
+} from '@/lib/pending-highlight';
+import {
   getBackgroundColorChannels,
   getColorChannels,
   verifyNativeBrowserKey,
+  waitForShadowContent,
   waitForShadowRoot,
 } from '@/test/storybook-dom';
-import { BibleReader } from './bible-reader';
+import { BibleReader, type BibleReaderRootProps } from './bible-reader';
 import { BibleReaderNavigation } from './bible-reader-navigation';
 import { YouVersionProvider } from './YouVersionProvider';
 
@@ -1132,7 +1139,11 @@ function stayOnAuthorizationHandoff() {
   );
 }
 
-function ParallelReaders() {
+function ParallelReaders({
+  disableAuthenticationOnReturn,
+}: {
+  disableAuthenticationOnReturn?: boolean;
+}) {
   const [callbackCount, setCallbackCount] = useState(0);
   return (
     <>
@@ -1159,7 +1170,12 @@ function ParallelReaders() {
         <div className="yv:grid yv:grid-cols-2 yv:h-[30rem]">
           {['First Reader', 'Second Reader'].map((label) => (
             <section key={label} aria-label={label} className="yv:min-h-0">
-              <BibleReader.Root defaultBook="JHN" defaultChapter="1" defaultVersionId={111}>
+              <BibleReader.Root
+                authenticationEnabled={!disableAuthenticationOnReturn || callbackCount === 0}
+                defaultBook="JHN"
+                defaultChapter="1"
+                defaultVersionId={111}
+              >
                 <BibleReader.Content />
               </BibleReader.Root>
             </section>
@@ -1168,6 +1184,27 @@ function ParallelReaders() {
       </YouVersionProvider>
     </>
   );
+}
+
+async function returnFromNoteAuthorization(canvasElement: HTMLElement) {
+  const signIn = stayOnAuthorizationHandoff();
+  try {
+    const page = within(canvasElement);
+    const second = page.getByRole('region', { name: 'Second Reader' });
+    const secondRoot = await waitForShadowRoot(second);
+    await selectVerses(secondRoot, [1, 4]);
+    const overlays = await readerOverlays(secondRoot);
+    const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
+    await userEvent.click(actions.getByRole('button', { name: 'Save' }));
+    await userEvent.click(await overlays.findByRole('button', { name: 'Yes Please' }));
+    await waitFor(() => expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull());
+    await userEvent.click(page.getByRole('button', { name: 'Return from sign-in' }));
+
+    await waitForReaderPage(canvasElement, 1);
+    return await waitForShadowRoot(page.getByRole('region', { name: 'Second Reader' }));
+  } finally {
+    signIn.mockRestore();
+  }
 }
 
 export const OAuthReturnsToTheInitiatingReader: Story = {
@@ -1181,32 +1218,33 @@ export const OAuthReturnsToTheInitiatingReader: Story = {
   ],
   render: () => <ParallelReaders />,
   play: withWritableSession(async ({ canvasElement }) => {
-    const signIn = stayOnAuthorizationHandoff();
-    try {
-      const page = within(canvasElement);
-      const second = page.getByRole('region', { name: 'Second Reader' });
-      const secondRoot = await waitForShadowRoot(second);
-      await selectVerses(secondRoot, [1, 4]);
-      const overlays = await readerOverlays(secondRoot);
-      const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
-      await userEvent.click(actions.getByRole('button', { name: 'Save' }));
-      await userEvent.click(await overlays.findByRole('button', { name: 'Yes Please' }));
-      await waitFor(() =>
-        expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull(),
-      );
-      await userEvent.click(page.getByRole('button', { name: 'Return from sign-in' }));
+    const returned = await returnFromNoteAuthorization(canvasElement);
+    const returnedOverlays = await readerOverlays(returned);
+    const note = await returnedOverlays.findByRole('dialog', { name: 'John 1:1, John 1:4' });
+    await waitFor(() => expect(note).toBeVisible());
+    const first = canvasElement.querySelector('section[aria-label="First Reader"]');
+    if (!first) throw new Error('The first Reader did not remount');
+    const firstRoot = await waitForShadowRoot(first);
+    await expect(firstRoot.querySelector('[role="dialog"]')).toBeNull();
+  }),
+};
 
-      await waitForReaderPage(canvasElement, 1);
-      const returned = await waitForShadowRoot(page.getByRole('region', { name: 'Second Reader' }));
-      const returnedOverlays = await readerOverlays(returned);
-      const note = await returnedOverlays.findByRole('dialog', { name: 'John 1:1, John 1:4' });
-      await waitFor(() => expect(note).toBeVisible());
-      const first = canvasElement.querySelector('section[aria-label="First Reader"]');
-      if (!first) throw new Error('The first Reader did not remount');
-      const firstRoot = await waitForShadowRoot(first);
-      await expect(firstRoot.querySelector('[role="dialog"]')).toBeNull();
+export const OAuthDoesNotResumeNotesInDisabledReader: Story = {
+  ...OAuthReturnsToTheInitiatingReader,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  render: () => <ParallelReaders disableAuthenticationOnReturn />,
+  play: withWritableSession(async ({ canvasElement }) => {
+    try {
+      const root = await returnFromNoteAuthorization(canvasElement);
+      // The restored account can open a new note with its existing grant.
+      await selectVerses(root, [2]);
+      const overlays = await readerOverlays(root);
+      const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
+      await userEvent.click(await actions.findByRole('button', { name: 'Save' }));
+      await expect(await overlays.findByRole('dialog', { name: 'John 1:2' })).toBeVisible();
+      await expect(overlays.queryByRole('dialog', { name: 'John 1:1, John 1:4' })).toBeNull();
     } finally {
-      signIn.mockRestore();
+      sessionStorage.removeItem('youversion-platform:pending-note');
     }
   }),
 };
@@ -1222,6 +1260,304 @@ export const NoBuiltInAuth: Story = {
     await waitFor(() => expect(actions.getByRole('button', { name: 'Copy' })).toBeVisible());
     await expect(actions.queryByRole('button', { name: 'Save' })).toBeNull();
     await expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull();
+  },
+};
+
+function AuthOptionReader(props: BibleReaderRootProps) {
+  return (
+    <div className="yv:h-screen">
+      <BibleReader.Root defaultBook="JHN" defaultChapter="1" defaultVersionId={111} {...props}>
+        <BibleReader.Content />
+        <BibleReader.Toolbar />
+      </BibleReader.Root>
+    </div>
+  );
+}
+
+function ToggleReaderAuthentication({ initiallyEnabled }: { initiallyEnabled?: boolean }) {
+  const [authenticationEnabled, setAuthenticationEnabled] = useState(initiallyEnabled);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setAuthenticationEnabled((enabled) => enabled === false)}
+      >
+        Toggle Reader authentication
+      </button>
+      <AuthOptionReader authenticationEnabled={authenticationEnabled} />
+    </>
+  );
+}
+
+export const ReaderAuthenticationCanBeDisabled: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [
+    async () => {
+      YouVersionPlatformConfiguration.clearAuthTokens();
+      return {};
+    },
+  ],
+  render: () => <ToggleReaderAuthentication />,
+  play: async ({ canvasElement }) => {
+    const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockResolvedValue(undefined);
+    try {
+      const root = await waitForShadowRoot(canvasElement);
+      const reader = within(await waitForShadowContent(root));
+      const toggle = within(canvasElement).getByRole('button', {
+        name: 'Toggle Reader authentication',
+      });
+      await userEvent.click(await reader.findByRole('button', { name: 'Sign in' }));
+      const overlays = await readerOverlays(root);
+      const menu = await overlays.findByRole('dialog', { name: 'Sign in' });
+      await expect(within(menu).getByRole('button', { name: 'Sign in' })).toBeVisible();
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'Sign in' })).toBeNull());
+
+      await selectVerses(root, [1]);
+      let actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
+      await userEvent.click(actions.getByRole('button', { name: 'Save' }));
+      await expect(await overlays.findByRole('button', { name: 'Yes Please' })).toBeVisible();
+
+      // A host state transition can occur while the Reader's modal traps focus.
+      toggle.click();
+      await waitFor(() =>
+        expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull(),
+      );
+      await expect(reader.queryByRole('button', { name: 'Sign in' })).toBeNull();
+      // Re-select when the dismissed modal closes the verse-actions popover.
+      const verse = await readerVerse(root, 1);
+      if (!verse.classList.contains('yv-v-selected')) await userEvent.click(verse);
+      actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
+      await expect(actions.queryByRole('button', { name: 'Save' })).toBeNull();
+      await expect(actions.queryByRole('group', { name: 'Highlight colors' })).toBeNull();
+      await expect(actions.getByRole('button', { name: 'Copy' })).toBeVisible();
+      await expect(actions.getByRole('button', { name: 'Share' })).toBeVisible();
+      await expect(reader.getByRole('button', { name: 'Next chapter' })).toBeEnabled();
+
+      await userEvent.click(toggle);
+      await expect(await reader.findByRole('button', { name: 'Sign in' })).toBeVisible();
+      await expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull();
+      await expect(signIn).not.toHaveBeenCalled();
+
+      const signInStarted = deferred<void>();
+      const releaseSignIn = deferred<void>();
+      const redirectAllowed = deferred<boolean>();
+      signIn.mockImplementationOnce(async (_url, _scopes, _permissions, beforeRedirect) => {
+        signInStarted.resolve();
+        await releaseSignIn.promise;
+        try {
+          beforeRedirect?.('mock-authorization-state');
+          redirectAllowed.resolve(true);
+        } catch (error) {
+          redirectAllowed.resolve(false);
+          throw error;
+        }
+      });
+      try {
+        await userEvent.click(reader.getByRole('button', { name: 'Sign in' }));
+        const reopenedMenu = await overlays.findByRole('dialog', { name: 'Sign in' });
+        await userEvent.click(within(reopenedMenu).getByRole('button', { name: 'Sign in' }));
+        await signInStarted.promise;
+        toggle.click();
+        await waitFor(() => expect(reader.queryByRole('button', { name: 'Sign in' })).toBeNull());
+        releaseSignIn.resolve();
+        await expect(await redirectAllowed.promise).toBe(false);
+      } finally {
+        releaseSignIn.resolve();
+      }
+    } finally {
+      signIn.mockRestore();
+    }
+  },
+};
+
+export const DisabledAuthenticationUsesExistingGrants: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: writableSession,
+  render: () => <AuthOptionReader authenticationEnabled={false} />,
+  play: withWritableSession(async ({ canvasElement }) => {
+    const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockResolvedValue(undefined);
+    try {
+      const root = await waitForShadowRoot(canvasElement);
+      const reader = within(await waitForShadowContent(root));
+      await selectVerses(root, [1]);
+      const overlays = await readerOverlays(root);
+      const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
+      await expect(reader.queryByTestId('user-menu-trigger')).toBeNull();
+      await expect(actions.queryByRole('group', { name: 'Highlight colors' })).toBeNull();
+      const saved = deferred<NoteRequest>();
+      getWorker().use(
+        http.post<never, NoteRequest>('*/v1/notes', async ({ request }) => {
+          const body = await request.json();
+          saved.resolve(body);
+          return noteResponse(body);
+        }),
+      );
+      const { composer } = await openComposer(root, 'John 1:1');
+      await userEvent.click(composer.getByRole('button', { name: 'Save' }));
+      await expect(await saved.promise).toMatchObject({
+        passage: { bible_id: 111, passage_id: 'JHN.1.1' },
+      });
+      await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+
+      await selectVerses(root, [2]);
+      const { composer: rejected } = await openComposer(root, 'John 1:2');
+      let deniedWrites = 0;
+      getWorker().use(
+        http.post('*/v1/notes', () => {
+          deniedWrites += 1;
+          return HttpResponse.json({}, { status: 403 });
+        }),
+      );
+      await userEvent.click(rejected.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(rejected.getByRole('alert')).toBeVisible());
+      await userEvent.click(rejected.getByRole('button', { name: 'Save' }));
+      await expect(rejected.getByRole('alert')).toBeVisible();
+      await expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull();
+      await expect(signIn).not.toHaveBeenCalled();
+      await expect(deniedWrites).toBe(1);
+    } finally {
+      signIn.mockRestore();
+    }
+  }),
+};
+
+export const HighlightPermissionCannotReopenDisabledAuthentication: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [
+    async () => {
+      const loaded = await prepareCallback();
+      const url = new URL(location.href);
+      url.searchParams.set('granted_permissions', 'highlights');
+      history.replaceState(history.state, '', url);
+      stashPendingHighlight({
+        versionId: 111,
+        book: 'JHN',
+        chapter: '1',
+        verses: [4],
+        color: 'ffec5b',
+        timestamp: Date.now(),
+      });
+      return loaded;
+    },
+  ],
+  parameters: {
+    msw: {
+      handlers: [
+        http.get('*/v1/highlights', () => highlightPage({ ...yellow, passage_id: 'JHN.1.3' })),
+        ...writableSession.msw.handlers,
+      ],
+    },
+  },
+  render: () => <ToggleReaderAuthentication initiallyEnabled={false} />,
+  play: withWritableSession(async ({ canvasElement }) => {
+    type HighlightRequest = { highlight: { bible_id: number; passage_id: string; color: string } };
+    const created = deferred<HighlightRequest['highlight']>();
+    getWorker().use(
+      http.post<never, HighlightRequest>('*/v1/highlights', async ({ request }) => {
+        const { highlight } = await request.json();
+        created.resolve(highlight);
+        return HttpResponse.json(highlight, { status: 201 });
+      }),
+    );
+    const root = await waitForShadowRoot(canvasElement);
+    await selectVerses(root, [3]);
+    const overlays = await readerOverlays(root);
+    await expect(
+      await overlays.findByRole('button', { name: /^(Remove \w+|Clear) highlight$/ }),
+    ).toBeVisible();
+    await selectVerses(root, [3]);
+    await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+    await selectVerses(root, [1]);
+    const applyColor = /^(Add \w+|Apply) highlight$/;
+    const swatches = await overlays.findAllByRole('button', { name: applyColor });
+    await expect(peekPendingHighlights()).toEqual([expect.objectContaining({ verses: [4] })]);
+    clearPendingHighlight();
+    await userEvent.click(swatches[0]!);
+    const result = await created.promise;
+    await expect(result).toMatchObject({ bible_id: 111, passage_id: 'JHN.1.1' });
+    await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+
+    getWorker().use(http.post('*/v1/highlights', () => HttpResponse.json({}, { status: 403 })));
+    await selectVerses(root, [2]);
+    await userEvent.click((await overlays.findAllByRole('button', { name: applyColor }))[0]!);
+    await waitFor(() =>
+      expect(YouVersionPlatformConfiguration.hasPermission('highlights')).toBe(false),
+    );
+    await selectVerses(root, [2]);
+    const actions = await overlays.findByRole('dialog', { name: 'Verse actions' });
+    await expect(within(actions).queryByRole('group', { name: 'Highlight colors' })).toBeNull();
+    await expect(overlays.queryByRole('button', { name: 'Continue' })).toBeNull();
+
+    const mintStarted = deferred<void>();
+    const releaseMint = deferred<void>();
+    getWorker().use(
+      http.post('*/data-exchange/token', async () => {
+        mintStarted.resolve();
+        await releaseMint.promise;
+        return HttpResponse.json({ token: 'mock-consent-token' }, { status: 201 });
+      }),
+    );
+    const toggle = within(canvasElement).getByRole('button', {
+      name: 'Toggle Reader authentication',
+    });
+    try {
+      // Host state changes independently of where the Reader has moved focus.
+      toggle.click();
+      await userEvent.click((await overlays.findAllByRole('button', { name: applyColor }))[0]!);
+      await userEvent.click(await overlays.findByRole('button', { name: 'Continue' }));
+      await mintStarted.promise;
+      const originalLocation = location.href;
+      toggle.click();
+      releaseMint.resolve();
+      await waitFor(() => expect(YouVersionPlatformConfiguration.dataExchangeInitiator).toBeNull());
+      await expect(location.href).toBe(originalLocation);
+      await waitFor(() => expect(overlays.queryByRole('button', { name: 'Continue' })).toBeNull());
+    } finally {
+      releaseMint.resolve();
+    }
+  }),
+};
+
+export const DisabledAuthenticationKeepsHostHighlights: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  render: function HostHighlights() {
+    const [signInRequested, setSignInRequested] = useState(false);
+    const [highlights, setHighlights] = useState<Highlight[]>([]);
+    return (
+      <>
+        {signInRequested && <output>Host sign-in requested</output>}
+        <AuthOptionReader
+          authenticationEnabled={false}
+          highlights={highlights}
+          onSignInPress={() => setSignInRequested(true)}
+          onHighlightApply={({ passageIds, color, versionId }) =>
+            setHighlights(
+              passageIds.map((passage_id) => ({ passage_id, color, version_id: versionId })),
+            )
+          }
+          onHighlightRemove={() => setHighlights([])}
+        />
+      </>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const reader = within(await waitForShadowContent(root));
+    await expect(reader.queryByRole('button', { name: 'Sign in' })).toBeNull();
+    await selectVerses(root, [1]);
+    const overlays = await readerOverlays(root);
+    await userEvent.click(
+      (await overlays.findAllByRole('button', { name: /^(Add \w+|Apply) highlight$/ }))[0]!,
+    );
+    await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+    await selectVerses(root, [1]);
+    await userEvent.click(
+      await overlays.findByRole('button', { name: /^(Remove \w+|Clear) highlight$/ }),
+    );
+    await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+    await expect(within(canvasElement).queryByRole('status')).toBeNull();
   },
 };
 
@@ -1306,6 +1642,7 @@ export const HostTakesOverSignIn: Story = {
         expect.any(String),
         ['profile', 'read_notes', 'write_notes'],
         undefined,
+        expect.any(Function),
       );
 
       const takeOver = await page.findByRole('button', { name: 'Use host sign-in' });

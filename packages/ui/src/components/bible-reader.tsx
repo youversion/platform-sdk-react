@@ -132,6 +132,12 @@ export type RootProps = BibleReaderSettingsProps & {
    */
   defaultLanguageId?: string;
   onLanguageChange?: (languageId: string) => void;
+  /**
+   * Allows Reader account controls and sign-in and permission flows. Defaults to `true`.
+   * Set to `false` to hide these entry points and use only existing grants for
+   * server-backed Highlights and Notes. Host-controlled highlights keep working.
+   */
+  authenticationEnabled?: boolean;
   onSignInPress?: () => void;
   onSignOutPress?: () => void;
   /**
@@ -291,6 +297,7 @@ function Root({
   languageId,
   defaultLanguageId,
   onLanguageChange,
+  authenticationEnabled = true,
   onSignInPress,
   onSignOutPress,
   onCopy,
@@ -309,6 +316,17 @@ function Root({
   children,
 }: RootProps) {
   const interfaceDirection = useInterfaceDirection();
+  const authenticationSignal = useRef<AbortSignal | undefined>(undefined);
+  const getAuthenticationSignal = useCallback(() => authenticationSignal.current, []);
+  useLayoutEffect(() => {
+    if (!authenticationEnabled) return;
+    const controller = new AbortController();
+    authenticationSignal.current = controller.signal;
+    return () => {
+      controller.abort();
+      authenticationSignal.current = undefined;
+    };
+  }, [authenticationEnabled]);
   // Latched at first mount: a transient `undefined` on a controlled reader must
   // render as "no highlights", never fall through to the self-contained path.
   const isHighlightsControlled = useHighlightsControlledLatch(highlights, 'BibleReader.Root');
@@ -452,6 +470,8 @@ function Root({
     languageId,
     defaultLanguageId,
     onLanguageChange,
+    authenticationEnabled,
+    getAuthenticationSignal,
     onSignInPress,
     onSignOutPress,
     onCopy,
@@ -504,6 +524,8 @@ function Content() {
     onFootnotePress,
     onCopy,
     onShare,
+    authenticationEnabled,
+    getAuthenticationSignal,
     onSignInPress,
     highlights,
     isHighlightsControlled,
@@ -611,7 +633,9 @@ function Content() {
     verseFocusRestoreTargetRef.current = null;
     return target;
   }, []);
-  const [highlightRedirectPending, setHighlightRedirectPending] = useState(false);
+  const [highlightRedirectSignal, setHighlightRedirectSignal] = useState<AbortSignal>();
+  const highlightRedirectPending =
+    authenticationEnabled && highlightRedirectSignal?.aborted === false;
   const lastSelectionRef = useRef<number[]>([]);
   const highlightRedirectRef = useRef({
     onStarted: () => undefined,
@@ -650,6 +674,8 @@ function Content() {
     book,
     chapter,
     retainedScope: isHighlightsControlled ? null : retainedChapter,
+    authenticationEnabled,
+    getAuthenticationSignal,
     hostOwnsSignIn: !!onSignInPress,
     controlled: isHighlightsControlled
       ? {
@@ -675,6 +701,7 @@ function Content() {
   const notes = useBibleReaderNote({
     reader: scrollContainerRef,
     enabled: verseActions !== 'none' && (!verseActionItems || !!includeSave),
+    authenticationEnabled,
     hostOwnsSignIn: !!onSignInPress,
     onSaved: (selection) => {
       clearNoteSelection(selection);
@@ -1039,11 +1066,11 @@ function Content() {
 
   highlightRedirectRef.current = {
     onStarted: () => {
-      setHighlightRedirectPending(false);
+      setHighlightRedirectSignal(undefined);
       closeAndClearSelection();
     },
     onFailed: () => {
-      setHighlightRedirectPending(false);
+      setHighlightRedirectSignal(undefined);
     },
   };
 
@@ -1070,7 +1097,9 @@ function Content() {
   function confirmHighlightPrompt(confirm: () => void) {
     // Hide the menu without dropping the selection. The selection clears only
     // after the redirect promise fulfills. If it rejects, the menu comes back.
-    setHighlightRedirectPending(true);
+    const signal = getAuthenticationSignal();
+    if (!authenticationEnabled || !signal || signal.aborted) return;
+    setHighlightRedirectSignal(signal);
     confirm();
   }
 

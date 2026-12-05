@@ -102,6 +102,8 @@ type WriteResult = {
  * sees the current closures.
  */
 export type HighlightServices = {
+  authenticationEnabled?: boolean;
+  getAuthenticationSignal?: () => AbortSignal | undefined;
   createHighlight: (data: {
     version_id: number;
     passage_id: string;
@@ -112,8 +114,8 @@ export type HighlightServices = {
   hasHighlightsPermission: () => boolean;
   invalidateHighlightsPermission: () => void;
   consumeDataExchangeReturn: () => { status: DataExchangeStatus } | null;
-  startSignInForHighlights: () => Promise<void>;
-  startDataExchangeForHighlights: () => Promise<void>;
+  startSignInForHighlights: (signal?: AbortSignal) => Promise<void>;
+  startDataExchangeForHighlights: (signal?: AbortSignal) => Promise<void>;
   /** The redirect promise fulfilled. The page is leaving, or about to. */
   onAuthRedirectStarted?: () => void;
   /** The redirect promise rejected. The reader is still on the page. */
@@ -172,6 +174,7 @@ export type HighlightsEvent =
   | { type: 'DECLINE_SIGN_IN' }
   | { type: 'CONFIRM_PERMISSION' }
   | { type: 'CANCEL_PERMISSION' }
+  | { type: 'AUTH_REDIRECT_SETTLED' }
   | { type: 'DISCARD_AUTHORIZATION' }
   | { type: 'ENQUEUE'; op: WriteOp }
   | { type: 'PERMISSION_LOST' };
@@ -182,6 +185,30 @@ type MachineActionEvent = HighlightsEvent | ProcessWriteDoneEvent;
 function writeResultFromActionEvent(event: MachineActionEvent): WriteResult | undefined {
   if (!('output' in event)) return undefined;
   return event.output;
+}
+
+async function startHighlightRedirect(
+  services: HighlightServicesRef,
+  kind: 'sign-in' | 'data exchange',
+  onSettled: () => void,
+): Promise<void> {
+  const current = services.current;
+  const signal = current.getAuthenticationSignal?.();
+  const start =
+    kind === 'sign-in' ? current.startSignInForHighlights : current.startDataExchangeForHighlights;
+  try {
+    await start(signal);
+  } catch (error) {
+    if (signal?.aborted) return;
+    console.error(`[YouVersion SDK] Failed to start ${kind} for highlights`, error);
+    clearPendingHighlight();
+    onSettled();
+    services.current.onAuthRedirectFailed?.();
+    return;
+  }
+  if (signal?.aborted) return;
+  onSettled();
+  services.current.onAuthRedirectStarted?.();
 }
 
 // ── Error boundary + helpers (module-level, reused by the write actor) ────────
@@ -308,6 +335,10 @@ const processWrite = fromPromise<WriteResult, { services: HighlightServicesRef; 
   async ({ input }) => {
     const svc = input.services.current;
     const { op } = input;
+    // The preceding write can invalidate permission while this write waits in the queue.
+    if (svc.authenticationEnabled === false && !svc.hasHighlightsPermission()) {
+      return { op, failures: [], failedVerses: op.verses, succeededVerses: [] };
+    }
     const failures: BibleReaderHighlightError[] = [];
     const failedVerses: number[] = [];
     const succeededVerses: number[] = [];
@@ -388,6 +419,8 @@ export const bibleReaderHighlightsMachine = setup({
       event.type === 'SCOPE_CHANGED' && !scopesEqual(context.scope, event.scope),
     queueHasWork: ({ context }) => context.queue.length > 0,
     signedOut: ({ context }) => !context.isAuthenticated,
+    authorizationDisabled: ({ context }) =>
+      context.services.current.authenticationEnabled === false,
 
     // ── TAP_COLOR fork ──
     tapInert: ({ event }) =>
@@ -497,7 +530,8 @@ export const bibleReaderHighlightsMachine = setup({
     }),
 
     consumeDataExchangeOnce: assign(({ context }) => {
-      if (context.dataExchangeConsumed) return {};
+      if (context.dataExchangeConsumed || context.services.current.authenticationEnabled === false)
+        return {};
       const returned = context.services.current.consumeDataExchangeReturn();
       // Act on a decline/failure the moment the return is consumed — BEFORE the
       // auth gate. The shipped auth provider hydrates asynchronously, so this
@@ -555,6 +589,8 @@ export const bibleReaderHighlightsMachine = setup({
     startRemoveWrite: enqueueActions(({ enqueue, context, event }) => {
       if (event.type !== 'REMOVE') return;
       if (!context.isAuthenticated) return; // nothing rendered to remove when signed out
+      const services = context.services.current;
+      if (services.authenticationEnabled === false && !services.hasHighlightsPermission()) return;
       const color = event.color.toLowerCase();
       const rendered = selectHighlightedVerses(context.serverColors, context.overlay);
       const targetVerses = event.verses.filter((verse) => rendered[verse] === color);
@@ -637,6 +673,8 @@ export const bibleReaderHighlightsMachine = setup({
       const settled = writeResultFromActionEvent(event);
       if (!settled) return;
       const { op, failures, failedVerses, succeededVerses } = settled;
+      const permissionDenied = failures.some(isPermissionError);
+      const authorizationEnabled = context.services.current.authenticationEnabled !== false;
 
       // Ownership must come from the context BEFORE the assign below runs —
       // the assign releases this op's claims, so a later read would always
@@ -669,13 +707,15 @@ export const bibleReaderHighlightsMachine = setup({
       // Exactly one GET per settled batch, success or failure — this is what
       // reconciles partial successes to server truth now that the hooks layer no
       // longer auto-refetches per write.
-      enqueue(({ context: current }) => current.services.current.refetch());
+      const services = context.services.current;
+      if (authorizationEnabled || (!permissionDenied && services.hasHighlightsPermission())) {
+        enqueue(({ context: current }) => current.services.current.refetch());
+      }
 
       if (failures.length === 0) return;
 
       enqueue(() => logWriteFailures(failures, op.color));
 
-      const permissionDenied = failures.some(isPermissionError);
       if (permissionDenied) {
         // Server says the permission is gone (or never applied): invalidate the
         // optimistic cache. Server truth wins.
@@ -691,7 +731,7 @@ export const bibleReaderHighlightsMachine = setup({
         // A disowned op belongs to a previous account, scope, or session — its
         // 401/403 must not stash the old account's highlight or open the
         // permission dialog over whoever is signed in now.
-        if (op.kind === 'apply' && ownsAnyVerse) {
+        if (authorizationEnabled && op.kind === 'apply' && ownsAnyVerse) {
           // Keep this highlight pending and re-prompt the just-in-time dialog.
           // Append (not replace): a sibling batch that already lost permission may
           // hold a different color/verses, and both intents must survive the grant.
@@ -709,30 +749,14 @@ export const bibleReaderHighlightsMachine = setup({
     }),
 
     // ── Dialog side effects (fire-and-forget redirects, matching the hook) ──
-    startSignIn: ({ context }) => {
-      void context.services.current.startSignInForHighlights().then(
-        () => {
-          context.services.current.onAuthRedirectStarted?.();
-        },
-        (error) => {
-          console.error('[YouVersion SDK] Failed to start sign-in for highlights', error);
-          clearPendingHighlight();
-          context.services.current.onAuthRedirectFailed?.();
-        },
-      );
-    },
-    startDataExchange: ({ context }) => {
-      void context.services.current.startDataExchangeForHighlights().then(
-        () => {
-          context.services.current.onAuthRedirectStarted?.();
-        },
-        (error) => {
-          console.error('[YouVersion SDK] Failed to start data exchange for highlights', error);
-          clearPendingHighlight();
-          context.services.current.onAuthRedirectFailed?.();
-        },
-      );
-    },
+    startSignIn: ({ context, self }) =>
+      void startHighlightRedirect(context.services, 'sign-in', () =>
+        self.send({ type: 'AUTH_REDIRECT_SETTLED' }),
+      ),
+    startDataExchange: ({ context, self }) =>
+      void startHighlightRedirect(context.services, 'data exchange', () =>
+        self.send({ type: 'AUTH_REDIRECT_SETTLED' }),
+      ),
     clearPending: () => clearPendingHighlight(),
   },
 }).createMachine({
@@ -792,6 +816,7 @@ export const bibleReaderHighlightsMachine = setup({
             TAP_COLOR: [
               { guard: 'tapInert', actions: 'setOutcomeNoop' },
               { guard: 'tapCanWrite', target: '.idle', actions: 'startApplyWrite' },
+              { guard: 'authorizationDisabled', actions: 'setOutcomeNoop' },
               { guard: 'tapNeedsSignIn', target: '.signInDialog', actions: 'stashPendingTap' },
               { target: '.permissionDialog', actions: 'stashPendingTap' },
             ],
@@ -801,6 +826,7 @@ export const bibleReaderHighlightsMachine = setup({
             resuming: {
               entry: 'consumeDataExchangeOnce',
               always: [
+                { guard: 'authorizationDisabled', target: 'idle' },
                 { guard: 'noPending', target: 'idle' },
                 { guard: 'pendingNotAuthed', target: 'awaitingAuth' },
                 {
@@ -815,6 +841,7 @@ export const bibleReaderHighlightsMachine = setup({
               // Wait for the authenticated flip, then resolve the pending intent.
               // No self-target: when still unauthenticated, none match and we stay.
               always: [
+                { guard: 'authorizationDisabled', target: 'idle', actions: 'clearPending' },
                 { guard: 'noPending', target: 'idle' },
                 {
                   guard: 'pendingAuthedHasPermission',
@@ -825,9 +852,17 @@ export const bibleReaderHighlightsMachine = setup({
               ],
             },
             idle: {},
+            redirecting: {
+              always: [{ guard: 'authorizationDisabled', target: 'idle', actions: 'clearPending' }],
+              on: { AUTH_REDIRECT_SETTLED: { target: 'idle' } },
+            },
             signInDialog: {
+              always: [{ guard: 'authorizationDisabled', target: 'idle', actions: 'clearPending' }],
               on: {
-                CONFIRM_SIGN_IN: { target: 'idle', actions: 'startSignIn' },
+                CONFIRM_SIGN_IN: [
+                  { guard: 'authorizationDisabled', target: 'idle', actions: 'clearPending' },
+                  { target: 'redirecting', actions: 'startSignIn' },
+                ],
                 DECLINE_SIGN_IN: { target: 'idle', actions: 'clearPending' },
               },
             },
@@ -839,9 +874,15 @@ export const bibleReaderHighlightsMachine = setup({
               // AUTH_CHANGED updates isAuthenticated, then this always fires).
               // permissionDialog is only ever entered while authenticated, so
               // this guard never misfires on entry.
-              always: [{ guard: 'signedOut', target: 'idle', actions: 'clearPending' }],
+              always: [
+                { guard: 'authorizationDisabled', target: 'idle', actions: 'clearPending' },
+                { guard: 'signedOut', target: 'idle', actions: 'clearPending' },
+              ],
               on: {
-                CONFIRM_PERMISSION: { target: 'idle', actions: 'startDataExchange' },
+                CONFIRM_PERMISSION: [
+                  { guard: 'authorizationDisabled', target: 'idle', actions: 'clearPending' },
+                  { target: 'redirecting', actions: 'startDataExchange' },
+                ],
                 CANCEL_PERMISSION: { target: 'idle', actions: 'clearPending' },
               },
             },
