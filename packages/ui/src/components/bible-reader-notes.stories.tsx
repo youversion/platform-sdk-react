@@ -2724,7 +2724,12 @@ export const ExplicitSignOutClearsTheRecoveredDraft: Story = {
       name: 'Sign out the pending session',
     });
     await waitFor(() => expect(signOut).toBeEnabled());
-    await userEvent.click(signOut);
+    await selectVerses(root, [1, 4, 2]);
+    const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
+    await userEvent.click(actions.getByRole('button', { name: 'Save' }));
+    await expect(await overlays.findByRole('button', { name: 'Yes Please' })).toBeVisible();
+    // Sign-out can originate outside the modal, such as in another browser tab.
+    signOut.click();
 
     const frame = canvasElement.ownerDocument.createElement('iframe');
     frame.hidden = true;
@@ -2740,6 +2745,9 @@ export const ExplicitSignOutClearsTheRecoveredDraft: Story = {
       );
       storage.setItem('userInfo', JSON.stringify({ id: ownerId, name: 'Reader' }));
       await waitFor(() => expect(signOut).toBeDisabled());
+      await userEvent.click(overlays.getByRole('button', { name: 'No Thanks' }));
+      const otherVerse = await readerVerse(root, 2);
+      if (otherVerse.classList.contains('yv-v-selected')) await userEvent.click(otherVerse);
       for (const verseNumber of [1, 4]) {
         const verse = await readerVerse(root, verseNumber);
         if (!verse.classList.contains('yv-v-selected')) await userEvent.click(verse);

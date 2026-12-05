@@ -321,21 +321,22 @@ export function useBibleReaderNote({
     lastAccountRevision.current = accountRevision;
     if (authLoading && !accountChanged) return;
     const active = currentFlow.current;
-    const draft = active?.draft ?? retainedDraft.current;
-    if (
-      draft?.ownerId &&
+    const retained = retainedDraft.current;
+    const isInvalidated = (draft: NoteDraft | null | undefined): boolean =>
+      !!draft?.ownerId &&
       (accountChanged ||
         !matchesDraftOwner(
           draft.ownerId,
           account,
           draftAuthorizationState.current,
           oauthFailedCallbackState,
-        ))
-    ) {
-      retainedDraft.current = null;
+        ));
+    if (retained && isInvalidated(retained)) retainedDraft.current = null;
+    const invalidated = active ? active.draft : retained;
+    if (invalidated && isInvalidated(invalidated)) {
       draftAuthorizationState.current = null;
       show(null);
-      latest.current.onInvalidated(draft.selection);
+      latest.current.onInvalidated(invalidated.selection);
       return;
     }
     if (!canAuthorize && active?.phase === 'authorize') restoreAfterAuthorization(active);
