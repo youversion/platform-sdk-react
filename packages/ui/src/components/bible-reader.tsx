@@ -699,8 +699,8 @@ function Content() {
   });
 
   // Color row: controlled mode always shows it (YPE-3705 bypasses HIGHLIGHTS_LIVE).
-  // Self-contained needs the live flag AND an auth provider — without a provider
-  // the machine is inert (taps noop), so hide dead swatches for copy/share-only.
+  // Server-backed swatches require the feature flag and auth provider. Without
+  // Reader authentication, they also require a session with the highlights grant.
   // Copy / Share are always available.
   const highlightsEnabled = isHighlightsControlled || (isHighlightsLive() && highlightsInteractive);
   // Copy shown to the sign-in dialog. Falls back to a neutral label when the

@@ -642,9 +642,9 @@ export const bibleReaderHighlightsMachine = setup({
     /**
      * Per-sub-write settlement of a finished batch: succeeded verses register for
      * reconciliation (overlay holds until a fetch reflects the write), failed
-     * verses revert (only if still owned by this op's token), exactly one refetch
-     * fires, and failures route by status (401/403 → invalidate + maybe re-prompt;
-     * network/5xx → revert overlay only).
+     * verses revert (only if still owned by this op's token). A batch refreshes
+     * once when this Reader can still read highlights. Permission errors
+     * invalidate the grant and can prompt for authorization when enabled.
      */
     settleWrite: enqueueActions(({ enqueue, context, event }) => {
       // Wired only to the processWrite `onDone`, which delivers WriteResult via output.

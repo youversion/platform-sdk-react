@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import {
+  NotesClient,
   YouVersionAPIUsers,
   YouVersionPlatformConfiguration,
   type CreateNote,
@@ -912,7 +913,12 @@ export const WritePermissionChangesWhileEditing: Story = {
 
 function ReaderPage({ version }: { version: number }) {
   const [mountedVersion] = useState(version);
-  return <output aria-label="Reader page">{mountedVersion}</output>;
+  const { auth } = useYVAuth();
+  return (
+    <output aria-label="Reader page" data-authenticated={!auth.isLoading && auth.isAuthenticated}>
+      {mountedVersion}
+    </output>
+  );
 }
 
 function waitForReaderPage(container: HTMLElement, version: number) {
@@ -1239,6 +1245,14 @@ export const OAuthDoesNotResumeNotesInDisabledReader: Story = {
   play: withWritableSession(async ({ canvasElement }) => {
     try {
       const root = await returnFromNoteAuthorization(canvasElement);
+      await waitFor(() =>
+        expect(within(canvasElement).getByLabelText('Reader page')).toHaveAttribute(
+          'data-authenticated',
+          'true',
+        ),
+      );
+      await expect(root.querySelector('[role="dialog"]')).toBeNull();
+      await expect(root.querySelector('.yv-v-selected')).toBeNull();
       // The restored account can open a new note with its existing grant.
       await selectVerses(root, [2]);
       const overlays = await readerOverlays(root);
@@ -1324,7 +1338,19 @@ export const ReaderAuthenticationIsFixedAtMount: Story = {
     );
   },
   play: async ({ canvasElement }) => {
-    const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockResolvedValue(undefined);
+    const releaseSignIn = deferred<void>();
+    const signInFinished = deferred<boolean>();
+    const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockImplementation(
+      async (_url, _scopes, _permissions, beforeRedirect) => {
+        await releaseSignIn.promise;
+        try {
+          beforeRedirect?.('mount-fixed-sign-in');
+          signInFinished.resolve(true);
+        } catch {
+          signInFinished.resolve(false);
+        }
+      },
+    );
     try {
       const host = within(canvasElement);
       const toggle = await host.findByRole('button', { name: 'Toggle Reader authentication prop' });
@@ -1355,11 +1381,18 @@ export const ReaderAuthenticationIsFixedAtMount: Story = {
         expect(enabledOverlays.queryByRole('button', { name: 'Yes Please' })).toBeNull(),
       );
 
+      await userEvent.click(enabled.getByRole('button', { name: 'Sign in' }));
+      const signInMenu = within(await enabledOverlays.findByRole('dialog', { name: 'Sign in' }));
+      await userEvent.click(signInMenu.getByRole('button', { name: 'Sign in' }));
+      await expect(signIn).toHaveBeenCalledTimes(1);
+
       await userEvent.click(remount);
       await waitFor(() => expect(enabledRoot.host.isConnected).toBe(false));
       const disabledRoot = await waitForShadowRoot(canvasElement);
       const disabled = within(await waitForShadowContent(disabledRoot));
       await expect(disabled.queryByRole('button', { name: 'Sign in' })).toBeNull();
+      releaseSignIn.resolve();
+      await expect(await signInFinished.promise).toBe(true);
       await userEvent.click(toggle);
       await expect(disabled.queryByRole('button', { name: 'Sign in' })).toBeNull();
 
@@ -1377,7 +1410,7 @@ export const ReaderAuthenticationIsFixedAtMount: Story = {
       await expect(host.getByLabelText('Shared reference')).toHaveTextContent('John 1:1');
       await userEvent.click(disabled.getByRole('button', { name: 'Next chapter' }));
       await expect(await disabled.findByText('The wedding at Cana.')).toBeVisible();
-      await expect(signIn).not.toHaveBeenCalled();
+      await expect(signIn).toHaveBeenCalledTimes(1);
 
       await userEvent.click(remount);
       await waitFor(() => expect(disabledRoot.host.isConnected).toBe(false));
@@ -1386,6 +1419,7 @@ export const ReaderAuthenticationIsFixedAtMount: Story = {
       );
       await expect(await enabledAgain.findByRole('button', { name: 'Sign in' })).toBeVisible();
     } finally {
+      releaseSignIn.resolve();
       signIn.mockRestore();
     }
   },
@@ -1408,6 +1442,7 @@ export const DisabledAuthenticationUsesExistingGrants: Story = {
   },
   play: withWritableSession(async ({ canvasElement }) => {
     const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockResolvedValue(undefined);
+    const createNote = spyOn(NotesClient.prototype, 'createNote');
     try {
       const root = await waitForShadowRoot(canvasElement);
       const reader = within(await waitForShadowContent(root));
@@ -1434,20 +1469,15 @@ export const DisabledAuthenticationUsesExistingGrants: Story = {
 
       await selectVerses(root, [2]);
       const { composer: rejected } = await openComposer(root, 'John 1:2');
-      let deniedWrites = 0;
-      getWorker().use(
-        http.post('*/v1/notes', () => {
-          deniedWrites += 1;
-          return HttpResponse.json({}, { status: 403 });
-        }),
-      );
+      getWorker().use(http.post('*/v1/notes', () => HttpResponse.json({}, { status: 403 })));
       await userEvent.click(rejected.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(rejected.getByRole('alert')).toBeVisible());
+      await expect(createNote).toHaveBeenCalledTimes(2);
       await userEvent.click(rejected.getByRole('button', { name: 'Save' }));
       await expect(rejected.getByRole('alert')).toBeVisible();
       await expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull();
       await expect(signIn).not.toHaveBeenCalled();
-      await expect(deniedWrites).toBe(1);
+      await expect(createNote).toHaveBeenCalledTimes(2);
 
       // The host can change the account while the Reader composer has focus.
       signOut.click();
@@ -1458,10 +1488,13 @@ export const DisabledAuthenticationUsesExistingGrants: Story = {
       );
       await expect(signedOutActions.queryByRole('button', { name: 'Save' })).toBeNull();
     } finally {
+      createNote.mockRestore();
       signIn.mockRestore();
     }
   }),
 };
+
+type HighlightRequest = { highlight: { bible_id: number; passage_id: string; color: string } };
 
 export const HighlightPermissionCannotReopenDisabledAuthentication: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
@@ -1490,7 +1523,16 @@ export const HighlightPermissionCannotReopenDisabledAuthentication: Story = {
         color: 'ffec5b',
         timestamp: Date.now(),
       });
-      return { originalNotesCallbackUrl };
+      const postedHighlights: HighlightRequest['highlight'][] = [];
+      getWorker().use(
+        http.post<never, HighlightRequest>('*/v1/highlights', async ({ request }) => {
+          const { highlight } = await request.json();
+          postedHighlights.push(highlight);
+          if (highlight.passage_id === 'JHN.1.2') return HttpResponse.json({}, { status: 403 });
+          return HttpResponse.json(highlight, { status: 201 });
+        }),
+      );
+      return { originalNotesCallbackUrl, postedHighlights };
     },
   ],
   parameters: {
@@ -1502,57 +1544,60 @@ export const HighlightPermissionCannotReopenDisabledAuthentication: Story = {
     },
   },
   render: () => <AuthOptionReader authenticationEnabled={false} />,
-  play: withWritableSession(async ({ canvasElement }) => {
-    type HighlightRequest = { highlight: { bible_id: number; passage_id: string; color: string } };
-    const created = deferred<HighlightRequest['highlight']>();
-    const deleted = deferred<string | null>();
-    getWorker().use(
-      http.delete('*/v1/highlights/JHN.1.3', ({ request }) => {
-        deleted.resolve(new URL(request.url).searchParams.get('bible_id'));
-        return new HttpResponse(null, { status: 204 });
-      }),
-      http.post<never, HighlightRequest>('*/v1/highlights', async ({ request }) => {
-        const { highlight } = await request.json();
-        created.resolve(highlight);
-        return HttpResponse.json(highlight, { status: 201 });
-      }),
-    );
-    const root = await waitForShadowRoot(canvasElement);
-    await waitFor(() =>
-      expect(YouVersionPlatformConfiguration.hasPermission('highlights')).toBe(true),
-    );
-    await expect(YouVersionPlatformConfiguration.dataExchangeInitiator).toBeNull();
-    const params = new URL(location.href).searchParams;
-    await expect(params.has('data_exchange_status')).toBe(false);
-    await expect(params.has('granted_permissions')).toBe(false);
-    await expect(params.get('reader_state')).toBe('retained');
-    await selectVerses(root, [3]);
-    const overlays = await readerOverlays(root);
-    await userEvent.click(
-      await overlays.findByRole('button', { name: /^(Remove \w+|Clear) highlight$/ }),
-    );
-    await expect(await deleted.promise).toBe('111');
-    await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
-    await selectVerses(root, [1]);
-    const applyColor = /^(Add \w+|Apply) highlight$/;
-    const swatches = await overlays.findAllByRole('button', { name: applyColor });
-    await expect(peekPendingHighlights()).toEqual([expect.objectContaining({ verses: [4] })]);
-    clearPendingHighlight();
-    await userEvent.click(swatches[0]!);
-    const result = await created.promise;
-    await expect(result).toMatchObject({ bible_id: 111, passage_id: 'JHN.1.1' });
-    await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+  play: withWritableSession(async ({ canvasElement, loaded }) => {
+    try {
+      const deleted = deferred<string | null>();
+      getWorker().use(
+        http.delete('*/v1/highlights/JHN.1.3', ({ request }) => {
+          deleted.resolve(new URL(request.url).searchParams.get('bible_id'));
+          return new HttpResponse(null, { status: 204 });
+        }),
+      );
+      const root = await waitForShadowRoot(canvasElement);
+      await waitFor(() =>
+        expect(YouVersionPlatformConfiguration.hasPermission('highlights')).toBe(true),
+      );
+      await expect(YouVersionPlatformConfiguration.dataExchangeInitiator).toBeNull();
+      const params = new URL(location.href).searchParams;
+      await expect(params.has('data_exchange_status')).toBe(false);
+      await expect(params.has('granted_permissions')).toBe(false);
+      await expect(params.get('reader_state')).toBe('retained');
+      await selectVerses(root, [3]);
+      const overlays = await readerOverlays(root);
+      await userEvent.click(
+        await overlays.findByRole('button', { name: /^(Remove \w+|Clear) highlight$/ }),
+      );
+      await expect(await deleted.promise).toBe('111');
+      await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+      await selectVerses(root, [1]);
+      const applyColor = /^(Add \w+|Apply) highlight$/;
+      const swatches = await overlays.findAllByRole('button', { name: applyColor });
+      await expect(peekPendingHighlights()).toEqual([expect.objectContaining({ verses: [4] })]);
+      await expect(loaded.postedHighlights).toEqual([]);
+      await userEvent.click(swatches[0]!);
+      await waitFor(() =>
+        expect(loaded.postedHighlights).toEqual([
+          expect.objectContaining({ bible_id: 111, passage_id: 'JHN.1.1' }),
+        ]),
+      );
+      await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
 
-    getWorker().use(http.post('*/v1/highlights', () => HttpResponse.json({}, { status: 403 })));
-    await selectVerses(root, [2]);
-    await userEvent.click((await overlays.findAllByRole('button', { name: applyColor }))[0]!);
-    await waitFor(() =>
-      expect(YouVersionPlatformConfiguration.hasPermission('highlights')).toBe(false),
-    );
-    await selectVerses(root, [2]);
-    const actions = await overlays.findByRole('dialog', { name: 'Verse actions' });
-    await expect(within(actions).queryByRole('group', { name: 'Highlight colors' })).toBeNull();
-    await expect(overlays.queryByRole('button', { name: 'Continue' })).toBeNull();
+      await selectVerses(root, [2]);
+      await userEvent.click((await overlays.findAllByRole('button', { name: applyColor }))[0]!);
+      await waitFor(() =>
+        expect(YouVersionPlatformConfiguration.hasPermission('highlights')).toBe(false),
+      );
+      await selectVerses(root, [2]);
+      const actions = await overlays.findByRole('dialog', { name: 'Verse actions' });
+      await expect(within(actions).queryByRole('group', { name: 'Highlight colors' })).toBeNull();
+      await expect(overlays.queryByRole('button', { name: 'Continue' })).toBeNull();
+      await expect(loaded.postedHighlights).toEqual([
+        expect.objectContaining({ bible_id: 111, passage_id: 'JHN.1.1' }),
+        expect.objectContaining({ bible_id: 111, passage_id: 'JHN.1.2' }),
+      ]);
+    } finally {
+      clearPendingHighlight();
+    }
   }),
 };
 
