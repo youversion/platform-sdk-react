@@ -2746,6 +2746,9 @@ export const ExplicitSignOutClearsTheRecoveredDraft: Story = {
       storage.setItem('userInfo', JSON.stringify({ id: ownerId, name: 'Reader' }));
       await waitFor(() => expect(signOut).toBeDisabled());
       await userEvent.click(overlays.getByRole('button', { name: 'No Thanks' }));
+      await waitFor(() =>
+        expect(overlays.queryByRole('button', { name: 'No Thanks', hidden: true })).toBeNull(),
+      );
       const otherVerse = await readerVerse(root, 2);
       if (otherVerse.classList.contains('yv-v-selected')) await userEvent.click(otherVerse);
       for (const verseNumber of [1, 4]) {
