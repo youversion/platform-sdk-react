@@ -16,7 +16,7 @@ import {
 import { http, HttpResponse } from 'msw';
 import { getWorker } from 'msw-storybook-addon';
 import { useState } from 'react';
-import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, spyOn, userEvent, within } from 'storybook/test';
 import * as z from 'zod/mini';
 import spanish from '@/i18n/locales/es.json';
 import { globalHandlers } from '@/test/mocks/handlers';
@@ -27,6 +27,7 @@ import {
   getBackgroundColorChannels,
   getColorChannels,
   verifyNativeBrowserKey,
+  waitFor,
   waitForShadowRoot,
 } from '@/test/storybook-dom';
 import { BibleReader } from './bible-reader';
@@ -1463,7 +1464,8 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       const recoveredMarker = await marker(16);
       if (!recoveredMarker) throw new Error('The reloaded note indicator is missing');
       await userEvent.click(recoveredMarker);
-      await overlays.findByRole('dialog', { name: 'John 3:16' });
+      const recoveredDialog = await overlays.findByRole('dialog', { name: 'John 3:16' });
+      await waitFor(() => expect(recoveredDialog).toBeVisible());
       await rotate('notes-renewed-token', 'profile read_notes');
       await expectRead(renewed);
       await expect(ids()).toHaveTextContent(/^note-1-3-16$/);
