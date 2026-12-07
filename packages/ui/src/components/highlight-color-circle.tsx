@@ -6,7 +6,7 @@ import { isDarkHighlightHex } from './verse';
 
 type HighlightColorCircleProps = {
   color: string;
-  selected: boolean;
+  selected: boolean | 'mixed';
   toggle?: boolean;
   label: string;
   onClick: () => void;

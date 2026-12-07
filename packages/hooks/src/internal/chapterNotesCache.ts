@@ -41,14 +41,21 @@ export async function publishCreatedChapterNote(
   note: Note,
 ): Promise<void> {
   const chapterNotesGrants = getChapterNotesGrants(client);
-  // Let an initial paged read finish collecting older notes. The read merges
-  // confirmed creates published while it was pending; settled refreshes cancel.
-  await client.cancelQueries({
+  // Initial paged reads merge confirmed creates and must finish collecting older
+  // notes, even when an earlier create has already populated their cache.
+  const settledReads: QueryFilters = {
     ...filters,
     predicate: (query) =>
       (!filters.predicate || filters.predicate(query)) &&
       !chapterNotesGrants.get(query)?.startedWithoutSnapshot,
-  });
+  };
+  const interrupted = new Set(
+    client
+      .getQueryCache()
+      .findAll(settledReads)
+      .filter((query) => query.state.fetchStatus === 'fetching' && query.state.data !== undefined),
+  );
+  await client.cancelQueries(settledReads);
   for (const query of client.getQueryCache().findAll(filters)) {
     const grant = chapterNotesGrants.get(query);
     if (
@@ -71,6 +78,12 @@ export async function publishCreatedChapterNote(
     ]);
   }
   await client.invalidateQueries({ ...filters, refetchType: 'none' });
+  // Cancellation restores the pre-refresh snapshot. Resume interrupted reads so
+  // edits, deletions, and access-denial recovery still reach an authoritative read.
+  await client.invalidateQueries(
+    { predicate: (query) => interrupted.has(query) },
+    { cancelRefetch: false },
+  );
 }
 
 /** Revalidate a tracked chapter when its verified token rotates, retaining settled data. */

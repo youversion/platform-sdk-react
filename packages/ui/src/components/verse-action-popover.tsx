@@ -3,6 +3,7 @@
 import {
   Fragment,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -207,15 +208,16 @@ type ActionButtonProps = {
   label: string;
   onClick: () => void;
   onClickCapture?: () => void;
-  description?: string;
+  description?: ReactNode;
 };
 
 function ActionButton({ icon, label, onClick, onClickCapture, description }: ActionButtonProps) {
+  const descriptionId = useId();
   return (
     <button
       type="button"
       aria-label={label}
-      aria-description={description}
+      aria-describedby={description ? descriptionId : undefined}
       onClick={onClick}
       onClickCapture={onClickCapture}
       className={cn(
@@ -229,6 +231,11 @@ function ActionButton({ icon, label, onClick, onClickCapture, description }: Act
         {icon}
       </span>
       <span className="yv:max-w-full yv:[overflow-wrap:anywhere]">{label}</span>
+      {description && (
+        <span id={descriptionId} className="yv:sr-only">
+          {description}
+        </span>
+      )}
     </button>
   );
 }
@@ -645,9 +652,11 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                           </span>
                         }
                         description={
-                          savedNoteCountLabel
-                            ? `${t('notesPreviouslySaved')}: ${savedNoteCountLabel}`
-                            : undefined
+                          savedNoteCountLabel ? (
+                            <>
+                              {t('notesPreviouslySaved')} <bdi>{savedNoteCountLabel}</bdi>
+                            </>
+                          ) : undefined
                         }
                         label={t('notesSave')}
                         onClick={() => onSave?.(focusRestoreTargetRef.current)}

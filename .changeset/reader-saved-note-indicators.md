@@ -20,7 +20,10 @@ custom highlight colors clear-only when the selection has mixed colors.
 
 Add `useChapterNotes` and `useDeleteNote`. Successful note writes refresh
 highlights while preserving settled data. Creates update matching chapter Notes
-directly; later complete reads replace that snapshot. Updates and deletes re-read Notes. Clear private notes when read access is lost.
+directly; later complete reads replace that snapshot. Updates and deletes re-read Notes.
+Restart background reads interrupted by a create so prior edits, deletions, and
+access recovery are not lost. Treat empty Notes page tokens as the end of pagination.
+Clear private notes when read access is lost.
 
 Keep one swatch per color and check existing selection colors in place. Make the
 unused `VerseActionPopover` props `selectedVerses` and `highlightedVerses` optional
@@ -31,3 +34,8 @@ narrow viewports by including padding in their declared width.
 
 Expose auth-session change subscriptions and identify Notes collection access
 denials separately from Bible preflight failures.
+
+Expose `VerseActionPopover.savedNoteCount` for the Save badge and an associated
+accessible description. Give composer color toggles stable localized names and
+a mixed state for inherited colors. Return focus to the note editor after
+clearing a custom highlight color.
