@@ -12,5 +12,5 @@ Clear the initiating verse selection when signing out while editing a saved note
 that covers a wider passage.
 
 With the matching stored write token and provider cache, `useDeleteNote`
-can resolve after a transport failure or 5xx if an exact-note read confirms the
-note is gone. The extra read can take another request timeout.
+can resolve after a transport failure, 5xx, or retry returning 404 if an exact-note
+read confirms the note is gone. The extra read can take another request timeout.

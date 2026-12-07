@@ -508,3 +508,72 @@ it.each(['success', 'failure'] as const)(
     expect(client.isFetching()).toBe(0);
   },
 );
+
+// Browser delete journeys do not simulate a committed DELETE whose response and confirmation GET are both lost.
+it('confirms a missing note on retry after losing the DELETE response and its confirmation read', async () => {
+  const { Wrapper } = notesSession();
+  let exists = true;
+  const lostResponse = new Error('DELETE response lost');
+  const lostRead = new Error('Confirmation read lost');
+  const missing = Object.assign(new Error('Note missing'), { status: 404 });
+  const deletion = vi.spyOn(NotesClient.prototype, 'deleteNote').mockImplementation(async () => {
+    if (!exists) throw missing;
+    exists = false;
+    throw lostResponse;
+  });
+  const confirmation = vi
+    .spyOn(NotesClient.prototype, 'getNote')
+    .mockRejectedValueOnce(lostRead)
+    .mockRejectedValue(missing);
+  const readNotes = vi.spyOn(NotesClient.prototype, 'getNotes').mockImplementation(async () => ({
+    data: exists ? privatePage.data : [],
+    next_page_token: null,
+  }));
+  const readHighlights = vi.spyOn(HighlightsClient.prototype, 'getHighlights').mockResolvedValue({
+    data: [],
+    next_page_token: null,
+  });
+  const { result } = renderHook(
+    () => ({
+      notes: useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }),
+      highlights: useHighlights({ version_id: 111, passage_id: 'JHN.1' }),
+      delete: useDeleteNote(),
+    }),
+    { wrapper: Wrapper },
+  );
+  await waitFor(() => expect(result.current.notes.notes).toEqual(privatePage.data));
+  await waitFor(() => expect(result.current.highlights.highlights).not.toBeNull());
+
+  await act(async () => {
+    await expect(result.current.delete('private-note', 'notes-token')).rejects.toBe(lostResponse);
+  });
+  expect(confirmation).toHaveBeenCalledExactlyOnceWith('private-note', 'notes-token');
+  expect(result.current.notes.notes).toEqual(privatePage.data);
+  expect(readNotes).toHaveBeenCalledTimes(1);
+  expect(readHighlights).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    await expect(result.current.delete('private-note', 'notes-token')).resolves.toBeUndefined();
+  });
+  await waitFor(() => expect(result.current.notes.notes).toEqual([]));
+  await waitFor(() => expect(readHighlights).toHaveBeenCalledTimes(2));
+  expect(readNotes).toHaveBeenCalledTimes(2);
+  expect(deletion).toHaveBeenCalledTimes(2);
+  expect(confirmation).toHaveBeenCalledTimes(2);
+  expect(confirmation).toHaveBeenLastCalledWith('private-note', 'notes-token');
+
+  // A DELETE 404 alone is not confirmation if the exact-note read still finds it.
+  confirmation.mockResolvedValueOnce(privatePage.data[0]!);
+  await act(async () => {
+    await expect(result.current.delete('private-note', 'notes-token')).rejects.toBe(missing);
+  });
+  expect(readNotes).toHaveBeenCalledTimes(2);
+  expect(readHighlights).toHaveBeenCalledTimes(2);
+
+  const forbidden = Object.assign(new Error('Notes access denied'), { status: 403 });
+  deletion.mockRejectedValueOnce(forbidden);
+  await act(async () => {
+    await expect(result.current.delete('private-note', 'notes-token')).rejects.toBe(forbidden);
+  });
+  expect(confirmation).toHaveBeenCalledTimes(3);
+});
