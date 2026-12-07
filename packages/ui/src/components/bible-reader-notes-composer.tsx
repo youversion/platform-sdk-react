@@ -187,13 +187,13 @@ export function BibleReaderNotesComposer({
                   key={color}
                   size="large"
                   color={color}
-                  selected={selected}
-                  toggle
-                  label={
-                    draft.color === color
-                      ? t('removeHighlightAriaLabel', { color: colorNames[color] })
-                      : t('addHighlightAriaLabel', { color: colorNames[color] })
+                  selected={
+                    selected && showInheritedColors && draft.initialColor == null
+                      ? 'mixed'
+                      : selected
                   }
+                  toggle
+                  label={colorNames[color]}
                   onClick={() => onChange({ color: draft.color === color ? null : color })}
                   theme={theme}
                 />
@@ -207,9 +207,11 @@ export function BibleReaderNotesComposer({
                   size="large"
                   color={color}
                   selected
-                  toggle
                   label={t('clearHighlightAriaLabel')}
-                  onClick={() => onChange({ color: null })}
+                  onClick={() => {
+                    editorRef.current?.focus({ preventScroll: true });
+                    onChange({ color: null });
+                  }}
                   theme={theme}
                 />
               ))}

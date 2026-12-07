@@ -577,3 +577,76 @@ it('confirms a missing note on retry after losing the DELETE response and its co
   });
   expect(confirmation).toHaveBeenCalledTimes(3);
 });
+
+// These overlapping mutations and denial recovery are not covered by the settled-read browser journeys.
+it.each(['delete', 'update', 'denial'] as const)(
+  'recovers a %s refresh when a create finishes during it',
+  async (operation) => {
+    const { client, Wrapper } = notesSession();
+    const pending = Promise.withResolvers<Collection<Note>>();
+    const original: Note = {
+      id: 'A',
+      content: 'old A',
+      status: 'private',
+      passage: { version_id: 111, passage_id: 'JHN.1.1' },
+    };
+    const created: Note = { ...original, id: 'B', content: 'B' };
+    const edited = { ...original, content: 'edited A' };
+    const expected = operation === 'update' ? [created, edited] : [created];
+    const denial = Object.assign(new Error('Notes access denied'), { status: 403 });
+    vi.spyOn(NotesClient, 'isListAccessDenied').mockImplementation((error) => error === denial);
+    const read = vi.spyOn(NotesClient.prototype, 'getNotes');
+    if (operation === 'denial') read.mockRejectedValueOnce(denial);
+    else read.mockResolvedValueOnce({ data: [original], next_page_token: null });
+    read
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue({ data: expected, next_page_token: null });
+    vi.spyOn(NotesClient.prototype, 'deleteNote').mockResolvedValue(undefined);
+    vi.spyOn(NotesClient.prototype, 'updateNote').mockResolvedValue(edited);
+    vi.spyOn(NotesClient.prototype, 'createNote').mockResolvedValue(created);
+    const { result } = renderHook(
+      () => ({
+        chapter: useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }),
+        create: useCreateNote(),
+        update: useUpdateNote(),
+        delete: useDeleteNote(),
+      }),
+      { wrapper: Wrapper },
+    );
+    if (operation === 'denial')
+      await waitFor(() => expect(result.current.chapter.error).toBe(denial));
+    else await waitFor(() => expect(result.current.chapter.notes).toEqual([original]));
+    await act(async () => {
+      if (operation === 'delete') await result.current.delete('A', 'notes-token');
+      else if (operation === 'update')
+        await result.current.update('A', { content: 'edited A' }, 'notes-token');
+      else result.current.chapter.refetch();
+    });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await result.current.create(
+        { request_id: 'B', content: 'B', status: 'private', passage: created.passage },
+        'notes-token',
+      );
+    });
+    await act(async () => pending.resolve({ data: expected, next_page_token: null }));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(result.current.chapter.notes).toEqual(expected);
+    expect(result.current.chapter.error).toBeNull();
+    expect(read).toHaveBeenCalledTimes(3);
+  },
+);
+
+it('treats an empty Notes page token as the end of the chapter', async () => {
+  const { Wrapper } = notesSession();
+  const read = vi.spyOn(NotesClient.prototype, 'getNotes').mockResolvedValue({
+    ...privatePage,
+    next_page_token: '',
+  });
+  const { result } = renderHook(() => useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }), {
+    wrapper: Wrapper,
+  });
+  await waitFor(() => expect(result.current.notes).toEqual(privatePage.data));
+  expect(result.current.error).toBeNull();
+  expect(read).toHaveBeenCalledTimes(1);
+});

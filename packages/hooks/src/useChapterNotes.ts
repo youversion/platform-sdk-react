@@ -96,7 +96,7 @@ export function useChapterNotes(
           for (const note of page.data) {
             if (!notes.has(note.id)) notes.set(note.id, note);
           }
-          page_token = page.next_page_token;
+          page_token = page.next_page_token || null;
           if (page_token !== null) {
             if (visited.has(page_token)) throw new Error('Repeated Notes page token');
             visited.add(page_token);
