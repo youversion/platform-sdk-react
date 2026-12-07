@@ -362,6 +362,10 @@ These document-level overrides apply to light-DOM components, not to automatical
 }
 ```
 
+Notes indicator fills use `--yv-notes-indicator-background` (default: 55% blue)
+and `--yv-notes-indicator-highlighted-background` (default: 25% gray over a highlight).
+Override these on `[data-yv-sdk]` alongside the other light-DOM theme tokens.
+
 ## Documentation and API Reference
 
 - [developers.youversion.com/sdks/react](https://developers.youversion.com/sdks/react)

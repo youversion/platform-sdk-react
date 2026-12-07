@@ -122,6 +122,9 @@
   --yv-reader-font-family: var(--yv-font-serif), var(--yv-font-sans);
   --yv-wj: #94000c;
   --yv-highlight-mix-p: 1;
+  /* Notes indicators retain the native SDK fills in both themes. */
+  --yv-notes-indicator-background: rgb(35% 62% 86% / 55%);
+  --yv-notes-indicator-highlighted-background: rgb(142 142 147 / 25%);
 
   &[data-yv-theme='dark'] {
     color-scheme: dark;

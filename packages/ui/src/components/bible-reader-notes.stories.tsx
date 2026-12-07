@@ -21,6 +21,7 @@ import * as z from 'zod/mini';
 import spanish from '@/i18n/locales/es.json';
 import { globalHandlers } from '@/test/mocks/handlers';
 import { YvComponentStyles } from '@/lib/yv-styles-components';
+import { ReuseShadowBoundary } from '@/lib/shadow-isolation';
 import mockPassages from '@/test/mock-data/passages.json';
 import {
   getBackgroundColorChannels,
@@ -952,6 +953,63 @@ export const ScrollableSavedNotes: Story = {
     });
     await dismissPristineComposer();
     await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull());
+  }),
+};
+
+export const ThemedNoteIndicators: Story = {
+  ...OpensPreviouslySavedNotes,
+  tags: ['integration', 'cross-browser'],
+  render: function ThemedNotes() {
+    const [customTheme, setCustomTheme] = useState(false);
+    return (
+      <div data-notes-theme-fixture>
+        <button type="button" onClick={() => setCustomTheme(!customTheme)}>
+          Toggle Notes theme
+        </button>
+        {customTheme && (
+          <style>{`
+            [data-notes-theme-fixture] [data-yv-sdk] {
+              --yv-notes-indicator-background: rgb(180 220 240);
+              --yv-notes-indicator-highlighted-background: rgb(220 180 240);
+            }
+          `}</style>
+        )}
+        {/* Exercise document-level overrides on the light-DOM composition. */}
+        <ReuseShadowBoundary>
+          <BibleTextView
+            versionId={111}
+            reference="JHN.1"
+            highlightedVerses={{ 1: 'ffec5b' }}
+            onNoteIndicatorPress={fn()}
+          />
+        </ReuseShadowBoundary>
+      </div>
+    );
+  },
+  play: withWritableSession(async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const marks = await waitFor(() => {
+      const first = canvasElement.querySelector<HTMLElement>(
+        '.yv-v[v="1"] [data-slot="verse-indicator-mark"]',
+      );
+      const second = canvasElement.querySelector<HTMLElement>(
+        '.yv-v[v="2"] [data-slot="verse-indicator-mark"]',
+      );
+      if (!first || !second) throw new Error('Light-DOM Notes indicators are missing');
+      return { first, second };
+    });
+    await expect(getComputedStyle(marks.first).backgroundColor).toBe('rgba(142, 142, 147, 0.25)');
+    await expect(getBackgroundColorChannels(marks.second)[3]).toBe(140);
+    await userEvent.click(page.getByRole('button', { name: 'Toggle Notes theme' }));
+    await waitFor(async () => {
+      await expect(getBackgroundColorChannels(marks.first)).toEqual([220, 180, 240, 255]);
+      await expect(getBackgroundColorChannels(marks.second)).toEqual([180, 220, 240, 255]);
+    });
+    await userEvent.click(page.getByRole('button', { name: 'Toggle Notes theme' }));
+    await waitFor(async () => {
+      await expect(getComputedStyle(marks.first).backgroundColor).toBe('rgba(142, 142, 147, 0.25)');
+      await expect(getBackgroundColorChannels(marks.second)[3]).toBe(140);
+    });
   }),
 };
 
