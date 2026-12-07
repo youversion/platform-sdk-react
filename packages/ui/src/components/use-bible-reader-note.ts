@@ -336,7 +336,7 @@ export function useBibleReaderNote({
     if (invalidated && isInvalidated(invalidated)) {
       draftAuthorizationState.current = null;
       show(null);
-      latest.current.onInvalidated(invalidated.selection);
+      latest.current.onInvalidated(invalidated.sourceSelection ?? invalidated.selection);
       return;
     }
     if (!canAuthorize && active?.phase === 'authorize') restoreAfterAuthorization(active);
