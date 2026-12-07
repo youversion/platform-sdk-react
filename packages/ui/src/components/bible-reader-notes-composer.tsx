@@ -197,7 +197,7 @@ export function BibleReaderNotesComposer({
                   selected={selected}
                   toggle
                   label={
-                    selected
+                    draft.color === color
                       ? t('removeHighlightAriaLabel', { color: colorNames[color] })
                       : t('addHighlightAriaLabel', { color: colorNames[color] })
                   }

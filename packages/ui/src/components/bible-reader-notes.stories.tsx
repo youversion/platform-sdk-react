@@ -1563,9 +1563,10 @@ export const MixedHighlightColors: Story = {
     await expect(colors.getAllByRole('button')).toHaveLength(6);
     await expect(colors.getAllByRole('button', { pressed: true })).toHaveLength(2);
     for (const color of ['yellow', 'green']) {
-      await expect(
-        colors.getByRole('button', { name: `Remove ${color} highlight` }),
-      ).toHaveAttribute('aria-pressed', 'true');
+      await expect(colors.getByRole('button', { name: `Add ${color} highlight` })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
     }
     await expect(untouched.composer.getByRole('button', { name: 'Save' })).toBeDisabled();
     await fillEditor(
@@ -1582,7 +1583,7 @@ export const MixedHighlightColors: Story = {
     const chosen = await openComposer(root, 'John 1:1-2');
     const chosenColors = within(chosen.composer.getByRole('group', { name: 'Highlight colors' }));
     // Clicking an inherited checkmark chooses that color for the whole passage.
-    await userEvent.click(chosenColors.getByRole('button', { name: 'Remove green highlight' }));
+    await userEvent.click(chosenColors.getByRole('button', { name: 'Add green highlight' }));
     await expect(chosenColors.getAllByRole('button', { pressed: true })).toHaveLength(1);
     await expect(
       chosenColors.getByRole('button', { name: 'Remove green highlight' }),

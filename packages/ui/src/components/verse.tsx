@@ -69,7 +69,7 @@ export type FootnoteData = {
 export type VerseIndicator = {
   /** Accessible name of the indicator button, localized by the host. */
   label: string;
-  /** Inline styles for the visible background behind the number. */
+  /** Inline styles for the visible background; keep it contrasting with the verse text. */
   style?: CSSProperties;
 };
 
@@ -430,7 +430,7 @@ function VerseNumberIndicator({
     <span
       aria-hidden="true"
       data-slot="verse-indicator-mark"
-      className="yv:pointer-events-none yv:absolute yv:-inset-[0.2em] yv:rounded-[0.2em] yv:bg-primary"
+      className="yv:pointer-events-none yv:absolute yv:-inset-[0.2em] yv:rounded-[0.2em] yv:bg-primary/15"
       style={indicator.style}
     />
   );

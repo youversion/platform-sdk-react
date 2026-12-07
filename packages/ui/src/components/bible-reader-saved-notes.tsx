@@ -24,8 +24,16 @@ function relativeAge(created: string, locale: string) {
   if (!Number.isFinite(timestamp)) return null;
   const elapsedMinutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60_000));
   const formatter = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-  const unit = elapsedMinutes >= 1_440 ? 'day' : elapsedMinutes >= 60 ? 'hour' : 'minute';
-  const count = Math.floor(elapsedMinutes / (unit === 'day' ? 1_440 : unit === 'hour' ? 60 : 1));
+  const periods = [
+    ['year', 525_600],
+    ['month', 43_200],
+    ['week', 10_080],
+    ['day', 1_440],
+    ['hour', 60],
+    ['minute', 1],
+  ] as const;
+  const [unit, minutes] = periods.find(([, size]) => elapsedMinutes >= size) ?? periods[5];
+  const count = Math.floor(elapsedMinutes / minutes);
   const label = elapsedMinutes > 0 ? formatter.format(-count, unit) : formatter.format(0, 'second');
   return {
     label,
