@@ -125,6 +125,7 @@
   /* Notes indicators retain the native SDK fills in both themes. */
   --yv-notes-indicator-background: rgb(35% 62% 86% / 55%);
   --yv-notes-indicator-highlighted-background: rgb(142 142 147 / 25%);
+  --yv-notes-text-background: var(--yv-gray-10);
 
   &[data-yv-theme='dark'] {
     color-scheme: dark;
@@ -140,6 +141,7 @@
     --yv-secondary: var(--yv-warm-neutral-dm);
     --yv-secondary-foreground: var(--yv-white);
     --yv-muted: var(--yv-gray-40);
+    --yv-notes-text-background: var(--yv-muted);
     --yv-muted-foreground: var(--yv-gray-10);
     --yv-accent: var(--yv-gray-30);
     --yv-accent-foreground: var(--yv-gray-2);

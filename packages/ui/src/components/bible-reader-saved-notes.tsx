@@ -77,7 +77,7 @@ function SavedNoteText({
   }, [expanded]);
 
   return (
-    <div className="yv:rounded-[8px] yv:bg-(--yv-gray-10) yv:p-4 yv:dark:bg-muted">
+    <div className="yv:rounded-[8px] yv:bg-(--yv-notes-text-background) yv:p-4">
       <p
         ref={textRef}
         id={textId}

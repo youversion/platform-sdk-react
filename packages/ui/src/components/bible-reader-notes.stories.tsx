@@ -31,7 +31,7 @@ import {
 } from '@/test/storybook-dom';
 import { BibleReader } from './bible-reader';
 import { BibleReaderNavigation } from './bible-reader-navigation';
-import { BibleReaderSavedNotesDrawer } from './bible-reader-saved-notes';
+import { BibleReaderSavedNotes, BibleReaderSavedNotesDrawer } from './bible-reader-saved-notes';
 import { BibleReaderNotesComposer } from './bible-reader-notes-composer';
 import type { AttachedNote } from './use-bible-note-indicators';
 import type { NoteDraft } from './use-bible-reader-note';
@@ -961,16 +961,21 @@ export const ThemedNoteIndicators: Story = {
   tags: ['integration', 'cross-browser'],
   render: function ThemedNotes() {
     const [customTheme, setCustomTheme] = useState(false);
+    const [dark, setDark] = useState(false);
     return (
       <div data-notes-theme-fixture>
         <button type="button" onClick={() => setCustomTheme(!customTheme)}>
           Toggle Notes theme
+        </button>
+        <button type="button" onClick={() => setDark(!dark)}>
+          Toggle saved note appearance
         </button>
         {customTheme && (
           <style>{`
             [data-notes-theme-fixture] [data-yv-sdk] {
               --yv-notes-indicator-background: rgb(180 220 240);
               --yv-notes-indicator-highlighted-background: rgb(220 180 240);
+              --yv-notes-text-background: rgb(240 220 180);
             }
           `}</style>
         )}
@@ -983,11 +988,19 @@ export const ThemedNoteIndicators: Story = {
             onNoteIndicatorPress={fn()}
           />
         </ReuseShadowBoundary>
+        <section data-yv-sdk data-yv-theme={dark ? 'dark' : 'light'}>
+          <BibleReaderSavedNotes bookName="Romans" chapter="5" notes={savedNotesPreview.slice(1)} />
+        </section>
       </div>
     );
   },
   play: withWritableSession(async ({ canvasElement }) => {
     const page = within(canvasElement);
+    const noteSurface = (await page.findByText(singleNote.content)).parentElement;
+    if (!noteSurface) throw new Error('Saved note text surface is missing');
+    await expect(getBackgroundColorChannels(noteSurface)).toEqual([237, 235, 235, 255]);
+    await userEvent.click(page.getByRole('button', { name: 'Toggle saved note appearance' }));
+    await waitFor(() => expect(getBackgroundColorChannels(noteSurface)).toEqual([53, 51, 51, 255]));
     const marks = await waitFor(() => {
       const first = canvasElement.querySelector<HTMLElement>(
         '.yv-v[v="1"] [data-slot="verse-indicator-mark"]',
@@ -1004,11 +1017,15 @@ export const ThemedNoteIndicators: Story = {
     await waitFor(async () => {
       await expect(getBackgroundColorChannels(marks.first)).toEqual([220, 180, 240, 255]);
       await expect(getBackgroundColorChannels(marks.second)).toEqual([180, 220, 240, 255]);
+      await expect(getBackgroundColorChannels(noteSurface)).toEqual([240, 220, 180, 255]);
     });
+    await userEvent.click(page.getByRole('button', { name: 'Toggle saved note appearance' }));
+    await expect(getBackgroundColorChannels(noteSurface)).toEqual([240, 220, 180, 255]);
     await userEvent.click(page.getByRole('button', { name: 'Toggle Notes theme' }));
     await waitFor(async () => {
       await expect(getComputedStyle(marks.first).backgroundColor).toBe('rgba(142, 142, 147, 0.25)');
       await expect(getBackgroundColorChannels(marks.second)[3]).toBe(140);
+      await expect(getBackgroundColorChannels(noteSurface)).toEqual([237, 235, 235, 255]);
     });
   }),
 };
@@ -1585,7 +1602,11 @@ export const MixedHighlightColors: Story = {
       handlers: [
         http.get('*/v1/highlights', () =>
           HttpResponse.json({
-            data: [yellow, { ...green, passage_id: 'JHN.1.2' }],
+            data: [
+              yellow,
+              { ...green, passage_id: 'JHN.1.2' },
+              { ...yellow, passage_id: 'JHN.1.3', color: '000000' },
+            ],
             next_page_token: null,
           }),
         ),
@@ -1676,6 +1697,31 @@ export const MixedHighlightColors: Story = {
     await userEvent.click(cleared.composer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(requests).toHaveLength(3));
     await expect(requests[2]).toMatchObject({ color: null });
+    await waitFor(() => expect(cleared.overlays.queryByRole('dialog')).toBeNull());
+
+    // Stored custom colors can be cleared, but never applied to the selection.
+    for (const verses of [
+      [2, 3],
+      [3, 4],
+    ]) {
+      await selectVerses(root, verses);
+      const mixed = await openComposer(root, `John 1:${verses[0]}-${verses[1]}`);
+      const mixedColors = within(mixed.composer.getByRole('group', { name: 'Highlight colors' }));
+      const clearCustom = mixedColors.getByRole('button', { name: 'Clear highlight' });
+      await expect(clearCustom).toHaveAttribute('aria-pressed', 'true');
+      await userEvent.click(clearCustom);
+      await expect(mixedColors.queryAllByRole('button', { pressed: true })).toHaveLength(0);
+      await expect(mixedColors.queryByRole('button', { name: 'Clear highlight' })).toBeNull();
+      await fillEditor(
+        mixed.composer.getByRole<HTMLTextAreaElement>('textbox'),
+        'Clear custom color',
+      );
+      const previousRequests = requests.length;
+      await userEvent.click(mixed.composer.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(mixed.overlays.queryByRole('dialog')).toBeNull());
+      await expect(requests).toHaveLength(previousRequests + 1);
+      await expect(requests[previousRequests]).toMatchObject({ color: null });
+    }
   }),
 };
 
