@@ -9,6 +9,14 @@ Show saved notes with rounded indicator backgrounds behind verse numbers, using
 with passage, visibility, localized age, color, and expandable six-line previews. Standalone BibleTextView
 callers can handle note indicators with `onNoteIndicatorPress`.
 Preserve contrasting verse-number text over dark highlights.
+Existing `getVerseIndicator` marks now fill the background behind the verse number
+instead of appearing as dots below it. The default background is translucent;
+custom backgrounds should contrast with the verse text.
+Show older saved-note ages in localized weeks, months, and years.
+Expose semantic theme tokens for Notes indicator backgrounds while preserving
+the native SDK colors by default.
+Use a semantic saved-note text background token in both themes. Keep inherited
+custom highlight colors clear-only when the selection has mixed colors.
 
 Add `useChapterNotes` and `useDeleteNote`. Successful note writes refresh
 highlights while preserving settled data. Creates update matching chapter Notes

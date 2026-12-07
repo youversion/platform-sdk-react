@@ -497,6 +497,12 @@ export const FootnoteInteraction: Story = {
       passageId: 'JHN.2.1',
     });
     await expectCentered(nextIndicator);
+    const defaultMark = nextIndicator.parentElement?.querySelector(
+      '[data-slot="verse-indicator-mark"]',
+    );
+    if (!defaultMark) throw new Error('Default indicator background missing');
+    // The default background must leave the verse number readable.
+    await expect(getBackgroundColorChannels(defaultMark)[3]).toBeLessThan(80);
     await clickStoryElement(directionToggle);
     await waitFor(() => expect(getComputedStyle(nextIndicator).direction).toBe('rtl'));
     await expectCentered(nextIndicator);

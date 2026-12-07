@@ -16,21 +16,23 @@ import {
 import { http, HttpResponse } from 'msw';
 import { getWorker } from 'msw-storybook-addon';
 import { useState } from 'react';
-import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, spyOn, userEvent, within } from 'storybook/test';
 import * as z from 'zod/mini';
 import spanish from '@/i18n/locales/es.json';
 import { globalHandlers } from '@/test/mocks/handlers';
 import { YvComponentStyles } from '@/lib/yv-styles-components';
+import { ReuseShadowBoundary } from '@/lib/shadow-isolation';
 import mockPassages from '@/test/mock-data/passages.json';
 import {
   getBackgroundColorChannels,
   getColorChannels,
   verifyNativeBrowserKey,
+  waitFor,
   waitForShadowRoot,
 } from '@/test/storybook-dom';
 import { BibleReader } from './bible-reader';
 import { BibleReaderNavigation } from './bible-reader-navigation';
-import { BibleReaderSavedNotesDrawer } from './bible-reader-saved-notes';
+import { BibleReaderSavedNotes, BibleReaderSavedNotesDrawer } from './bible-reader-saved-notes';
 import { BibleReaderNotesComposer } from './bible-reader-notes-composer';
 import type { AttachedNote } from './use-bible-note-indicators';
 import type { NoteDraft } from './use-bible-reader-note';
@@ -1154,6 +1156,80 @@ export const ScrollableSavedNotes: Story = {
   }),
 };
 
+export const ThemedNoteIndicators: Story = {
+  ...OpensPreviouslySavedNotes,
+  tags: ['integration', 'cross-browser'],
+  render: function ThemedNotes() {
+    const [customTheme, setCustomTheme] = useState(false);
+    const [dark, setDark] = useState(false);
+    return (
+      <div data-notes-theme-fixture>
+        <button type="button" onClick={() => setCustomTheme(!customTheme)}>
+          Toggle Notes theme
+        </button>
+        <button type="button" onClick={() => setDark(!dark)}>
+          Toggle saved note appearance
+        </button>
+        {customTheme && (
+          <style>{`
+            [data-notes-theme-fixture] [data-yv-sdk] {
+              --yv-notes-indicator-background: rgb(180 220 240);
+              --yv-notes-indicator-highlighted-background: rgb(220 180 240);
+              --yv-notes-text-background: rgb(240 220 180);
+            }
+          `}</style>
+        )}
+        {/* Exercise document-level overrides on the light-DOM composition. */}
+        <ReuseShadowBoundary>
+          <BibleTextView
+            versionId={111}
+            reference="JHN.1"
+            highlightedVerses={{ 1: 'ffec5b' }}
+            onNoteIndicatorPress={fn()}
+          />
+        </ReuseShadowBoundary>
+        <section data-yv-sdk data-yv-theme={dark ? 'dark' : 'light'}>
+          <BibleReaderSavedNotes bookName="Romans" chapter="5" notes={savedNotesPreview.slice(1)} />
+        </section>
+      </div>
+    );
+  },
+  play: withWritableSession(async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const noteSurface = (await page.findByText(singleNote.content)).parentElement;
+    if (!noteSurface) throw new Error('Saved note text surface is missing');
+    await expect(getBackgroundColorChannels(noteSurface)).toEqual([237, 235, 235, 255]);
+    await userEvent.click(page.getByRole('button', { name: 'Toggle saved note appearance' }));
+    await waitFor(() => expect(getBackgroundColorChannels(noteSurface)).toEqual([53, 51, 51, 255]));
+    const marks = await waitFor(() => {
+      const first = canvasElement.querySelector<HTMLElement>(
+        '.yv-v[v="1"] [data-slot="verse-indicator-mark"]',
+      );
+      const second = canvasElement.querySelector<HTMLElement>(
+        '.yv-v[v="2"] [data-slot="verse-indicator-mark"]',
+      );
+      if (!first || !second) throw new Error('Light-DOM Notes indicators are missing');
+      return { first, second };
+    });
+    await expect(getComputedStyle(marks.first).backgroundColor).toBe('rgba(142, 142, 147, 0.25)');
+    await expect(getBackgroundColorChannels(marks.second)[3]).toBe(140);
+    await userEvent.click(page.getByRole('button', { name: 'Toggle Notes theme' }));
+    await waitFor(async () => {
+      await expect(getBackgroundColorChannels(marks.first)).toEqual([220, 180, 240, 255]);
+      await expect(getBackgroundColorChannels(marks.second)).toEqual([180, 220, 240, 255]);
+      await expect(getBackgroundColorChannels(noteSurface)).toEqual([240, 220, 180, 255]);
+    });
+    await userEvent.click(page.getByRole('button', { name: 'Toggle saved note appearance' }));
+    await expect(getBackgroundColorChannels(noteSurface)).toEqual([240, 220, 180, 255]);
+    await userEvent.click(page.getByRole('button', { name: 'Toggle Notes theme' }));
+    await waitFor(async () => {
+      await expect(getComputedStyle(marks.first).backgroundColor).toBe('rgba(142, 142, 147, 0.25)');
+      await expect(getBackgroundColorChannels(marks.second)[3]).toBe(140);
+      await expect(getBackgroundColorChannels(noteSurface)).toEqual([237, 235, 235, 255]);
+    });
+  }),
+};
+
 export const StandaloneNoteIndicators: Story = {
   ...OpensPreviouslySavedNotes,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
@@ -1587,8 +1663,8 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
       const recoveredMarker = await marker(16);
       if (!recoveredMarker) throw new Error('The reloaded note indicator is missing');
       await userEvent.click(recoveredMarker);
-      const openingDrawer = await overlays.findByRole('dialog', { name: 'John 3:16' });
-      await waitFor(() => expect(openingDrawer).toBeVisible());
+      const recoveredDialog = await overlays.findByRole('dialog', { name: 'John 3:16' });
+      await waitFor(() => expect(recoveredDialog).toBeVisible());
       await rotate('notes-renewed-token', 'profile read_notes');
       await expectRead(renewed);
       await expect(ids()).toHaveTextContent(/^note-1-3-16$/);
@@ -1727,7 +1803,11 @@ export const MixedHighlightColors: Story = {
       handlers: [
         http.get('*/v1/highlights', () =>
           HttpResponse.json({
-            data: [yellow, { ...green, passage_id: 'JHN.1.2' }],
+            data: [
+              yellow,
+              { ...green, passage_id: 'JHN.1.2' },
+              { ...yellow, passage_id: 'JHN.1.3', color: '000000' },
+            ],
             next_page_token: null,
           }),
         ),
@@ -1763,9 +1843,10 @@ export const MixedHighlightColors: Story = {
     await expect(colors.getAllByRole('button')).toHaveLength(6);
     await expect(colors.getAllByRole('button', { pressed: true })).toHaveLength(2);
     for (const color of ['yellow', 'green']) {
-      await expect(
-        colors.getByRole('button', { name: `Remove ${color} highlight` }),
-      ).toHaveAttribute('aria-pressed', 'true');
+      await expect(colors.getByRole('button', { name: `Add ${color} highlight` })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
     }
     await expect(untouched.composer.getByRole('button', { name: 'Save' })).toBeDisabled();
     await fillEditor(
@@ -1782,7 +1863,7 @@ export const MixedHighlightColors: Story = {
     const chosen = await openComposer(root, 'John 1:1-2');
     const chosenColors = within(chosen.composer.getByRole('group', { name: 'Highlight colors' }));
     // Clicking an inherited checkmark chooses that color for the whole passage.
-    await userEvent.click(chosenColors.getByRole('button', { name: 'Remove green highlight' }));
+    await userEvent.click(chosenColors.getByRole('button', { name: 'Add green highlight' }));
     await expect(chosenColors.getAllByRole('button', { pressed: true })).toHaveLength(1);
     await expect(
       chosenColors.getByRole('button', { name: 'Remove green highlight' }),
@@ -1817,6 +1898,31 @@ export const MixedHighlightColors: Story = {
     await userEvent.click(cleared.composer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(requests).toHaveLength(3));
     await expect(requests[2]).toMatchObject({ color: null });
+    await waitFor(() => expect(cleared.overlays.queryByRole('dialog')).toBeNull());
+
+    // Stored custom colors can be cleared, but never applied to the selection.
+    for (const verses of [
+      [2, 3],
+      [3, 4],
+    ]) {
+      await selectVerses(root, verses);
+      const mixed = await openComposer(root, `John 1:${verses[0]}-${verses[1]}`);
+      const mixedColors = within(mixed.composer.getByRole('group', { name: 'Highlight colors' }));
+      const clearCustom = mixedColors.getByRole('button', { name: 'Clear highlight' });
+      await expect(clearCustom).toHaveAttribute('aria-pressed', 'true');
+      await userEvent.click(clearCustom);
+      await expect(mixedColors.queryAllByRole('button', { pressed: true })).toHaveLength(0);
+      await expect(mixedColors.queryByRole('button', { name: 'Clear highlight' })).toBeNull();
+      await fillEditor(
+        mixed.composer.getByRole<HTMLTextAreaElement>('textbox'),
+        'Clear custom color',
+      );
+      const previousRequests = requests.length;
+      await userEvent.click(mixed.composer.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(mixed.overlays.queryByRole('dialog')).toBeNull());
+      await expect(requests).toHaveLength(previousRequests + 1);
+      await expect(requests[previousRequests]).toMatchObject({ color: null });
+    }
   }),
 };
 

@@ -190,7 +190,7 @@ export function BibleReaderNotesComposer({
                   selected={selected}
                   toggle
                   label={
-                    selected
+                    draft.color === color
                       ? t('removeHighlightAriaLabel', { color: colorNames[color] })
                       : t('addHighlightAriaLabel', { color: colorNames[color] })
                   }
@@ -209,7 +209,7 @@ export function BibleReaderNotesComposer({
                   selected
                   toggle
                   label={t('clearHighlightAriaLabel')}
-                  onClick={() => onChange({ color: draft.color === color ? null : color })}
+                  onClick={() => onChange({ color: null })}
                   theme={theme}
                 />
               ))}
