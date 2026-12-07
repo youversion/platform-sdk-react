@@ -12,7 +12,7 @@
   "signIn": "Accedi",
   "signOut": "Disconnetti",
   "signInWithYouVersion": "Accedi con <bold>{{brandName}}</bold>",
-  "signOutOfYouVersion": "Esci da <bold>{{brandName}}</bold>",
+  "signOutOfYouVersion": "Disconnetti da <bold>{{brandName}}</bold>",
   "signInAppNameFallback": "Questa app",
   "previousChapterAriaLabel": "Capitolo precedente",
   "nextChapterAriaLabel": "Capitolo successivo",
@@ -123,5 +123,12 @@
   "footnoteAriaLabel": "Note a piè di pagina",
   "increaseFontSizeAriaLabel": "Aumenta dimensione carattere",
   "interFontName": "Inter",
-  "untitledSerifFontName": "Untitled Serif"
+  "untitledSerifFontName": "Untitled Serif",
+  "showMore": "Altro",
+  "highlightBlue": "blu",
+  "highlightGreen": "verde",
+  "highlightOrange": "arancione",
+  "highlightPink": "rosa",
+  "highlightPurple": "viola",
+  "highlightYellow": "giallo"
 }

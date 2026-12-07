@@ -7,21 +7,24 @@ import locale3 from './locales/cs.json' with { type: 'json' };
 import locale4 from './locales/cy.json' with { type: 'json' };
 import locale5 from './locales/de.json' with { type: 'json' };
 import locale6 from './locales/es.json' with { type: 'json' };
-import locale7 from './locales/fr.json' with { type: 'json' };
-import locale8 from './locales/ig.json' with { type: 'json' };
-import locale9 from './locales/it.json' with { type: 'json' };
-import locale10 from './locales/ko.json' with { type: 'json' };
-import locale11 from './locales/nl.json' with { type: 'json' };
-import locale12 from './locales/no.json' with { type: 'json' };
-import locale13 from './locales/pt.json' with { type: 'json' };
-import locale14 from './locales/ro.json' with { type: 'json' };
-import locale15 from './locales/ru.json' with { type: 'json' };
-import locale16 from './locales/sr.json' with { type: 'json' };
-import locale17 from './locales/sv.json' with { type: 'json' };
-import locale18 from './locales/tr.json' with { type: 'json' };
-import locale19 from './locales/uk.json' with { type: 'json' };
-import locale20 from './locales/vi.json' with { type: 'json' };
-import locale21 from './locales/zh.json' with { type: 'json' };
+import locale7 from './locales/fi.json' with { type: 'json' };
+import locale8 from './locales/fr.json' with { type: 'json' };
+import locale9 from './locales/hu.json' with { type: 'json' };
+import locale10 from './locales/ig.json' with { type: 'json' };
+import locale11 from './locales/it.json' with { type: 'json' };
+import locale12 from './locales/ja.json' with { type: 'json' };
+import locale13 from './locales/ko.json' with { type: 'json' };
+import locale14 from './locales/nl.json' with { type: 'json' };
+import locale15 from './locales/no.json' with { type: 'json' };
+import locale16 from './locales/pt.json' with { type: 'json' };
+import locale17 from './locales/ro.json' with { type: 'json' };
+import locale18 from './locales/ru.json' with { type: 'json' };
+import locale19 from './locales/sr.json' with { type: 'json' };
+import locale20 from './locales/sv.json' with { type: 'json' };
+import locale21 from './locales/tr.json' with { type: 'json' };
+import locale22 from './locales/uk.json' with { type: 'json' };
+import locale23 from './locales/vi.json' with { type: 'json' };
+import locale24 from './locales/zh.json' with { type: 'json' };
 
 const defaultNS = 'translation';
 
@@ -33,21 +36,24 @@ export const resources = {
   cy: { [defaultNS]: locale4 },
   de: { [defaultNS]: locale5 },
   es: { [defaultNS]: locale6 },
-  fr: { [defaultNS]: locale7 },
-  ig: { [defaultNS]: locale8 },
-  it: { [defaultNS]: locale9 },
-  ko: { [defaultNS]: locale10 },
-  nl: { [defaultNS]: locale11 },
-  no: { [defaultNS]: locale12 },
-  pt: { [defaultNS]: locale13 },
-  ro: { [defaultNS]: locale14 },
-  ru: { [defaultNS]: locale15 },
-  sr: { [defaultNS]: locale16 },
-  sv: { [defaultNS]: locale17 },
-  tr: { [defaultNS]: locale18 },
-  uk: { [defaultNS]: locale19 },
-  vi: { [defaultNS]: locale20 },
-  zh: { [defaultNS]: locale21 },
+  fi: { [defaultNS]: locale7 },
+  fr: { [defaultNS]: locale8 },
+  hu: { [defaultNS]: locale9 },
+  ig: { [defaultNS]: locale10 },
+  it: { [defaultNS]: locale11 },
+  ja: { [defaultNS]: locale12 },
+  ko: { [defaultNS]: locale13 },
+  nl: { [defaultNS]: locale14 },
+  no: { [defaultNS]: locale15 },
+  pt: { [defaultNS]: locale16 },
+  ro: { [defaultNS]: locale17 },
+  ru: { [defaultNS]: locale18 },
+  sr: { [defaultNS]: locale19 },
+  sv: { [defaultNS]: locale20 },
+  tr: { [defaultNS]: locale21 },
+  uk: { [defaultNS]: locale22 },
+  vi: { [defaultNS]: locale23 },
+  zh: { [defaultNS]: locale24 },
 } as const;
 
 export const supportedLngs = Object.keys(resources);

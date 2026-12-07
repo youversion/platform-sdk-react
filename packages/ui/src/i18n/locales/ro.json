@@ -71,7 +71,7 @@
   "signOutPendingHighlightsConfirm": "Deconectați-vă oricum",
   "youVersionPlatformLogoAriaLabel": "YouVersion Platform",
   "alphabetical": "Alfabetic",
-  "cancel": "Anulare",
+  "cancel": "Anulați",
   "clearSearch": "Șterge căutarea",
   "close": "Închide",
   "done": "Gata",
@@ -123,5 +123,12 @@
   "footnoteAriaLabel": "Notă de subsol",
   "increaseFontSizeAriaLabel": "Măriți dimensiunea fontului",
   "interFontName": "Inter",
-  "untitledSerifFontName": "Untitled Serif"
+  "untitledSerifFontName": "Untitled Serif",
+  "showMore": "Mai multe",
+  "highlightBlue": "albastru",
+  "highlightGreen": "verde",
+  "highlightOrange": "portocaliu",
+  "highlightPink": "roz",
+  "highlightPurple": "mov",
+  "highlightYellow": "galben"
 }
