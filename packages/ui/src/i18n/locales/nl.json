@@ -9,9 +9,9 @@
   "loadingEllipsis": "Laden...",
   "footnotesHeading": "Voetnoten",
   "unableToShare": "Kan niet delen. Probeer het opnieuw.",
-  "signIn": "Aanmelden",
+  "signIn": "Inloggen",
   "signOut": "Afmelden",
-  "signInWithYouVersion": "Aanmelden bij <bold>{{brandName}}</bold>",
+  "signInWithYouVersion": "Aanmelden met <bold>{{brandName}}</bold>",
   "signOutOfYouVersion": "Afmelden bij <bold>{{brandName}}</bold>",
   "signInAppNameFallback": "Deze app",
   "previousChapterAriaLabel": "Vorig hoofdstuk",
@@ -123,5 +123,12 @@
   "untitledSerifFontName": "Untitled Serif",
   "bibleLanguagesHeading": "Bijbeltalen",
   "languageVersionsHeading": "{{language}} vertalingen",
-  "versionsStatistics": "{{versionsCount}} vertalingen in {{languagesCount}} talen"
+  "versionsStatistics": "{{versionsCount}} vertalingen in {{languagesCount}} talen",
+  "showMore": "Meer",
+  "highlightBlue": "blauw",
+  "highlightGreen": "groen",
+  "highlightOrange": "oranje",
+  "highlightPink": "roze",
+  "highlightPurple": "paars",
+  "highlightYellow": "geel"
 }

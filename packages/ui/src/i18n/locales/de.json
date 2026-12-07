@@ -14,7 +14,7 @@
   "signIn": "Anmelden",
   "signOut": "Abmelden",
   "signInWithYouVersion": "Anmelden mit <bold>{{brandName}}</bold>",
-  "signOutOfYouVersion": "Von <bold>{{brandName}}</bold> abmelden",
+  "signOutOfYouVersion": "Abmelden von <bold>{{brandName}}</bold>",
   "signInAppNameFallback": "Diese App",
   "previousChapterAriaLabel": "Vorheriges Kapitel",
   "nextChapterAriaLabel": "Nächstes Kapitel",
@@ -123,5 +123,12 @@
   "bibleSearchTrendingHeading": "Beliebte Suchanfragen",
   "bibleLanguagesHeading": "Bibelsprachen",
   "languageVersionsHeading": "Übersetzungen auf {{language}}",
-  "versionsStatistics": "{{versionsCount}} Übersetzungen in {{languagesCount}} Sprachen"
+  "versionsStatistics": "{{versionsCount}} Übersetzungen in {{languagesCount}} Sprachen",
+  "showMore": "Weitere",
+  "highlightBlue": "blau",
+  "highlightGreen": "Grün",
+  "highlightOrange": "Orange",
+  "highlightPink": "Pink",
+  "highlightPurple": "lila",
+  "highlightYellow": "Gelb"
 }

@@ -123,5 +123,12 @@
   "untitledSerifFontName": "Sans titre – Police à empattement",
   "bibleLanguagesHeading": "Langues de la Bible",
   "languageVersionsHeading": "{{language}} Versions",
-  "versionsStatistics": "{{versionsCount}} versions en {{languagesCount}} langues"
+  "versionsStatistics": "{{versionsCount}} versions en {{languagesCount}} langues",
+  "showMore": "Plus",
+  "highlightBlue": "bleu",
+  "highlightGreen": "vert",
+  "highlightOrange": "orange",
+  "highlightPink": "rose",
+  "highlightPurple": "violet",
+  "highlightYellow": "jaune"
 }
