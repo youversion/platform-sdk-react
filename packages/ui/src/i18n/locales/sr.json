@@ -13,8 +13,8 @@
   "unableToShare": "Nije moguće podeliti. Pokušajte ponovo.",
   "signIn": "Prijavite se",
   "signOut": "Odjavite se",
-  "signInWithYouVersion": "Prijavite se sa <bold>{{brandName}}</bold>",
-  "signOutOfYouVersion": "Odjavite se iz <bold>{{brandName}}</bold>",
+  "signInWithYouVersion": "Prijavite se kao <bold>{{brandName}}</bold>",
+  "signOutOfYouVersion": "Odjavite se kao <bold>{{brandName}}</bold>",
   "signInAppNameFallback": "Ova aplikacija",
   "previousChapterAriaLabel": "Prethodno poglavlje",
   "nextChapterAriaLabel": "Sledeće poglavlje",
@@ -102,7 +102,7 @@
   "passageUnavailable": "Ovaj odlomak nije dostupan u odabranom prevodu Biblije.",
   "regional": "Regionalno",
   "retry": "Pokušaj ponovo",
-  "search": "Pretraži",
+  "search": "Pretražite",
   "searchLanguages": "Pretražite jezike",
   "searchVersions": "Pretražite prevode",
   "selectLanguage": "Izaberite jezik",
@@ -123,5 +123,12 @@
   "bibleSearchTrendingHeading": "Popularne pretrage",
   "bibleLanguagesHeading": "Jezici Biblije",
   "languageVersionsHeading": "{{language}} prevodi",
-  "versionsStatistics": "{{versionsCount}} prevoda na {{languagesCount}} jezika"
+  "versionsStatistics": "{{versionsCount}} prevoda na {{languagesCount}} jezika",
+  "showMore": "Više",
+  "highlightBlue": "plavo",
+  "highlightGreen": "zeleno",
+  "highlightOrange": "narandžasto",
+  "highlightPink": "roze",
+  "highlightPurple": "ljubičasto",
+  "highlightYellow": "žuto"
 }

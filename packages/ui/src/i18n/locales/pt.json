@@ -77,10 +77,10 @@
   "signInNoButton": "Não, Obrigado",
   "signOutQuestion": "Você tem certeza de que deseja sair da YouVersion?",
   "signOutExplanation": "Você precisará entrar novamente para acessar seus destaques.",
-  "signOutPendingHighlightsQuestion": "Salvar seus destaques?",
+  "signOutPendingHighlightsQuestion": "Salvar destaques?",
   "signOutPendingHighlightsExplanation": "Alguns dos seus destaques ainda não foram salvos e serão perdidos se você sair. Deseja sair mesmo assim?",
   "signOutPendingHighlightsConfirm": "Sair mesmo assim",
-  "youVersionPlatformLogoAriaLabel": "Plataforma YouVersion",
+  "youVersionPlatformLogoAriaLabel": "YouVersion Platform",
   "booksHeading": "Livros",
   "bibleVersionsHeading": "Versões da Bíblia",
   "alphabetical": "Alfabética",
@@ -123,5 +123,12 @@
   "bibleSearchTrendingHeading": "Pesquisas em alta",
   "bibleLanguagesHeading": "Idiomas da Bíblia",
   "languageVersionsHeading": "Versões em {{language}}",
-  "versionsStatistics": "{{versionsCount}} versões em {{languagesCount}} idiomas"
+  "versionsStatistics": "{{versionsCount}} versões em {{languagesCount}} idiomas",
+  "showMore": "Mais",
+  "highlightBlue": "azul",
+  "highlightGreen": "verde",
+  "highlightOrange": "laranja",
+  "highlightPink": "rosa",
+  "highlightPurple": "roxo",
+  "highlightYellow": "amarelo"
 }

@@ -77,8 +77,8 @@
   "signInNoButton": "Dim Diolch",
   "signOutQuestion": "Wyt ti'n siŵr dy fod am allgofnodi o YouVersion?",
   "signOutExplanation": "Bydd angen i ti fewngofnodi eto i gael mynediad at dy amlygiadau.",
-  "signOutPendingHighlightsQuestion": "Cadw eich amlygiadau?",
-  "signOutPendingHighlightsExplanation": "Nid yw rhai o'ch amlygiadau wedi'u cadw eto, a byddan nhw'n cael eu colli os byddi di'n allgofnodi. A wyt am allgofnodi beth bynnag?",
+  "signOutPendingHighlightsQuestion": "Cadw dy amlygiadau?",
+  "signOutPendingHighlightsExplanation": "Nid yw rhai o'th amlygiadau wedi'u cadw eto, a byddan nhw'n cael eu colli os byddi di'n allgofnodi. Wyt ti am allgofnodi beth bynnag?",
   "signOutPendingHighlightsConfirm": "Allgofnodi beth bynnag",
   "youVersionPlatformLogoAriaLabel": "Platfform YouVersion",
   "booksHeading": "Llyfrau",
@@ -123,5 +123,12 @@
   "bibleSearchTrendingHeading": "Chwiliadau Poblogaidd",
   "bibleLanguagesHeading": "Ieithoedd y Beibl",
   "languageVersionsHeading": "Fersiwn {{language}}",
-  "versionsStatistics": "{{versionsCount}} Fersiwn mewn {{languagesCount}} Iaith"
+  "versionsStatistics": "{{versionsCount}} Fersiwn mewn {{languagesCount}} Iaith",
+  "showMore": "Mwy",
+  "highlightBlue": "glas",
+  "highlightGreen": "gwyrdd",
+  "highlightOrange": "oren",
+  "highlightPink": "pinc",
+  "highlightPurple": "porffor",
+  "highlightYellow": "melyn"
 }
