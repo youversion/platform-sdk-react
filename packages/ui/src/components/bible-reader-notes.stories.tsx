@@ -1727,6 +1727,7 @@ export const NotesDenialAcrossProviders: Story = {
         <YouVersionProvider
           key={label}
           appKey={import.meta.env.STORYBOOK_YOUVERSION_APP_KEY || 'storybook-notes'}
+          apiHost={import.meta.env.STORYBOOK_YOUVERSION_API_HOST}
           includeAuth
           authRedirectUrl={location.origin}
           userInfo={{ id: 'notes-story-user', name: 'Reader' }}
