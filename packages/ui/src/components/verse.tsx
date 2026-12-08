@@ -25,7 +25,7 @@ import { useVersionFilterWarning } from '@/lib/use-version-filter-warning';
 import { YvComponentStyles } from '@/lib/yv-styles-components';
 import { YvReaderStyles } from '@/lib/yv-styles-reader';
 import { cn } from '@/lib/utils';
-import { type FontFamily } from '@/lib/verse-html-utils';
+import { readerFontStack, type FontFamily } from '@/lib/verse-html-utils';
 
 import type { Highlight, Note, TextDirection } from '@youversion/platform-core';
 import { transformBibleHtml } from '@youversion/platform-core/browser';
@@ -275,7 +275,7 @@ const VerseFootnoteButton = memo(function VerseFootnoteButton({
   // it inherits the verse body text color (matching the recolored verse label);
   // otherwise it keeps its default muted-gray marker color.
   const iconClassName = cn(
-    'yv:inline-flex yv:align-middle yv:cursor-pointer yv:ms-1!',
+    'yv:inline-flex yv:align-middle yv:cursor-pointer yv:select-none yv:touch-manipulation yv:ms-1!',
     isHighlighted ? 'yv:text-inherit' : 'yv:text-(--yv-gray-20)',
   );
 
@@ -812,7 +812,7 @@ export const Verse = {
       const readerStyle: ReaderStyleVars = {
         '--yv-highlight-mix-p': highlightMixP(currentTheme === 'dark' ? 'dark' : 'light'),
       };
-      if (fontFamily) readerStyle['--yv-reader-font-family'] = fontFamily;
+      if (fontFamily) readerStyle['--yv-reader-font-family'] = readerFontStack(fontFamily);
       if (fontSize) readerStyle['--yv-reader-font-size'] = `${fontSize}px`;
       if (lineHeight) readerStyle['--yv-reader-line-height'] = lineHeight;
 

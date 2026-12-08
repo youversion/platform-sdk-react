@@ -2,6 +2,7 @@ import i18n from '@/i18n';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { within, expect, fn, userEvent, waitFor } from 'storybook/test';
 import { useState } from 'react';
+import { http, HttpResponse } from 'msw';
 import { BibleCard, type BibleCardProps } from './bible-card';
 import {
   requireShadowContent,
@@ -450,5 +451,84 @@ export const Error: Story = {
     await expect(
       canvas.getByRole('heading', { level: 2, name: /luke 1:39-45/i }),
     ).toHaveTextContent(/amp/i);
+  },
+};
+
+// A typical-length verse (about 100 characters, the median Verse of the Day),
+// held until the play function has measured the loading state.
+let releaseTypicalPassage: () => void = () => undefined;
+let typicalPassageReleased = Promise.resolve();
+const typicalPassageHandler = http.get('*/v1/bibles/111/passages/ISA.40.31', async () => {
+  await typicalPassageReleased;
+  return HttpResponse.json({
+    id: 'ISA.40.31',
+    reference: 'Isaiah 40:31',
+    version_id: 111,
+    content:
+      '<div><div class="p"><span class="yv-v" v="31"></span><span class="yv-vlbl">31</span>But those who hope in the LORD will renew their strength. They will soar on wings like eagles;</div></div>',
+  });
+});
+
+const loadingReservationWidths = [
+  { name: 'phone', width: 358 },
+  { name: 'desktop', width: 700 },
+] as const;
+
+export const LoadingReservesTypicalHeight: Story = {
+  args: {
+    reference: 'ISA.40.31',
+    versionId: 111,
+    showVersionPicker: true,
+  },
+  tags: ['integration'],
+  parameters: {
+    msw: { handlers: [typicalPassageHandler, ...globalHandlers] },
+  },
+  loaders: [
+    () => {
+      typicalPassageReleased = new Promise((resolve) => {
+        releaseTypicalPassage = resolve;
+      });
+      return {};
+    },
+  ],
+  render: (args) => (
+    <>
+      {loadingReservationWidths.map(({ name, width }) => (
+        <div key={name} data-testid={`card-${name}`} style={{ width }}>
+          <BibleCard {...args} />
+          <div data-testid={`below-${name}`} />
+        </div>
+      ))}
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const cards = await Promise.all(
+      loadingReservationWidths.map(async ({ name }) => {
+        const wrapper = await canvas.findByTestId(`card-${name}`);
+        const content = await waitForShadowContent(await waitForShadowRoot(wrapper));
+        await within(content).findAllByRole('status');
+        const below = canvas.getByTestId(`below-${name}`);
+        const height = () =>
+          below.getBoundingClientRect().top - wrapper.getBoundingClientRect().top;
+        return { name, content, height, loadingHeight: height() };
+      }),
+    );
+
+    releaseTypicalPassage();
+
+    for (const card of cards) {
+      await within(card.content).findByText(/renew their strength/i);
+      const renderer = card.content.querySelector<HTMLElement>('[data-slot="yv-bible-renderer"]');
+      if (!renderer) throw new globalThis.Error(`${card.name} passage not rendered`);
+      // Allow one line of the passage: the placeholder's stand-in text wraps a
+      // little differently from real words, but a collapsed placeholder or a
+      // wrong font size misses by more.
+      const allowed = parseFloat(getComputedStyle(renderer).lineHeight);
+      // Let AnimatedHeight (200ms) settle before measuring the loaded card.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await expect(Math.abs(card.height() - card.loadingHeight)).toBeLessThanOrEqual(allowed);
+    }
   },
 };

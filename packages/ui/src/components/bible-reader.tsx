@@ -1164,7 +1164,8 @@ function Content() {
               {bookData.title}
             </bdi>
           ) : (
-            <LoaderIcon className="yv:size-6 yv:animate-spin yv:text-muted-foreground" />
+            // Inline in the title's line box, so the line keeps its height when the title arrives.
+            <LoaderIcon className="yv:inline-block yv:align-middle yv:size-6 yv:animate-spin yv:text-muted-foreground" />
           )}
         </span>
         <span className="yv:font-serif yv:leading-none yv:block yv:text-[2.5rem] yv:font-normal yv:tabular-nums">
