@@ -34,6 +34,11 @@
       "description": "Account-scoped query keys, private TanStack types, and the public read contract."
     },
     {
+      "path": "docs/adr/0006-tanstack-query-read-layer.md",
+      "scope": ["packages/hooks/src/**"],
+      "description": "Query keys, refreshing reads after writes, and per-provider cache scope."
+    },
+    {
       "path": "packages/core/AGENTS.md",
       "scope": ["packages/core/src/**", "packages/core/package.json"],
       "description": "Schema-first API validation and environment-specific entry points."

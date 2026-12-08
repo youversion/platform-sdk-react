@@ -15,7 +15,12 @@
     {
       "id": "changeset-consumer-impact",
       "scope": [".changeset/*.md"],
-      "rule": "Read the PR's changesets together. Flag a consumer-visible change they collectively omit or misstate; name the affected caller and behavior. For an explicit backfill, compare the note with the referenced change. An empty note is fine when another note covers the change or there is nothing to release. Skip wording-only edits and release-generated version bumps; CI checks presence."
+      "rule": "Read the PR's changesets together. Flag a consumer-visible change they collectively omit or misstate; name the affected caller and behavior. For an explicit backfill, compare the note with the referenced change. An empty note is fine when another note covers the change or there is nothing to release. Skip wording-only edits and release-generated version bumps; CI checks presence. A changeset that adds a public export to a package declares at least minor for that package, unless the export is marked /** @internal */ in core or UI, whose builds strip it from .d.ts files. When a released export gains a side effect, such as refreshing other queries, or changes how it renders, the changeset names it and doc comments that state the old contract are updated."
+    },
+    {
+      "id": "read-layer-refresh-not-patch",
+      "scope": ["packages/hooks/src/**"],
+      "rule": "Per ADR 0006, writes refetch or invalidate the reads they affect. Flag code that writes a mutation response or a synthesized result, such as an empty list after a 401/403, into a read query's cache entry, and query filters that index into or parse query-key segments instead of matching a key prefix. Name the cached entry that can then differ from a re-read. Skip test files."
     },
     {
       "id": "core-response-compatibility",

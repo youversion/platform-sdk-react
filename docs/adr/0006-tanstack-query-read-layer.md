@@ -40,6 +40,29 @@ data; the restart fetches the post-write state. Settled cached data stays visibl
 during revalidation. Other read hooks retain exact invalidation without this
 initial-read restart.
 
+Writes refresh reads; they never edit cached reads. The code that issues a write
+refetches or invalidates the affected queries once the write, or its batch,
+settles, instead of writing the response into cached entries with `setQueryData`
+or `setQueriesData`. A synthesized entry can differ from what a re-read returns,
+and it can land in entries the write never touched, such as another locale's key
+or a later session. A released write hook keeps its documented contract: adding a
+refresh side effect to it needs a changeset that names the effect and updated doc
+comments. To select several entries, match a key prefix, such as
+`{ queryKey: [...keyBase, '<hookName>', userScope] }`, with `keyBase` and
+`userScope` read from `useQueryKeyBase()` and `useUserScope()` during render.
+Do not read key segments by position or parse serialized segments: a change to the
+key base would then skip refreshes or throw. A feature that needs more than
+refetching, such as state attached to the `QueryClient` or its own stale tracking,
+records here why refetching is not enough before it lands.
+
+Each `YouVersionProvider` owns its client, so invalidating or removing entries
+reaches only that provider. A change that every provider on the page must see,
+such as lost read access, has to travel through an observable in core that every
+provider subscribes to. None exists today; adding one is a design change recorded
+here. Removing an account's entries is an exception to user-scoped keys (see
+Why): a PR that needs it records the exception here and calls `removeQueries`
+rather than storing an empty result, so a denied read never looks like an empty one.
+
 ## Why
 
 - **Direct dep, not peer.** A peer would push an infrastructure choice onto every consumer and invite version skew against our compat mapping. Exact pin: the mapping (`isPending`, masking, invalidation) is version-sensitive, and the repo's 3-day `minimumReleaseAge` makes floating ranges a supply-chain surface.

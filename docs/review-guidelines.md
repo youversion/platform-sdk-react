@@ -28,6 +28,10 @@ For local verification prerequisites and focused commands, follow
 - Does the code follow the monorepo structure and package boundaries?
 - Are TypeScript types properly defined and avoiding `any` types?
 
+### Design Size and Decisions
+- Does the diff contradict an accepted record in `docs/adr/`? Ask the PR to update that record with the exception and its reason.
+- When later commits (`git log --oneline <merge-base>..<head-sha>`) keep fixing races or edge cases in code the PR itself adds, would a smaller design remove them? Propose that design and what it removes before reviewing the fixes one by one.
+
 ### Security Assessment
 - Do the changes introduce any security vulnerabilities or risks?
 - Are user inputs properly validated and sanitized?
@@ -73,6 +77,7 @@ For local verification prerequisites and focused commands, follow
 - Is error handling comprehensive and user-friendly?
 - Are all promised features fully implemented and working?
 - Do changes work across all supported browsers?
+- For a change readers can see, does the description meet the before-and-after and status-note rule in root `AGENTS.md`?
 
 ### Testing and Documentation
 - Are appropriate tests included for new functionality (using Vitest)?
