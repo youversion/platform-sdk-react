@@ -103,6 +103,32 @@ envelopes and invalid single-note responses still reject.
 If your app caches highlights, refetch the affected chapter's highlights after
 creating, updating, or deleting a colored note attached to a passage.
 
+### Audio Bibles (beta)
+
+`AudioBiblesClient` reads the beta Audio Bibles API at `/v1-beta/audio-bibles`.
+It works signed out. When a user is signed in, their token goes along for
+request telemetry only; the server decides what the app may play. Pass recording
+ids and page tokens back unchanged, and keep `bible_id` the same on every page.
+An id can differ between listings, so do not store it as a stable key.
+
+```ts
+import { ApiClient, AudioBiblesClient } from '@youversion/platform-core';
+
+const audio = new AudioBiblesClient(new ApiClient({ appKey: 'YOUR_APP_KEY' }));
+
+const page = await audio.getAudioBibles({ bible_id: 111, page_size: 10 });
+const [recording] = page.data; // An empty page means no recording matches.
+if (recording) {
+  const chapter = await audio.getChapter(recording.id, 'JHN', '3');
+  if (chapter === null) {
+    console.log('No audio for this chapter'); // The index can list it anyway.
+  } else {
+    const mp3 = chapter.playback_sources.find((source) => source.format === 'mp3');
+    // Load mp3.url as given. Each timing's end_ms is exclusive; timings can be null.
+  }
+}
+```
+
 ### Verse-art images
 
 `ImagesClient` reads image metadata from `GET /v1/images`. Image bytes stay on
