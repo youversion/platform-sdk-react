@@ -34,7 +34,7 @@ export function useDeleteNote(): (id: string, accessToken: string) => Promise<vo
         );
         if (!missing) throw error;
       }
-      refresh?.({ type: 'delete' });
+      refresh?.();
     },
     [client, prepareRefresh],
   );

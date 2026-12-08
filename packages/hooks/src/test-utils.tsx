@@ -12,6 +12,8 @@ import { queryClientDefaultOptions } from './internal/queryClientDefaults';
  */
 
 export { queryClientDefaultOptions };
+// Retained test export; applications use the supported hooks entry.
+export { useDeleteNote } from './useDeleteNote';
 
 /**
  * Stands in for the query-client seam the real `YouVersionProvider` renders —

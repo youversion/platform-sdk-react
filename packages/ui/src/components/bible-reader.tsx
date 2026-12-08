@@ -686,10 +686,17 @@ function Content() {
     }
   }
 
+  const [viewedNoteVerse, setViewedNoteVerse] = useState<{
+    scope: string;
+    verse: number;
+    focusTarget: HTMLElement | null;
+  } | null>(null);
+  const canSaveNotes = verseActions !== 'none' && (!verseActionItems || !!includeSave);
   const notes = useBibleReaderNote({
     reader: scrollContainerRef,
-    enabled: verseActions !== 'none' && (!verseActionItems || !!includeSave),
+    enabled: canSaveNotes,
     hostOwnsSignIn: !!onSignInPress,
+    persistHighlight: !isHighlightsControlled,
     onSaved: clearNoteSelection,
     onInvalidated: clearNoteSelection,
     onAuthorizationCommitted: discardHighlightAuthorization,
@@ -698,7 +705,12 @@ function Content() {
     versionId,
     chapterPassageId: chapterReference,
     highlightedVerses,
-    enabled: verseActions !== 'none' && !chapterUnavailable,
+    enabled:
+      !chapterUnavailable &&
+      ((verseActions !== 'none' && showVerseNumbers && !getVerseIndicator) ||
+        canSaveNotes ||
+        !!notes.flow ||
+        !!viewedNoteVerse),
   });
   const noteScope = JSON.stringify([
     auth?.userInfo?.userId,
@@ -706,11 +718,6 @@ function Content() {
     versionId,
     chapterReference,
   ]);
-  const [viewedNoteVerse, setViewedNoteVerse] = useState<{
-    scope: string;
-    verse: number;
-    focusTarget: HTMLElement | null;
-  } | null>(null);
   const viewedNotes =
     viewedNoteVerse?.scope === noteScope && renderedReference
       ? noteIndicators.getSavedNotes([viewedNoteVerse.verse])
@@ -919,12 +926,19 @@ function Content() {
   }, [restoredNoteSelection, clearRestoredSelection, renderedReference, versionId, book, chapter]);
 
   const noteRestoreFocusTargetRef = useRef<HTMLElement | null>(null);
+  function selectionColors(verses: readonly number[]) {
+    const values = verses.map((verse) => highlightedVerses[verse] ?? null);
+    const first = values[0] ?? null;
+    return {
+      uniformColor: values.every((color) => color === first) ? first : null,
+      colors: [...new Set(values.filter((color): color is string => color !== null))],
+    };
+  }
+
   function openNoteComposer(selection: NoteDraft['selection']) {
-    const colors = selection.verses.map((verse) => highlightedVerses[verse] ?? null);
-    const initialColor = colors[0] ?? null;
-    notes.open(selection, colors.every((color) => color === initialColor) ? initialColor : null, [
-      ...new Set(colors.filter((color): color is string => color !== null)),
-    ]);
+    const colors = selectionColors(selection.verses);
+    if (isHighlightsControlled) notes.open(selection);
+    else notes.open(selection, colors.uniformColor, colors.colors);
   }
 
   function handleSaveNote(restoreFocusTarget: HTMLElement | null) {
@@ -1192,7 +1206,8 @@ function Content() {
               {bookData.title}
             </bdi>
           ) : (
-            <LoaderIcon className="yv:size-6 yv:animate-spin yv:text-muted-foreground" />
+            // Inline in the title's line box, so the line keeps its height when the title arrives.
+            <LoaderIcon className="yv:inline-block yv:align-middle yv:size-6 yv:animate-spin yv:text-muted-foreground" />
           )}
         </span>
         <span className="yv:font-serif yv:leading-none yv:block yv:text-[2.5rem] yv:font-normal yv:tabular-nums">
@@ -1345,6 +1360,29 @@ function Content() {
               saving={notes.flow.phase === 'save'}
               failed={notes.flow.failed ?? false}
               onChange={notes.change}
+              controlledColors={
+                isHighlightsControlled
+                  ? {
+                      ...selectionColors(
+                        scopesEqual(notes.flow.draft.selection, { versionId, book, chapter })
+                          ? notes.flow.draft.selection.verses
+                          : [],
+                      ),
+                      disabled: !scopesEqual(notes.flow.draft.selection, {
+                        versionId,
+                        book,
+                        chapter,
+                      }),
+                      onChange: (color, remove) => {
+                        const selection = notes.flow?.draft.selection;
+                        if (!selection || !scopesEqual(selection, { versionId, book, chapter }))
+                          return;
+                        if (remove) removeHighlight(color, selection.verses);
+                        else applyHighlight(color, selection.verses);
+                      },
+                    }
+                  : undefined
+              }
               onSave={() => void notes.save()}
               onDismiss={notes.dismiss}
               onEdit={notes.available ? handleEditNote : undefined}

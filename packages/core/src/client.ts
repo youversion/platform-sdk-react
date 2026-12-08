@@ -67,7 +67,6 @@ export class ApiClient {
     this.baseURL = 'https://' + apiHost;
     this.timeout = config.timeout || 10000;
     const installationId = config.installationId || getInstallationId();
-    this.config.installationId = installationId ?? undefined;
     this.defaultHeaders = {
       'Content-Type': 'application/json',
       'X-YVP-App-Key': this.config.appKey,
@@ -75,6 +74,19 @@ export class ApiClient {
       [SDK_VERSION_HEADER_NAME]: buildSdkVersionHeaderValue(),
       ...config.additionalHeaders,
     };
+  }
+
+  /** @internal Whether requests use this app's resolved host and default app-key header. */
+  matchesApp(appKey: string | null, apiHost: string): boolean {
+    try {
+      return (
+        appKey !== null &&
+        new URL(this.baseURL).origin === new URL(`https://${apiHost}`).origin &&
+        new Headers(this.defaultHeaders).get('X-YVP-App-Key') === appKey
+      );
+    } catch {
+      return false;
+    }
   }
 
   /**

@@ -93,7 +93,7 @@ describe('highlight-colors', () => {
     });
 
     const remove = swatches.filter((swatch) => swatch.showRemove);
-    expect(remove).toEqual([{ color: custom, showRemove: true, key: `${custom}-clear` }]);
+    expect(remove).toEqual([{ color: custom, showRemove: true }]);
     expect(swatches.filter((swatch) => !swatch.showRemove).map((swatch) => swatch.color)).toEqual(
       HIGHLIGHT_COLORS,
     );
@@ -114,11 +114,11 @@ describe('highlight-colors', () => {
     });
 
     expect(swatches.filter((swatch) => swatch.showRemove)).toEqual([
-      { color: HIGHLIGHT_COLORS[0], showRemove: true, key: `${HIGHLIGHT_COLORS[0]}-clear` },
+      { color: HIGHLIGHT_COLORS[0], showRemove: true },
     ]);
   });
 
-  it('buildVerseActionSwatches shows remove for every distinct valid color on a mixed selection (ANY rule)', () => {
+  it('buildVerseActionSwatches checks every distinct active palette and custom color', () => {
     const custom = '112233';
     const swatches = buildVerseActionSwatches({
       activeHighlights: new Set([HIGHLIGHT_COLORS[0], custom]),
@@ -182,7 +182,7 @@ describe('highlight-colors', () => {
       activeHighlights: new Set(['fffe00']),
     });
     expect(leftover.filter((swatch) => swatch.showRemove)).toEqual([
-      { color: 'fffe00', showRemove: true, key: 'fffe00-clear' },
+      { color: 'fffe00', showRemove: true },
     ]);
     expect(leftover.filter((swatch) => !swatch.showRemove).map((swatch) => swatch.color)).toEqual([
       ...HIGHLIGHT_COLORS,
@@ -196,7 +196,7 @@ describe('highlight-colors', () => {
     });
 
     expect(swatches.filter((swatch) => swatch.showRemove)).toEqual([
-      { color: custom, showRemove: true, key: `${custom}-clear` },
+      { color: custom, showRemove: true },
     ]);
   });
 });

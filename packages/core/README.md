@@ -89,6 +89,12 @@ const note = await notes.createNote(
 await notes.updateNote(note.id, { title: 'Morning reflection' }, accessToken);
 ```
 
+For the unchanged SDK session, a Notes collection 403 removes only its local
+`read_notes` grant and notifies mounted providers to discard private Notes. A
+collection 401 reports authentication failure without removing that grant.
+Version-preflight failures and explicit tokens belonging to another session never
+revoke the stored grant.
+
 Keep the filters unchanged when paging. A page can be empty and still have a
 next token. Generate a UUID for each new note and reuse it if you retry that
 create. For updates, omit fields to keep their values or pass `null` to clear

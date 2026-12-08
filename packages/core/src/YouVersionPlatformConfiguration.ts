@@ -21,10 +21,40 @@ import {
 
 const AUTH_SESSION_CHANGED_EVENT = 'youversion:auth-session-changed';
 
-function notifyAuthSessionChanged(): void {
+/** Historical Notes access loss; a null account means storage was cleared for all accounts. */
+export type AuthSessionChange = {
+  notesAccessLostFor?: string | null;
+  /** The Notes grant downgrade could not be persisted; do not immediately retry the denied read. */
+  notesRevocationFailed?: boolean;
+};
+
+function lostNotesAccess(
+  previous: StoredOAuthSession | null | undefined,
+  next: StoredOAuthSession | null | undefined,
+): AuthSessionChange {
+  return previous &&
+    parsePermissionList(previous.scope).includes('read_notes') &&
+    (!next ||
+      previous.userId !== next.userId ||
+      !parsePermissionList(next.scope).includes('read_notes'))
+    ? { notesAccessLostFor: previous.userId }
+    : {};
+}
+
+function parseOAuthSession(raw: string | null): StoredOAuthSession | undefined {
+  try {
+    return StoredOAuthSessionSchema.parse(JSON.parse(raw ?? 'null'));
+  } catch {
+    return undefined;
+  }
+}
+
+function notifyAuthSessionChanged(change: AuthSessionChange = {}): void {
   const browser = globalThis.window;
-  if (browser?.Event) {
-    browser.dispatchEvent?.(new browser.Event(AUTH_SESSION_CHANGED_EVENT));
+  if (browser?.CustomEvent) {
+    browser.dispatchEvent?.(
+      new browser.CustomEvent(AUTH_SESSION_CHANGED_EVENT, { detail: change }),
+    );
   }
 }
 
@@ -76,9 +106,11 @@ export class YouVersionPlatformConfiguration {
     accessToken: string | null,
     refreshToken: string | null,
     expiryDate: Date | null,
-    oauthSession?: Pick<StoredOAuthSession, 'scope' | 'userId'>,
+    oauthSession?: Pick<StoredOAuthSession, 'scope' | 'userId'> &
+      Partial<Pick<StoredOAuthSession, 'authorizationId'>>,
   ): boolean {
     const storage = getLocalStorage();
+    const previousSession = this.readOAuthSession();
     const previousState =
       accessToken !== null && oauthSession && oauthSession.userId !== this.currentUserId
         ? storage?.getItem(AUTH_STATE_KEY)
@@ -89,6 +121,10 @@ export class YouVersionPlatformConfiguration {
       if (oauthSession) {
         const value = JSON.stringify({
           ...oauthSession,
+          // Rotation explicitly carries the field, including an absent legacy ID.
+          authorizationId: Object.hasOwn(oauthSession, 'authorizationId')
+            ? oauthSession.authorizationId
+            : globalThis.crypto?.randomUUID?.(),
           accessToken,
           refreshToken,
           expiresAt: expiryDate?.getTime() ?? null,
@@ -116,7 +152,7 @@ export class YouVersionPlatformConfiguration {
     }
 
     if (persisted) invalidateAuthorization(storage, previousState);
-    notifyAuthSessionChanged();
+    notifyAuthSessionChanged(lostNotesAccess(previousSession, this.readOAuthSession()));
     return persisted;
   }
 
@@ -184,7 +220,24 @@ export class YouVersionPlatformConfiguration {
   }
 
   /** Whether this event can change the browser auth session. */
-  public static isAuthSessionEvent(event: Pick<StorageEvent, 'key' | 'storageArea'>): boolean {
+  public static isAuthSessionEvent(
+    event: Pick<StorageEvent, 'key' | 'storageArea'> &
+      Partial<Pick<StorageEvent, 'oldValue' | 'newValue'>>,
+    options: { includeScopeChanges?: boolean } = {},
+  ): boolean {
+    if (event.key === AUTH_SCOPE_KEY && options.includeScopeChanges === false) {
+      const previous = parseOAuthSession(event.oldValue ?? null);
+      const next = parseOAuthSession(event.newValue ?? null);
+      // Parsed bindings have canonical field order. A scope-only change does not replace
+      // the completed OAuth callback needed to resume a lazily mounted Reader's draft.
+      if (
+        previous &&
+        next &&
+        JSON.stringify({ ...previous, scope: undefined }) ===
+          JSON.stringify({ ...next, scope: undefined })
+      )
+        return false;
+    }
     return (
       event.storageArea === getLocalStorage() &&
       (event.key === null ||
@@ -200,20 +253,56 @@ export class YouVersionPlatformConfiguration {
   /**
    * Subscribes to SDK credential or profile writes in this document and auth
    * storage changes from other documents. Re-read the current session in the
-   * callback, which receives no credentials.
+   * callback, which receives only the affected account on a historical Notes grant loss.
+   * Current eligibility must still be read from storage; queued events can describe an earlier loss.
    * Returns an unsubscribe function.
    */
-  public static subscribeToAuthSessionChanges(this: void, listener: () => void): () => void {
+  public static subscribeToAuthSessionChanges(
+    this: void,
+    listener: (change?: AuthSessionChange) => void,
+  ): () => void {
     const browser = globalThis.window;
     const onStorage = (event: StorageEvent) => {
-      if (YouVersionPlatformConfiguration.isAuthSessionEvent(event)) listener();
+      if (YouVersionPlatformConfiguration.isAuthSessionEvent(event)) {
+        if (event.key === null) {
+          listener({ notesAccessLostFor: null });
+          return;
+        }
+        listener(
+          event.key === AUTH_SCOPE_KEY
+            ? lostNotesAccess(parseOAuthSession(event.oldValue), parseOAuthSession(event.newValue))
+            : undefined,
+        );
+      }
     };
-    browser?.addEventListener?.(AUTH_SESSION_CHANGED_EVENT, listener);
+    const onSession = (event: Event) => {
+      // SAFETY: only the SDK publishes this event, with the sanitized payload above.
+      listener((event as CustomEvent<AuthSessionChange>).detail);
+    };
+    browser?.addEventListener?.(AUTH_SESSION_CHANGED_EVENT, onSession);
     browser?.addEventListener?.('storage', onStorage);
     return () => {
-      browser?.removeEventListener?.(AUTH_SESSION_CHANGED_EVENT, listener);
+      browser?.removeEventListener?.(AUTH_SESSION_CHANGED_EVENT, onSession);
       browser?.removeEventListener?.('storage', onStorage);
     };
+  }
+
+  /** @internal Remove only a still-current session's Notes grant, without rewriting tokens. */
+  public static revokeNotesReadAccess(expected: StoredOAuthSession): void {
+    const current = this.readOAuthSession();
+    if (!current || JSON.stringify(current) !== JSON.stringify(expected)) return;
+    const scope = parsePermissionList(current.scope)
+      .filter((permission) => permission !== 'read_notes')
+      .join(' ');
+    const persisted = setStorageItem(
+      getLocalStorage(),
+      AUTH_SCOPE_KEY,
+      JSON.stringify({ ...current, scope }),
+    );
+    notifyAuthSessionChanged({
+      notesAccessLostFor: current.userId,
+      notesRevocationFailed: !persisted,
+    });
   }
 
   /** @internal A legacy rotation completed after this account's scoped binding was written. */

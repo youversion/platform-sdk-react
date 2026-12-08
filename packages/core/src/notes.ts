@@ -2,6 +2,7 @@ import * as z from 'zod/mini';
 import { resolveAuthToken } from './auth-token';
 import { assertUsableVersion } from './bible-chapter';
 import { getHttpStatus, type ApiClient, type ApiResponse } from './client';
+import { YouVersionPlatformConfiguration as config } from './YouVersionPlatformConfiguration';
 import {
   CreateNoteSchema,
   NoteIdSchema,
@@ -15,7 +16,6 @@ import { object } from './schemas/object';
 import type { Collection, CreateNote, Note, NotePassage, UpdateNote } from './types';
 
 const NOTES_PATH = '/v1/notes';
-const listAccessDenials = new WeakSet<Error>();
 
 const GetNotesOptionsSchema = object({
   /** Filter by Bible version. Sent on the wire as `bible_id`. */
@@ -72,14 +72,11 @@ export class NotesClient {
     this.client = client;
   }
 
-  /** True for an HTTP 401 or 403 received from the Notes collection by `getNotes`. */
-  static isListAccessDenied(error: Error): boolean {
-    return listAccessDenials.has(error);
-  }
-
   /**
    * Lists one page of notes with `read_notes` access. An empty page can still have a continuation token.
    * Malformed notes are skipped without discarding the page's continuation token.
+   * A collection 403 removes `read_notes` from the unchanged SDK session,
+   * notifying all providers. Explicit tokens for other sessions do not change SDK grants.
    * @param options - Passage and version filters, page size, and optional cursor.
    * @param lat - Long access token. Defaults to the signed-in session.
    * @returns The notes and the next page token, or `null` when the list ends.
@@ -88,19 +85,25 @@ export class NotesClient {
   async getNotes(options: GetNotesOptions = {}, lat?: string): Promise<Collection<Note>> {
     const { version_id, passage_id, page_size, page_token } = GetNotesOptionsSchema.parse(options);
     const headers = authHeaders(lat);
-    if (version_id !== undefined) await assertUsableVersion(this.client, version_id);
     const query: NotesQuery = {};
     if (version_id !== undefined) query.bible_id = version_id;
     if (passage_id !== undefined) query.passage_id = passage_id;
     if (page_size !== undefined) query.page_size = page_size;
     if (page_token != null) query.page_token = page_token;
+    const session = config.readOAuthSession();
+    if (version_id !== undefined) await assertUsableVersion(this.client, version_id);
     let response: ApiResponse<unknown>;
     try {
       response = await this.client.getWithStatus<unknown>(NOTES_PATH, query, headers);
     } catch (error) {
       const status = getHttpStatus(error);
-      if (error instanceof Error && (status === 401 || status === 403)) {
-        listAccessDenials.add(error);
+      if (
+        status === 403 &&
+        session &&
+        headers.Authorization === `Bearer ${session.accessToken}` &&
+        this.client.matchesApp(config.appKey, config.apiHost)
+      ) {
+        config.revokeNotesReadAccess(session);
       }
       throw error;
     }

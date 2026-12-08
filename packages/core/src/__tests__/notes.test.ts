@@ -234,7 +234,6 @@ describe.skipIf(Boolean(process.env.INTEGRATION_TESTS))('NotesClient', () => {
       const list = client.getNotes({}, 'token');
       await expect(list.catch(getHttpStatus)).resolves.toBe(status);
       await expect(list).rejects.toMatchObject({ statusText });
-      await expect(list).rejects.toSatisfy((error: Error) => NotesClient.isListAccessDenied(error));
       for (const operation of [
         () => client.getNote(noteId, 'token'),
         () => client.createNote(create, 'token'),
@@ -243,9 +242,6 @@ describe.skipIf(Boolean(process.env.INTEGRATION_TESTS))('NotesClient', () => {
       ]) {
         const denied = operation();
         await expect(denied.catch(getHttpStatus)).resolves.toBe(status);
-        await expect(denied).rejects.not.toSatisfy((error: Error) =>
-          NotesClient.isListAccessDenied(error),
-        );
       }
     }
   });
@@ -400,9 +396,6 @@ describe.skipIf(Boolean(process.env.INTEGRATION_TESTS))('NotesClient', () => {
         Object.assign(config, filters);
         const refused = client.getNotes({ version_id: 3034 }, 'reader');
         await expect(refused.catch(getHttpStatus)).resolves.toBe(403);
-        await expect(refused).rejects.not.toSatisfy((error: Error) =>
-          NotesClient.isListAccessDenied(error),
-        );
         await expect(client.createNote(create, 'writer').catch(getHttpStatus)).resolves.toBe(403);
         await expect(
           client.updateNote(noteId, { passage: note.passage }, 'writer').catch(getHttpStatus),

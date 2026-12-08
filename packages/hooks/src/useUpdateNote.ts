@@ -7,8 +7,8 @@ import { useRefreshAfterNoteMutation } from './internal/useRefreshAfterNoteMutat
 
 /**
  * Updates a note using the caller's captured access token.
- * Successful writes refresh matching highlights. Creates update chapter Notes
- * directly; updates and deletes re-read them. Requires verified account access.
+ * Successful writes re-read matching chapter Notes and highlights only when the
+ * token matches the provider account's stored write grant. Other callers own refetch.
  */
 export function useUpdateNote(): (
   id: string,
@@ -23,7 +23,7 @@ export function useUpdateNote(): (
       if (!accessToken?.trim()) throw new Error('An access token is required to update a note');
       const refresh = prepareRefresh(accessToken);
       const saved = await client.updateNote(id, note, accessToken);
-      refresh?.({ type: 'update' });
+      refresh?.();
       return saved;
     },
     [client, prepareRefresh],

@@ -1,41 +1,49 @@
 ---
-'@youversion/platform-core': patch
+'@youversion/platform-core': minor
 '@youversion/platform-react-hooks': minor
 '@youversion/platform-react-ui': minor
 ---
 
-Show saved notes with rounded indicator backgrounds behind verse numbers, using
-25% gray over highlights and 55% blue otherwise to match the native SDKs, and in a drawer
-with passage, visibility, localized age, color, and expandable six-line previews. Standalone BibleTextView
-callers can handle note indicators with `onNoteIndicatorPress`.
-Preserve contrasting verse-number text over dark highlights.
-Existing `getVerseIndicator` marks now fill the background behind the verse number
-instead of appearing as dots below it. The default background is translucent;
-custom backgrounds should contrast with the verse text.
-Show older saved-note ages in localized weeks, months, and years.
-Expose semantic theme tokens for Notes indicator backgrounds while preserving
-the native SDK colors by default.
-Use a semantic saved-note text background token in both themes. Keep inherited
-custom highlight colors clear-only when the selection has mixed colors.
+Show saved Notes behind verse numbers and in a drawer with passage, visibility,
+localized age, color, and expandable six-line previews. Indicator backgrounds use
+25% gray over highlights and 55% blue otherwise, with contrasting verse-number
+text and semantic theme tokens. Standalone `BibleTextView` callers can handle
+Notes indicators with `onNoteIndicatorPress`.
 
-Add `useChapterNotes` and `useDeleteNote`. Successful note writes refresh
-highlights while preserving settled data. Creates update matching chapter Notes
-directly; later complete reads replace that snapshot. Updates and deletes re-read Notes.
-Restart background reads interrupted by a create so prior edits, deletions, and
-access recovery are not lost. Treat empty Notes page tokens as the end of pagination.
-Clear private notes when read access is lost.
+Existing `getVerseIndicator` marks now fill the verse-number background instead
+of appearing as dots below it. Custom backgrounds should contrast with the text.
+The `[data-slot="verse-indicator-mark"]` element is now a sibling of the indicator
+button; hosts querying it inside the button must query the parent instead.
 
-Keep one swatch per color and check existing selection colors in place. Make the
-unused `VerseActionPopover` props `selectedVerses` and `highlightedVerses` optional
-and deprecated; use `activeHighlights` for checked colors. The Save
-composer retains history while editing, caps the editor at three lines, supports
-modal scrolling, and disables Save until a draft changes. Keep shared dialogs within
-narrow viewports by including padding in their declared width.
+Add `useChapterNotes` and `UseChapterNotesOptions`. Successful `useCreateNote`
+and `useUpdateNote` calls refresh chapter Notes and highlights for the verified
+signed-in account, preserving settled data and restarting pending reads. Callers
+can remove manual `refetch()` for those account/provider reads; explicit
+unverified tokens still need host-owned refresh. Empty page tokens end pagination.
+Skip chapter Notes reads when neither built-in markers nor Save/history can
+show them, retaining reads for an already-open Notes view.
 
-Expose auth-session change subscriptions and identify Notes collection access
-denials separately from Bible preflight failures.
+A Notes collection 403 for the matching request app, host, and current session
+removes only the local `read_notes` grant and clears private Notes across providers.
+Preserve credentials, other permissions, and newer grants. A collection 401 hides
+the failed snapshot and surfaces the error without removing access or automatically
+refreshing and retrying. Expose auth-session change subscriptions; scope-only
+changes in another tab preserve completed OAuth draft recovery. Normal token
+refresh preserves current grants when its response omits scopes.
 
-Expose `VerseActionPopover.savedNoteCount` for the Save badge and an associated
-accessible description. Give composer color toggles stable localized names and
-a mixed state for inherited colors. Return focus to the note editor after
-clearing a custom highlight color.
+Keep one swatch per color with existing colors checked. Tapping a checked color
+clears it, including mixed selections. Clearing the last color closes the
+selection; reselect the verses to apply a different color. Deprecate the unused
+`VerseActionPopover.selectedVerses` and `highlightedVerses` props in favor of
+`activeHighlights`, and make them optional.
+
+Add `VerseActionPopover.savedNoteCount` with a localized accessible description.
+The Save composer retains history, caps editing at three lines, scrolls, and
+disables Save until a draft changes. Give color toggles stable localized names
+and mixed states, preserving editor focus when clearing a custom color. Include
+padding in shared dialog widths so they fit narrow viewports. Use distinct
+localized minute/month ages and localized weeks, months, and years for older Notes.
+
+Controlled composer colors use host highlight callbacks and wait for prop updates;
+Notes writes omit color in this mode. Preserve untouched inherited colors during
+uncertain-create recovery, and omit clears when there was no highlight to remove.

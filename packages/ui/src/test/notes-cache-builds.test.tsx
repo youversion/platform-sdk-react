@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import {
   NotesClient,
@@ -14,6 +14,7 @@ import {
   YouVersionContext,
 } from '@youversion/platform-react-hooks';
 import type { ReactNode } from 'react';
+import type * as HooksIndex from '@youversion/platform-react-hooks';
 import type * as HooksTestUtils from '@youversion/platform-react-hooks/test-utils';
 import { deferred } from './highlights-test-utils';
 
@@ -90,4 +91,47 @@ it('clears private Notes across builds while no reader is mounted', async () => 
     });
   });
   await view.findByText('Newly authorized Notes');
+});
+
+it('shares provider contexts with the published CommonJS delete hook', async () => {
+  const cjs: typeof HooksIndex = require('@youversion/platform-react-hooks');
+  const utilities: typeof HooksTestUtils = require('@youversion/platform-react-hooks/test-utils');
+  expect(utilities.useDeleteNote).toBe(cjs.useDeleteNote);
+  config.saveUserInfo({ id: 'cjs-reader' });
+  config.saveAuthData('cjs-lat', 'cjs-refresh', new Date('2100-01-01'), {
+    userId: 'cjs-reader',
+    scope: 'profile read_notes write_notes',
+  });
+  const requests: string[] = [];
+  vi.stubGlobal('fetch', async (_input: string, options: RequestInit) => {
+    requests.push(options.method ?? 'GET');
+    return options.method === 'DELETE'
+      ? new Response(null, { status: 204 })
+      : Response.json({ data: [] });
+  });
+  onTestFinished(() => {
+    config.clearAuthTokens();
+    vi.unstubAllGlobals();
+  });
+  const { result } = renderHook(
+    () => ({
+      notes: cjs.useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }),
+      remove: cjs.useDeleteNote(),
+    }),
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <cjs.YouVersionProvider
+          appKey="cjs-app"
+          includeAuth
+          authRedirectUrl="https://notes.test"
+          userInfo={{ id: 'cjs-reader' }}
+        >
+          {children}
+        </cjs.YouVersionProvider>
+      ),
+    },
+  );
+  await waitFor(() => expect(result.current.notes.notes).toEqual([]));
+  await act(async () => result.current.remove('saved', 'cjs-lat'));
+  await waitFor(() => expect(requests).toEqual(['GET', 'DELETE', 'GET']));
 });

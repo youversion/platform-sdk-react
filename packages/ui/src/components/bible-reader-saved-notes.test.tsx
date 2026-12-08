@@ -8,6 +8,7 @@ it('keeps older note dates compact and localized when the interface language cha
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
   const previousLanguage = i18n.language;
   const ages = [
+    [2 / 1440, 2, 'minute'],
     [6, 6, 'day'],
     [14, 2, 'week'],
     [60, 2, 'month'],
@@ -30,16 +31,21 @@ it('keeps older note dates compact and localized when the interface language cha
         }))}
       />,
     );
-    for (const locale of ['en', 'es']) {
+    for (const locale of ['en', 'es', 'ja']) {
       await act(() => i18n.changeLanguage(locale));
       for (const [, count, unit] of ages) {
         const label = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-count, unit);
         expect(within(view.container).getByLabelText(label)).toHaveTextContent(
-          new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'narrow' }).format(
+          new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'short' }).format(
             count,
           ),
         );
       }
+      const label = (unit: 'minute' | 'month') =>
+        new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-2, unit);
+      expect(within(view.container).getByLabelText(label('minute')).textContent).not.toBe(
+        within(view.container).getByLabelText(label('month')).textContent,
+      );
     }
   } finally {
     clock.mockRestore();

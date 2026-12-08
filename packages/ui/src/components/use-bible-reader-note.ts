@@ -65,7 +65,13 @@ const draftSchema = z.object({
   recovery: z.optional(
     z.object({
       submitted: z.object({ ...editableFields, clearColor: z.optional(z.boolean()) }),
-      savedNote: z.optional(z.object({ id: z.string(), contentMayExist: z.boolean() })),
+      savedNote: z.optional(
+        z.object({
+          id: z.string(),
+          contentMayExist: z.boolean(),
+          colorMayExist: z.optional(z.boolean()),
+        }),
+      ),
     }),
   ),
 });
@@ -242,6 +248,7 @@ export function useBibleReaderNote({
   reader,
   enabled,
   hostOwnsSignIn,
+  persistHighlight = true,
   onSaved,
   onInvalidated,
   onAuthorizationCommitted,
@@ -249,18 +256,19 @@ export function useBibleReaderNote({
   reader: RefObject<HTMLElement | null>;
   enabled: boolean;
   hostOwnsSignIn: boolean;
+  persistHighlight?: boolean;
   onSaved: (selection: NoteSelection) => void;
   onInvalidated: (selection: NoteSelection) => void;
   onAuthorizationCommitted: () => void;
 }): UseBibleReaderNoteResult {
   const auth = useContext(YouVersionAuthContext);
   const account = auth?.userInfo?.userId || null;
+  const accountRevision = auth?.accountRevision ?? 0;
   const writeToken = useSyncExternalStore(
     config.subscribeToAuthSessionChanges,
     () => writerToken(account),
     () => null,
   );
-  const accountRevision = auth?.accountRevision ?? 0;
   const lastAccountRevision = useRef(accountRevision);
   const authLoading = auth?.isLoading ?? false;
   const oauthCallbackState = auth?.oauthCallbackState;
@@ -669,10 +677,15 @@ export function useBibleReaderNote({
     const saving = { draft, phase: 'save' } as const;
     show(saving);
     const { selection, text, color, visibility, requestId, ownerId, recovery, original } = draft;
-    const clearColor = !!draft.colorChanged && color === null;
+    const clearColor =
+      persistHighlight &&
+      !!draft.colorChanged &&
+      color === null &&
+      (!!draft.initialColor || !!draft.initialColors?.length);
     const submitted = recovery?.submitted ?? { text, color, visibility, clearColor };
     let savedNote = recovery?.savedNote;
     let patchToken: string | null = null;
+    let patchColor: string | null | undefined;
     let attemptedUpdate: NoteDraft['uncertainUpdate'];
     const isCurrent = () =>
       currentFlow.current === saving &&
@@ -685,7 +698,7 @@ export function useBibleReaderNote({
         attemptedUpdate = {
           text: text !== original.text || !!draft.uncertainUpdate?.text,
           visibility: visibility !== original.visibility || !!draft.uncertainUpdate?.visibility,
-          color: color !== original.color || !!draft.uncertainUpdate?.color,
+          color: persistHighlight && (color !== original.color || !!draft.uncertainUpdate?.color),
         };
         const update: UpdateNote = {};
         if (attemptedUpdate.text) update.content = text;
@@ -706,7 +719,8 @@ export function useBibleReaderNote({
             ),
           },
         };
-        if (submitted.color || submitted.clearColor) request.color = submitted.color;
+        if (persistHighlight && (submitted.color || submitted.clearColor))
+          request.color = submitted.color;
         const note = await createNote(request, token);
         if (!isCurrent()) return;
         // Only edits made after an uncertain create need reconciliation. A
@@ -727,8 +741,20 @@ export function useBibleReaderNote({
         if (!text && savedNote.contentMayExist) {
           throw new Error('The Notes API cannot clear saved note text');
         }
-        const update: UpdateNote = { status: visibility, color };
+        const update: UpdateNote = { status: visibility };
+        // Omission preserves untouched inherited colors. Null is only a clear or
+        // reconciliation of a color that an uncertain create or update may have written.
+        if (
+          persistHighlight &&
+          (color !== null ||
+            clearColor ||
+            submitted.color ||
+            submitted.clearColor ||
+            savedNote.colorMayExist)
+        )
+          update.color = color;
         if (text) update.content = text;
+        patchColor = update.color;
         const note = await updateNote(savedNote.id, update, patchToken);
         if (note.id !== savedNote.id) {
           throw new Error('The updated note ID does not match the saved note');
@@ -744,8 +770,12 @@ export function useBibleReaderNote({
         const keepSubmission = !rejected || (recovery !== undefined && !invalidSubmission);
         // A lost update may already have changed the note. Retry the desired
         // fields against this ID, even if the user restored the create values.
-        if (savedNote && patchToken && text && !rejected) {
-          savedNote = { ...savedNote, contentMayExist: true };
+        if (savedNote && patchToken && !rejected) {
+          savedNote = {
+            ...savedNote,
+            contentMayExist: savedNote.contentMayExist || !!text,
+            colorMayExist: savedNote.colorMayExist || !!patchColor,
+          };
         }
         show({
           phase: 'compose',

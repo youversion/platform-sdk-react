@@ -78,7 +78,6 @@ describe('ApiClient contracts', () => {
       });
       YouVersionPlatformConfiguration.installationId = null;
       expect(await installId()).toBe('persisted-id');
-      expect(new ApiClient({ appKey: 'k' }).config.installationId).toBe('persisted-id');
     } finally {
       vi.unstubAllGlobals();
       YouVersionPlatformConfiguration.installationId = null;

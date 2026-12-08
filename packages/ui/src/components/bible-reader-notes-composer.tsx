@@ -5,7 +5,11 @@ import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { BookmarkIcon } from './icons/bookmark';
 import { GlobeIcon } from './icons/globe';
-import { HIGHLIGHT_COLORS, isPaletteHighlightColor } from '@/lib/highlight-colors';
+import {
+  HIGHLIGHT_COLORS,
+  highlightColorNameKey,
+  isPaletteHighlightColor,
+} from '@/lib/highlight-colors';
 import { HighlightColorCircle } from './highlight-color-circle';
 import { NoteConfirmationActions, useNoteConfirmation } from './bible-reader-note-confirmation';
 import { BibleReaderSavedNotes } from './bible-reader-saved-notes';
@@ -34,6 +38,12 @@ type NotesComposerProps = {
   restoreFocusTarget: HTMLElement | null;
   savedNotes: AttachedNote[];
   bookName: string;
+  controlledColors?: {
+    colors: string[];
+    uniformColor: string | null;
+    disabled: boolean;
+    onChange: (color: string, remove: boolean) => void;
+  };
 };
 
 export function BibleReaderNotesComposer({
@@ -49,6 +59,7 @@ export function BibleReaderNotesComposer({
   restoreFocusTarget,
   savedNotes,
   bookName,
+  controlledColors,
 }: NotesComposerProps): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
   const referenceId = useId();
@@ -58,18 +69,13 @@ export function BibleReaderNotesComposer({
   const { confirmation } = prompt;
   const hasChanges = hasNoteDraftChanges(draft) || draft.uncertainUpdate !== undefined;
   const canSave = canSaveNoteDraft(draft);
-  const showInheritedColors = !draft.colorChanged && draft.color === (draft.initialColor ?? null);
+  const showInheritedColors =
+    !!controlledColors || (!draft.colorChanged && draft.color === (draft.initialColor ?? null));
   const selectedColors = new Set(
-    (showInheritedColors ? draft.initialColors : undefined) ?? (draft.color ? [draft.color] : []),
+    controlledColors?.colors ??
+      (showInheritedColors ? draft.initialColors : undefined) ??
+      (draft.color ? [draft.color] : []),
   );
-  const colorNames = {
-    ffec5b: t('highlightYellow'),
-    b4ffc1: t('highlightGreen'),
-    bbf4ff: t('highlightBlue'),
-    ffdca7: t('highlightOrange'),
-    ffcff8: t('highlightPink'),
-    dfdcff: t('highlightPurple'),
-  };
 
   useLayoutEffect(() => {
     const editor = editorRef.current;
@@ -111,6 +117,7 @@ export function BibleReaderNotesComposer({
     >
       <DialogContent
         ref={prompt.contentRef}
+        scrollable
         theme={theme}
         restoreFocusTarget={restoreFocusTarget}
         {...(!confirmation ? { 'aria-labelledby': referenceId } : {})}
@@ -178,9 +185,14 @@ export function BibleReaderNotesComposer({
             if (canSave && !saving) onSave();
           }}
         >
-          <fieldset disabled={saving} className="yv:flex yv:flex-wrap yv:gap-2">
+          <fieldset
+            disabled={saving || controlledColors?.disabled}
+            className="yv:flex yv:flex-wrap yv:gap-2"
+          >
             <legend className="yv:sr-only">{t('highlightColorsAriaLabel')}</legend>
             {HIGHLIGHT_COLORS.map((color) => {
+              const name = highlightColorNameKey(color);
+              if (!name) return null;
               const selected = selectedColors.has(color);
               return (
                 <HighlightColorCircle
@@ -188,13 +200,21 @@ export function BibleReaderNotesComposer({
                   size="large"
                   color={color}
                   selected={
-                    selected && showInheritedColors && draft.initialColor == null
+                    selected &&
+                    showInheritedColors &&
+                    (controlledColors
+                      ? controlledColors.uniformColor === null
+                      : draft.initialColor == null)
                       ? 'mixed'
                       : selected
                   }
                   toggle
-                  label={colorNames[color]}
-                  onClick={() => onChange({ color: draft.color === color ? null : color })}
+                  label={t(name)}
+                  onClick={() =>
+                    controlledColors
+                      ? controlledColors.onChange(color, controlledColors.uniformColor === color)
+                      : onChange({ color: draft.color === color ? null : color })
+                  }
                   theme={theme}
                 />
               );
@@ -210,7 +230,8 @@ export function BibleReaderNotesComposer({
                   label={t('clearHighlightAriaLabel')}
                   onClick={() => {
                     editorRef.current?.focus({ preventScroll: true });
-                    onChange({ color: null });
+                    if (controlledColors) controlledColors.onChange(color, true);
+                    else onChange({ color: null });
                   }}
                   theme={theme}
                 />
