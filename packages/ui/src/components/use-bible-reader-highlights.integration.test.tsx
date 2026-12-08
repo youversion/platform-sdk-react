@@ -23,7 +23,7 @@ function Providers({ children }: { children: ReactNode }) {
   return <BaseProviders userInfo={signedIn ? mockUserInfo : null}>{children}</BaseProviders>;
 }
 
-const defaultOptions = { versionId: 111, book: 'JHN', chapter: '3' };
+const defaultOptions = { authenticationEnabled: true, versionId: 111, book: 'JHN', chapter: '3' };
 
 beforeEach(() => {
   vi.restoreAllMocks();

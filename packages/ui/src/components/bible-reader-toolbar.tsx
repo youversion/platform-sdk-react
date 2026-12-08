@@ -153,6 +153,7 @@ export function Toolbar({
     languageId,
     defaultLanguageId,
     onLanguageChange,
+    authenticationEnabled,
   } = useBibleReaderContext();
   const yvContext = useContext(YouVersionContext);
   const themesSettingsValuesRef = useRef<BibleThemeSettingsValues>({
@@ -228,6 +229,7 @@ export function Toolbar({
   const canNavigatePrevious = !booksLoading && prevResult !== null;
   const canNavigateNext = !booksLoading && nextResult !== null;
   const showSearch = search !== 'none';
+  const showUserMenu = authenticationEnabled && yvContext?.authEnabled;
 
   return (
     <section
@@ -241,7 +243,7 @@ export function Toolbar({
       <div
         className={cn(
           'yv:grid yv:w-full yv:items-center yv:sm:max-w-lg yv:max-w-[calc(100vw-2rem)] yv:gap-3',
-          yvContext?.authEnabled
+          showUserMenu
             ? showSearch
               ? 'yv:grid-cols-[auto_1fr_auto_auto_auto]'
               : 'yv:grid-cols-[auto_1fr_auto_auto]'
@@ -250,7 +252,7 @@ export function Toolbar({
               : 'yv:grid-cols-[1fr_auto_auto]',
         )}
       >
-        {yvContext?.authEnabled && <UserMenu />}
+        {showUserMenu && <UserMenu />}
 
         <ReuseShadowBoundary>
           <BibleChapterPicker.Root

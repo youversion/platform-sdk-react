@@ -185,6 +185,7 @@ function sameSelection(left: NoteSelection, right: NoteSelection): boolean {
 export function useBibleReaderNote({
   reader,
   enabled,
+  authenticationEnabled,
   hostOwnsSignIn,
   onSaved,
   onInvalidated,
@@ -192,6 +193,7 @@ export function useBibleReaderNote({
 }: {
   reader: RefObject<HTMLElement | null>;
   enabled: boolean;
+  authenticationEnabled: boolean;
   hostOwnsSignIn: boolean;
   onSaved: (selection: NoteSelection) => void;
   onInvalidated: (selection: NoteSelection) => void;
@@ -206,7 +208,7 @@ export function useBibleReaderNote({
   const oauthCallbackSuperseded = auth?.oauthCallbackSuperseded;
   const oauthFailedCallbackState = oauthCallbackSuperseded ? null : auth?.oauthFailedCallbackState;
   const canAuthorize =
-    enabled && auth !== null && auth.isHostControlled === false && !hostOwnsSignIn;
+    authenticationEnabled && enabled && auth?.isHostControlled === false && !hostOwnsSignIn;
   const createNote = useCreateNote();
   const updateNote = useUpdateNote();
   const [flow, setFlow] = useState<Flow | null>(null);

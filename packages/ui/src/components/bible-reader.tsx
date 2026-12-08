@@ -132,6 +132,14 @@ export type RootProps = BibleReaderSettingsProps & {
    */
   defaultLanguageId?: string;
   onLanguageChange?: (languageId: string) => void;
+  /**
+   * Allows Reader account controls and sign-in and permission flows. Defaults to `true`.
+   * Set to `false` to hide those controls and use existing grants for server-backed
+   * Highlights and Notes. Host-controlled highlights remain available.
+   * This setting is fixed at mount. Supply a different `key` to change it.
+   * Authorization already started by the previous Reader can still complete.
+   */
+  authenticationEnabled?: boolean;
   onSignInPress?: () => void;
   onSignOutPress?: () => void;
   /**
@@ -291,6 +299,7 @@ function Root({
   languageId,
   defaultLanguageId,
   onLanguageChange,
+  authenticationEnabled: initialAuthenticationEnabled = true,
   onSignInPress,
   onSignOutPress,
   onCopy,
@@ -309,6 +318,7 @@ function Root({
   children,
 }: RootProps) {
   const interfaceDirection = useInterfaceDirection();
+  const [authenticationEnabled] = useState(initialAuthenticationEnabled);
   // Latched at first mount: a transient `undefined` on a controlled reader must
   // render as "no highlights", never fall through to the self-contained path.
   const isHighlightsControlled = useHighlightsControlledLatch(highlights, 'BibleReader.Root');
@@ -452,6 +462,7 @@ function Root({
     languageId,
     defaultLanguageId,
     onLanguageChange,
+    authenticationEnabled,
     onSignInPress,
     onSignOutPress,
     onCopy,
@@ -504,6 +515,7 @@ function Content() {
     onFootnotePress,
     onCopy,
     onShare,
+    authenticationEnabled,
     onSignInPress,
     highlights,
     isHighlightsControlled,
@@ -650,6 +662,7 @@ function Content() {
     book,
     chapter,
     retainedScope: isHighlightsControlled ? null : retainedChapter,
+    authenticationEnabled,
     hostOwnsSignIn: !!onSignInPress,
     controlled: isHighlightsControlled
       ? {
@@ -675,6 +688,7 @@ function Content() {
   const notes = useBibleReaderNote({
     reader: scrollContainerRef,
     enabled: verseActions !== 'none' && (!verseActionItems || !!includeSave),
+    authenticationEnabled,
     hostOwnsSignIn: !!onSignInPress,
     onSaved: (selection) => {
       clearNoteSelection(selection);
@@ -685,8 +699,8 @@ function Content() {
   });
 
   // Color row: controlled mode always shows it (YPE-3705 bypasses HIGHLIGHTS_LIVE).
-  // Self-contained needs the live flag AND an auth provider — without a provider
-  // the machine is inert (taps noop), so hide dead swatches for copy/share-only.
+  // Server-backed swatches require the feature flag and auth provider. Without
+  // Reader authentication, they also require a session with the highlights grant.
   // Copy / Share are always available.
   const highlightsEnabled = isHighlightsControlled || (isHighlightsLive() && highlightsInteractive);
   // Copy shown to the sign-in dialog. Falls back to a neutral label when the

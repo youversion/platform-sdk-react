@@ -64,6 +64,7 @@ function startMachine(ref: HighlightServicesRef, scope: HighlightScope = scopeJH
     input: {
       services: ref,
       scope,
+      authenticationEnabled: true,
       flagOn: true,
       hasAuthProvider: true,
       isAuthenticated: true,
@@ -78,6 +79,76 @@ afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
   sessionStorage.clear();
+});
+
+it('drops queued highlights without refreshing after permission denial, then writes with a new grant', async () => {
+  const firstWrite = deferred();
+  let hasPermission = true;
+  const createHighlight = vi
+    .fn<HighlightServices['createHighlight']>()
+    .mockImplementation(async (data) => data)
+    .mockImplementationOnce(async () => {
+      await firstWrite.promise;
+      throw httpError(403);
+    });
+  const invalidateHighlightsPermission = vi.fn(() => {
+    hasPermission = false;
+  });
+  const { ref, refetch } = makeServices({
+    createHighlight,
+    hasHighlightsPermission: () => hasPermission,
+    invalidateHighlightsPermission,
+  });
+  const actor = createActor(bibleReaderHighlightsMachine, {
+    input: {
+      services: ref,
+      scope: scopeJHN3,
+      authenticationEnabled: false,
+      flagOn: true,
+      hasAuthProvider: true,
+      isAuthenticated: true,
+      userId: 'user-a',
+    },
+  });
+  const logError = vi.spyOn(console, 'error').mockImplementation(vi.fn());
+  try {
+    actor.start();
+    actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [1] });
+    await vi.waitFor(() => expect(createHighlight).toHaveBeenCalledTimes(1));
+    actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2] });
+    expect(actor.getSnapshot().context.queue).toHaveLength(2);
+    expect(actor.getSnapshot().context.overlay).toEqual({ 1: 'ffec5b', 2: 'b4ffc1' });
+
+    firstWrite.resolve();
+    await vi.waitFor(() =>
+      expect(actor.getSnapshot().matches({ enabled: { writer: 'idle' } })).toBe(true),
+    );
+    expect(invalidateHighlightsPermission).toHaveBeenCalledTimes(1);
+    expect(actor.getSnapshot().context.queue).toEqual([]);
+    expect(createHighlight).toHaveBeenCalledTimes(1);
+    expect(refetch).not.toHaveBeenCalled();
+    expect(actor.getSnapshot().context.overlay).toEqual({});
+    expect(actor.getSnapshot().matches({ enabled: { flow: 'idle' } })).toBe(true);
+    expect(ref.current.startSignInForHighlights).not.toHaveBeenCalled();
+    expect(ref.current.startDataExchangeForHighlights).not.toHaveBeenCalled();
+    expect(peekPendingHighlights()).toEqual([]);
+
+    hasPermission = true;
+    actor.send({ type: 'TAP_COLOR', color: 'ffcff8', verses: [3] });
+    await vi.waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
+    expect(createHighlight).toHaveBeenCalledTimes(2);
+    expect(createHighlight).toHaveBeenLastCalledWith({
+      version_id: 111,
+      passage_id: 'JHN.3.3',
+      color: 'ffcff8',
+    });
+  } finally {
+    firstWrite.resolve();
+    actor.stop();
+    logError.mockRestore();
+    localStorage.clear();
+    sessionStorage.clear();
+  }
 });
 
 describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
