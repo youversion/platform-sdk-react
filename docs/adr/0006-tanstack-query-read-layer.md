@@ -48,12 +48,9 @@ snapshots, never partial pages. Access loss removes the account's chapter Notes
 queries, including while no Notes reader is mounted. A 401 or 403 discards the
 failed snapshot rather than storing an invented empty list. Active readers retain
 only the error metadata until retry; already inactive failed queries are removed.
-A managed collection 401 clears the failed snapshot, uses the existing shared token
-refresh, and retries the read once per chapter traversal. It preserves grants when
-the refresh omits scopes; a failed request-driven refresh request leaves the binding
-for retry and surfaces the authentication error. Partial storage failure after a
-successful token rotation still clears credentials that can no longer be recovered. Host-controlled or unrelated tokens
-are never rotated. Bible-version preflight failures do not trigger this recovery.
+A collection 401 surfaces the authentication error without removing Notes access
+or refreshing and retrying the request. A later explicit refetch or normal read
+can recover with current credentials.
 Token rotation retains the authorization identity and does not separately refresh
 Notes. New authorizations receive a new identity on the existing stored OAuth
 binding, so a delayed denial or response cannot adopt a later grant. Historical

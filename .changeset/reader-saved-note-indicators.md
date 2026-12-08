@@ -49,10 +49,9 @@ account/provider refresh; explicit unverified tokens still need host-owned refre
 A current-session Notes collection 403 removes the local `read_notes` grant and
 clears private Notes across providers without rewriting credentials. Preserve
 other permissions and newer grants, including queued cross-tab grant changes.
-A managed collection 401 hides the failed snapshot and retries once after shared
-token refresh; a failed refresh or retry surfaces the authentication error.
-Refresh responses that omit scopes preserve the current grants. Preflight failures
-and host-controlled tokens do not trigger this recovery.
+A collection 401 hides the failed snapshot and surfaces the authentication error
+without removing Notes access or automatically refreshing and retrying the read.
+Normal token refresh preserves current grants when its response omits scopes.
 
 Controlled highlight colors are display-only in the Notes composer. Color actions
 use host callbacks and wait for prop updates; Notes writes omit color in this mode.

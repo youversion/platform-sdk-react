@@ -154,9 +154,9 @@ it.each(['create', 'update', 'delete'] as const)(
   },
 );
 
-it('discards a denied snapshot and recovers from a fresh authoritative read', async () => {
+it.each([401, 403])('discards a %s snapshot until an explicit fresh read', async (status) => {
   const { client, Wrapper } = notesSession();
-  const denied = Object.assign(new Error('Denied'), { status: 403 });
+  const denied = Object.assign(new Error('Denied'), { status });
   const pending = Promise.withResolvers<Collection<Note>>();
   const read = vi
     .spyOn(NotesClient.prototype, 'getNotes')

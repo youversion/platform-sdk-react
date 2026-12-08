@@ -109,6 +109,10 @@ it('keeps newer credentials and grants safe from earlier collection denials', as
   expect(config.getOAuthAccessToken('second', 'read_notes')).toBe('second');
 
   config.permittedLanguageTags = undefined;
+  const before401 = config.readOAuthSession();
+  read.mockRejectedValueOnce(Object.assign(new Error('Expired token'), { status: 401 }));
+  expect(await notes.getNotes().catch(getHttpStatus)).toBe(401);
+  expect(config.readOAuthSession()).toEqual(before401);
   const denied = vi.fn();
   const unsubscribe = config.subscribeToAuthSessionChanges(denied);
   const blockedWrite = vi.spyOn(dom.window.Storage.prototype, 'setItem').mockImplementation(() => {

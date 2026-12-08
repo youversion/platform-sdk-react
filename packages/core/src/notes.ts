@@ -17,8 +17,6 @@ import type { Collection, CreateNote, Note, NotePassage, UpdateNote } from './ty
 
 const NOTES_PATH = '/v1/notes';
 
-const NOTES_READ_UNAUTHORIZED = Symbol.for('@youversion/notes-collection-unauthorized');
-
 const GetNotesOptionsSchema = object({
   /** Filter by Bible version. Sent on the wire as `bible_id`. */
   version_id: z.optional(NoteVersionIdSchema),
@@ -74,11 +72,6 @@ export class NotesClient {
     this.client = client;
   }
 
-  /** Identify a collection 401 separately from Bible-version preflight failures. */
-  static isListUnauthorized(cause: unknown): boolean {
-    return cause instanceof Error && NOTES_READ_UNAUTHORIZED in cause;
-  }
-
   /**
    * Lists one page of notes with `read_notes` access. An empty page can still have a continuation token.
    * Malformed notes are skipped without discarding the page's continuation token.
@@ -112,9 +105,6 @@ export class NotesClient {
         headers.Authorization === `Bearer ${session.accessToken}`
       ) {
         config.revokeNotesReadAccess(session);
-      }
-      if (status === 401 && error instanceof Error) {
-        Object.defineProperty(error, NOTES_READ_UNAUTHORIZED, { value: true });
       }
       throw error;
     }

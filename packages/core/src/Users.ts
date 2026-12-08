@@ -784,13 +784,10 @@ export class YouVersionAPIUsers {
   /**
    * Refreshes the access token if it's expired or about to expire.
    *
-   * @param force - Refresh after a managed request reports an invalid token. A failed
-   * forced network recovery leaves the current binding intact so the caller can surface the error.
-   * A partial persistence failure still clears unusable, already-rotated credentials.
    * @returns Promise<boolean> - true if refresh was successful or not needed, false if failed
    */
-  static async refreshTokenIfNeeded(force = false): Promise<boolean> {
-    if (!force && !this.isTokenExpired()) {
+  static async refreshTokenIfNeeded(): Promise<boolean> {
+    if (!this.isTokenExpired()) {
       return true; // Token is still valid
     }
 
@@ -798,7 +795,7 @@ export class YouVersionAPIUsers {
     // StrictMode double-invocation) can't spend the single-use refresh token a
     // second time and wipe the session on its failure. The get/set here is
     // synchronous before the first await, so the check is re-entrancy safe.
-    const refresh = inFlightRefresh ?? this.performTokenRefresh(!force);
+    const refresh = inFlightRefresh ?? this.performTokenRefresh();
     inFlightRefresh = refresh;
 
     try {
@@ -817,9 +814,7 @@ export class YouVersionAPIUsers {
    * initialization failure. Callers must share this via {@link inFlightRefresh} so a duplicate
    * refresh never runs concurrently. Each caller receives the same outcome.
    */
-  private static async performTokenRefresh(
-    clearOnFailure = true,
-  ): Promise<SignInWithYouVersionResult | null> {
+  private static async performTokenRefresh(): Promise<SignInWithYouVersionResult | null> {
     const accessToken = YouVersionPlatformConfiguration.accessToken;
     const refreshToken = YouVersionPlatformConfiguration.refreshToken;
     const userId = YouVersionPlatformConfiguration.storedUserInfo?.id;
@@ -841,10 +836,8 @@ export class YouVersionAPIUsers {
     try {
       return await this.rotateTokens(true);
     } catch {
-      // Normal initialization clears a failed session. A request-driven recovery
-      // reports its original error without converting authentication failure into grant loss.
+      // Clear a failed session only if it has not been replaced by a newer grant.
       if (
-        clearOnFailure &&
         YouVersionPlatformConfiguration.accessToken === accessToken &&
         YouVersionPlatformConfiguration.refreshToken === refreshToken &&
         YouVersionPlatformConfiguration.storedUserInfo?.id === userId &&

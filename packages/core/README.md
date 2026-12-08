@@ -91,8 +91,7 @@ await notes.updateNote(note.id, { title: 'Morning reflection' }, accessToken);
 
 For the unchanged SDK session, a Notes collection 403 removes only its local
 `read_notes` grant and notifies mounted providers to discard private Notes. A
-collection 401 reports authentication failure without removing that grant; managed
-React Notes reads can refresh and retry once. Version-preflight failures and
+collection 401 reports authentication failure without removing that grant. Version-preflight failures and
 explicit tokens belonging to another session never revoke the stored grant.
 
 
