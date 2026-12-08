@@ -45,13 +45,23 @@ refetches or invalidates the affected queries once the write, or its batch,
 settles, instead of writing the response into cached entries with `setQueryData`
 or `setQueriesData`. A synthesized entry can differ from what a re-read returns,
 and it can land in entries the write never touched, such as another locale's key
-or a later session. A released write hook keeps its documented contract: adding a
-refresh side effect to it needs a changeset that names the effect and updated doc
-comments. To select several entries, match a key prefix, such as
+or a later session. Invalidation alone reuses a first read that is still in flight,
+and that read may predate the write, so an affected first read must be cancelled
+and restarted after the write, as `useApiData`'s `restartInitialFetchOnRefetch`
+does. A released write hook keeps its documented contract: adding a refresh side
+effect to it needs a changeset that names the effect and updated doc comments.
+
+To refresh entries after a write, match a key prefix, such as
 `{ queryKey: [...keyBase, '<hookName>', userScope] }`, with `keyBase` and
 `userScope` read from `useQueryKeyBase()` and `useUserScope()` during render.
-Do not read key segments by position or parse serialized segments: a change to the
-key base would then skip refreshes or throw. A feature that needs more than
+`useQueryKeyBase()` returns a new array on each render, so memoize a key captured
+in a public callback to keep the callback's identity stable. A prefix selects only
+the current headers and version filter; entries under other values refresh on
+their next mount. Removal that must reach every partition, such as for lost
+access, may use a predicate, built from a key definition shared with the hooks
+that create those keys. Do not read key segments by position or parse serialized
+segments: a change to the key base would then skip refreshes or throw. A feature
+that needs more than
 refetching, such as state attached to the `QueryClient` or its own stale tracking,
 records here why refetching is not enough before it lands.
 
@@ -60,8 +70,11 @@ reaches only that provider. A change that every provider on the page must see,
 such as lost read access, has to travel through an observable in core that every
 provider subscribes to. None exists today; adding one is a design change recorded
 here. Removing an account's entries is an exception to user-scoped keys (see
-Why): a PR that needs it records the exception here and calls `removeQueries`
-rather than storing an empty result, so a denied read never looks like an empty one.
+Why), and a PR that needs it records the exception here. Removal never stores an
+empty result, so a denied read never looks like an empty one. `removeQueries`
+alone leaves mounted readers showing their last data, so removal must also hide
+the private data from active readers while keeping the denial as their `error`,
+evict inactive entries, and do both in every affected provider.
 
 ## Why
 

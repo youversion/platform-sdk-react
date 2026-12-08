@@ -8,7 +8,7 @@ Keep this file brief. Put task-specific guidance behind a pointer.
 
 - Public exports come from `src/index.ts`, including core and hooks re-exports. Core types flow through `src/types.ts` via `export type *`; core runtime values become public here only when `src/index.ts` explicitly re-exports them.
 - `src/components/ui/` primitives are internal except `Separator` and `Textarea`, which are public API. Treat changes to those exports as potential breaking changes.
-- `YouVersionAuthProvider` re-renders on its own `setUserInfo`, the controlled `userInfo` prop, startup, and cross-tab `storage` events. It does not observe same-tab writes to `YouVersionPlatformConfiguration`, such as tokens and granted permissions. Check write permissions in the handler that writes, not from a value computed at render.
+- `YouVersionAuthProvider` re-renders on its own `setUserInfo`, the controlled `userInfo` prop, startup, and cross-tab `storage` events. It does not observe same-tab writes to `YouVersionPlatformConfiguration`, such as tokens and granted permissions. Decide anything that depends on write permission, such as routing a tap to the composer, from a check at the time of the event or a value that subscribes to auth changes (for example through `useSyncExternalStore`), not from a value computed at render. Check again before the write.
 
 ## Localization
 
@@ -19,7 +19,7 @@ User-facing strings: read `docs/i18n-guidelines.md` at the repo root.
 - Fetch data through hooks, rather than raw HTTP or core API clients called from components. Reuse core types and runtime-agnostic helpers instead of implementing UI-local copies.
 - Use Radix primitives for low-level interactions and Tailwind classes with the `yv:` prefix. Use semantic theme tokens instead of arbitrary colors.
 - Keep component styles within the Tailwind build and React style injectors below, without global CSS files or module-load injection. Document-owned font resources are the exception: install them through React resources or commit-phase ref callbacks in the font helpers below.
-- Wrap, add, or move Scripture nodes in core's Bible HTML transform (`transformBibleHtml`). Beyond injecting the transformed HTML and portaling React components into existing nodes, effects on rendered Scripture only set classes, attributes, and inline styles. A structural edit in an effect duplicates the transform and re-walks the DOM after every HTML change. If the transform cannot express a change, say why in the PR.
+- Wrap, add, or move Scripture nodes in core's Bible HTML transform (`transformBibleHtml`). That transform also produces the public `getPassage` HTML, so markup only the UI renderer needs may stay in UI when moving it would change that public output or need a UI-only core option; say why in the PR. Otherwise, beyond injecting the transformed HTML and portaling React components into existing nodes, effects on rendered Scripture only set classes, attributes, and inline styles. A structural edit in an effect re-walks the DOM after every HTML change.
 
 ## Styling
 
