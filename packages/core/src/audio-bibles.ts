@@ -84,7 +84,7 @@ export class AudioBiblesClient {
       query,
       telemetryHeaders(lat),
     );
-    if (response.status === 204 || response.emptyBody) {
+    if (response.status === 204) {
       return { data: [], next_page_token: null };
     }
     const parsedPage = AudioBibleCollectionWireSchema.safeParse(response.data);

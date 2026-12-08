@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { ApiClient, getHttpStatus } from '../client';
 import { AudioBiblesClient } from '../audio-bibles';
@@ -45,10 +45,6 @@ function createClient() {
     new ApiClient({ apiHost, appKey: 'test-app', installationId: 'test-installation' }),
   );
 }
-
-afterEach(() => {
-  YouVersionPlatformConfiguration.saveAuthData(null, null, null);
-});
 
 describe('AudioBiblesClient.getAudioBibles', () => {
   it('walks pages in server order, keeping bible_id and passing tokens unchanged', async () => {
@@ -127,6 +123,17 @@ describe('AudioBiblesClient.getAudioBibles', () => {
     await expect(createClient().getAudioBibles()).rejects.toThrow(
       'Unexpected audio Bibles API response',
     );
+
+    // Only 204 means an empty catalog; an empty 200 is a broken response.
+    server.use(
+      http.get(
+        base,
+        () => new HttpResponse('', { headers: { 'Content-Type': 'application/json' } }),
+      ),
+    );
+    await expect(createClient().getAudioBibles()).rejects.toThrow(
+      'Unexpected audio Bibles API response',
+    );
   });
 });
 
@@ -156,17 +163,25 @@ describe('AudioBiblesClient auth', () => {
       null,
       new Date(Date.now() + 60_000),
     );
-    const client = createClient();
-    await client.getAudioBible('r');
-    await client.getAudioBible('r', 'explicit-token');
-    expect(seen).toEqual(['Bearer session-token', 'Bearer explicit-token']);
+    try {
+      const client = createClient();
+      await client.getAudioBible('r');
+      await client.getAudioBible('r', 'explicit-token');
+      expect(seen).toEqual(['Bearer session-token', 'Bearer explicit-token']);
+    } finally {
+      YouVersionPlatformConfiguration.saveAuthData(null, null, null);
+    }
   });
 
   it('omits an expired session token instead of failing the read', async () => {
     const seen = captureAuthorization();
     YouVersionPlatformConfiguration.saveAuthData('stale', null, new Date(Date.now() - 1000));
-    await createClient().getAudioBible('r');
-    expect(seen).toEqual([null]);
+    try {
+      await createClient().getAudioBible('r');
+      expect(seen).toEqual([null]);
+    } finally {
+      YouVersionPlatformConfiguration.saveAuthData(null, null, null);
+    }
   });
 });
 
