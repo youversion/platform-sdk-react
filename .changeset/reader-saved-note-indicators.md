@@ -18,7 +18,7 @@ the native SDK colors by default.
 Use a semantic saved-note text background token in both themes. Keep inherited
 custom highlight colors clear-only when the selection has mixed colors.
 
-Add `useChapterNotes`. Successful note writes re-read chapter Notes and highlights
+Add `useChapterNotes` and `UseChapterNotesOptions`. Successful note writes re-read chapter Notes and highlights
 while preserving settled data. Restart initial reads after writes so a pre-save
 request cannot replace the refreshed list. Treat empty Notes page tokens as the
 end of pagination. Remove private Notes snapshots when read access is lost or a
@@ -43,9 +43,20 @@ clearing a custom highlight color.
 
 Successful `useCreateNote` and `useUpdateNote` calls now automatically refresh
 matching chapter Notes and highlights for the verified signed-in account.
-Callers no longer need their own `refetch()` after those writes and should remove
-duplicate refresh calls.
+Callers can remove manual `refetch()` only for reads covered by that verified
+account/provider refresh; explicit unverified tokens still need host-owned refresh.
 
-Clear saved Notes across providers when the Notes collection denies read access.
-Preserve other permissions, and do not let an older request's denial revoke a
-session that changed while the request was running.
+A current-session Notes collection 403 removes the local `read_notes` grant and
+clears private Notes across providers without rewriting credentials. Preserve
+other permissions and newer grants, including queued cross-tab grant changes.
+A managed collection 401 hides the failed snapshot and retries once after shared
+token refresh; a failed refresh or retry surfaces the authentication error.
+Refresh responses that omit scopes preserve the current grants. Preflight failures
+and host-controlled tokens do not trigger this recovery.
+
+Controlled highlight colors are display-only in the Notes composer. Color actions
+use host callbacks and wait for prop updates; Notes writes omit color in this mode.
+Preserve untouched inherited colors during uncertain-create recovery, stable
+mutation callbacks and keyboard focus, and existing modal gesture delivery.
+Use distinguishable localized minute/month ages. Keep CommonJS test hooks on the
+same provider contexts and Notes eviction separate from Unified Search keys.

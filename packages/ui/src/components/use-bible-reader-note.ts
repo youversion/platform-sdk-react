@@ -58,7 +58,13 @@ const draftSchema = z.object({
   recovery: z.optional(
     z.object({
       submitted: z.object({ ...editableFields, clearColor: z.optional(z.boolean()) }),
-      savedNote: z.optional(z.object({ id: z.string(), contentMayExist: z.boolean() })),
+      savedNote: z.optional(
+        z.object({
+          id: z.string(),
+          contentMayExist: z.boolean(),
+          colorMayExist: z.optional(z.boolean()),
+        }),
+      ),
     }),
   ),
 });
@@ -537,6 +543,7 @@ export function useBibleReaderNote({
     const submitted = recovery?.submitted ?? { text, color, visibility, clearColor };
     let savedNote = recovery?.savedNote;
     let patchToken: string | null = null;
+    let patchColor: string | null | undefined;
     const isCurrent = () =>
       currentFlow.current === saving &&
       latest.current.account === ownerId &&
@@ -578,13 +585,18 @@ export function useBibleReaderNote({
         }
         const update: UpdateNote = { status: visibility };
         // Omission preserves untouched inherited colors. Null is only a clear or
-        // reconciliation of a color that the uncertain create may have written.
+        // reconciliation of a color that an uncertain create or update may have written.
         if (
           persistHighlight &&
-          (color !== null || clearColor || submitted.color || submitted.clearColor)
+          (color !== null ||
+            clearColor ||
+            submitted.color ||
+            submitted.clearColor ||
+            savedNote.colorMayExist)
         )
           update.color = color;
         if (text) update.content = text;
+        patchColor = update.color;
         const note = await updateNote(savedNote.id, update, patchToken);
         if (note.id !== savedNote.id) {
           throw new Error('The updated note ID does not match the saved note');
@@ -600,8 +612,12 @@ export function useBibleReaderNote({
         const keepSubmission = !rejected || (recovery !== undefined && !invalidSubmission);
         // A lost update may already have changed the note. Retry the desired
         // fields against this ID, even if the user restored the create values.
-        if (savedNote && patchToken && text && !rejected) {
-          savedNote = { ...savedNote, contentMayExist: true };
+        if (savedNote && patchToken && !rejected) {
+          savedNote = {
+            ...savedNote,
+            contentMayExist: savedNote.contentMayExist || !!text,
+            colorMayExist: savedNote.colorMayExist || !!patchColor,
+          };
         }
         show({
           phase: 'compose',

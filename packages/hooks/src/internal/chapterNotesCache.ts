@@ -1,9 +1,13 @@
-import { getHttpStatus, YouVersionPlatformConfiguration } from '@youversion/platform-core';
+import {
+  getHttpStatus,
+  YouVersionPlatformConfiguration,
+  type AuthSessionChange,
+} from '@youversion/platform-core';
 import type { QueryClient } from '@tanstack/react-query';
 
 /** Evict private Notes on access loss, including while no Notes reader is mounted. */
 export function subscribeToChapterNotesRevocation(client: QueryClient): () => void {
-  function removeRevokedNotes(change?: { notesAccessLostFor?: string }): void {
+  function removeRevokedNotes(change?: AuthSessionChange): void {
     for (const query of client.getQueryCache().getAll()) {
       if (query.queryKey[5] !== 'chapterNotes') continue;
       // SAFETY: useChapterNotes owns this private tuple and account segment.
@@ -15,7 +19,8 @@ export function subscribeToChapterNotesRevocation(client: QueryClient): () => vo
       else {
         query.reset();
         // A queued scope-loss event may arrive after the same account was reauthorized.
-        if (canRead) void client.invalidateQueries({ queryKey: query.queryKey, exact: true });
+        if (canRead && !change?.notesAccessDenied)
+          void client.invalidateQueries({ queryKey: query.queryKey, exact: true });
       }
     }
   }

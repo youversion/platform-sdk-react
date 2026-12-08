@@ -98,32 +98,25 @@ export class NotesClient {
     if (page_size !== undefined) query.page_size = page_size;
     if (page_token != null) query.page_token = page_token;
     const session = config.readOAuthSession();
-    let sessionChanged = false;
-    const unsubscribe = config.subscribeToAuthSessionChanges(() => {
-      sessionChanged = true;
-    });
+    if (version_id !== undefined) await assertUsableVersion(this.client, version_id);
     let response: ApiResponse<unknown>;
     try {
-      if (version_id !== undefined) await assertUsableVersion(this.client, version_id);
-      try {
-        response = await this.client.getWithStatus<unknown>(NOTES_PATH, query, headers);
-      } catch (error) {
-        const status = getHttpStatus(error);
-        if (
-          status === 403 &&
-          !sessionChanged &&
-          session &&
-          headers.Authorization === `Bearer ${session.accessToken}`
-        ) {
-          config.revokeNotesReadAccess(session);
-        }
-        if (status === 401 && error instanceof Error) {
-          Object.defineProperty(error, NOTES_READ_UNAUTHORIZED, { value: true });
-        }
-        throw error;
+      response = await this.client.getWithStatus<unknown>(NOTES_PATH, query, headers);
+    } catch (error) {
+      const status = getHttpStatus(error);
+      if (
+        status === 403 &&
+        this.client.config.appKey === config.appKey &&
+        (this.client.config.apiHost || 'api.youversion.com') === config.apiHost &&
+        session &&
+        headers.Authorization === `Bearer ${session.accessToken}`
+      ) {
+        config.revokeNotesReadAccess(session);
       }
-    } finally {
-      unsubscribe();
+      if (status === 401 && error instanceof Error) {
+        Object.defineProperty(error, NOTES_READ_UNAUTHORIZED, { value: true });
+      }
+      throw error;
     }
     const { status, data } = response;
     if (status === 204) {

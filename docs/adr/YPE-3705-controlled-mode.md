@@ -31,6 +31,12 @@ of the prop, and a self-contained reader never calls the intent-event props.
 `onHighlightRemove` are controlled-only requests (a self-contained "applied"
 notification would be a different event under a different name).
 
+Notes text and visibility may be saved independently with `write_notes`. Controlled
+highlight colors remain host-owned in that composer too: inherited colors are
+only displayed, color actions emit the existing host intents, and Notes writes
+omit `color`. An explicit Notes Save does not transfer ownership of host highlights
+to the SDK. The host must round-trip its props before a color choice appears.
+
 ## Non-obvious decisions
 
 - **Pure projection, no optimistic echo.** A color tap paints nothing; the

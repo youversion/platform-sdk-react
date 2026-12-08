@@ -784,7 +784,9 @@ export class YouVersionAPIUsers {
   /**
    * Refreshes the access token if it's expired or about to expire.
    *
-   * @param force - Refresh even before local expiry after a managed request reports an invalid token.
+   * @param force - Refresh after a managed request reports an invalid token. A failed
+   * forced network recovery leaves the current binding intact so the caller can surface the error.
+   * A partial persistence failure still clears unusable, already-rotated credentials.
    * @returns Promise<boolean> - true if refresh was successful or not needed, false if failed
    */
   static async refreshTokenIfNeeded(force = false): Promise<boolean> {
@@ -796,7 +798,7 @@ export class YouVersionAPIUsers {
     // StrictMode double-invocation) can't spend the single-use refresh token a
     // second time and wipe the session on its failure. The get/set here is
     // synchronous before the first await, so the check is re-entrancy safe.
-    const refresh = inFlightRefresh ?? this.performTokenRefresh();
+    const refresh = inFlightRefresh ?? this.performTokenRefresh(!force);
     inFlightRefresh = refresh;
 
     try {
@@ -811,15 +813,18 @@ export class YouVersionAPIUsers {
   }
 
   /**
-   * Performs a single token refresh, clearing the session exactly once on
-   * failure. Callers must share this via {@link inFlightRefresh} so a duplicate
+   * Performs a single token refresh, clearing an unchanged session on
+   * initialization failure. Callers must share this via {@link inFlightRefresh} so a duplicate
    * refresh never runs concurrently. Each caller receives the same outcome.
    */
-  private static async performTokenRefresh(): Promise<SignInWithYouVersionResult | null> {
+  private static async performTokenRefresh(
+    clearOnFailure = true,
+  ): Promise<SignInWithYouVersionResult | null> {
     const accessToken = YouVersionPlatformConfiguration.accessToken;
     const refreshToken = YouVersionPlatformConfiguration.refreshToken;
     const userId = YouVersionPlatformConfiguration.storedUserInfo?.id;
-    if (YouVersionPlatformConfiguration.readOAuthSession() === null) {
+    const session = YouVersionPlatformConfiguration.readOAuthSession();
+    if (session === null) {
       // Do not interrupt a newer scoped write: it stages its binding before its
       // tokens/expiry. Only a later expired legacy rotation proves this binding
       // was left behind. Never inherit its Notes scopes onto unverified tokens.
@@ -836,12 +841,16 @@ export class YouVersionAPIUsers {
     try {
       return await this.rotateTokens(true);
     } catch {
-      // Refresh failed, clear tokens
+      // Normal initialization clears a failed session. A request-driven recovery
+      // reports its original error without converting authentication failure into grant loss.
       if (
+        clearOnFailure &&
         YouVersionPlatformConfiguration.accessToken === accessToken &&
         YouVersionPlatformConfiguration.refreshToken === refreshToken &&
         YouVersionPlatformConfiguration.storedUserInfo?.id === userId &&
-        YouVersionPlatformConfiguration.readOAuthSession() !== null
+        YouVersionPlatformConfiguration.readOAuthSession() !== null &&
+        YouVersionPlatformConfiguration.readOAuthSession()?.authorizationId ===
+          session?.authorizationId
       ) {
         clearFailedRefreshSession();
       }

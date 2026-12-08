@@ -7,7 +7,8 @@ import { useRefreshAfterNoteMutation } from './internal/useRefreshAfterNoteMutat
 
 /**
  * Updates a note using the caller's captured access token.
- * Successful writes re-read chapter Notes and highlights for the captured account.
+ * Successful writes re-read matching chapter Notes and highlights only when the
+ * token matches the provider account's stored write grant. Other callers own refetch.
  */
 export function useUpdateNote(): (
   id: string,

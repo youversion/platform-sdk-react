@@ -916,16 +916,19 @@ function Content() {
   }, [restoredNoteSelection, clearRestoredSelection, renderedReference, versionId, book, chapter]);
 
   const noteRestoreFocusTargetRef = useRef<HTMLElement | null>(null);
+  function selectionColors(verses: readonly number[]) {
+    const values = verses.map((verse) => highlightedVerses[verse] ?? null);
+    const first = values[0] ?? null;
+    return {
+      uniformColor: values.every((color) => color === first) ? first : null,
+      colors: [...new Set(values.filter((color): color is string => color !== null))],
+    };
+  }
+
   function openNoteComposer(selection: NoteDraft['selection']) {
-    if (isHighlightsControlled) {
-      notes.open(selection);
-      return;
-    }
-    const colors = selection.verses.map((verse) => highlightedVerses[verse] ?? null);
-    const initialColor = colors[0] ?? null;
-    notes.open(selection, colors.every((color) => color === initialColor) ? initialColor : null, [
-      ...new Set(colors.filter((color): color is string => color !== null)),
-    ]);
+    const colors = selectionColors(selection.verses);
+    if (isHighlightsControlled) notes.open(selection);
+    else notes.open(selection, colors.uniformColor, colors.colors);
   }
 
   function handleSaveNote(restoreFocusTarget: HTMLElement | null) {
@@ -1326,20 +1329,11 @@ function Content() {
               controlledColors={
                 isHighlightsControlled
                   ? {
-                      colors: [
-                        ...new Set(
-                          notes.flow.draft.selection.verses.flatMap((verse) =>
-                            highlightedVerses[verse] ? [highlightedVerses[verse]] : [],
-                          ),
-                        ),
-                      ],
-                      uniformColor: notes.flow.draft.selection.verses.every(
-                        (verse) =>
-                          highlightedVerses[verse] ===
-                          highlightedVerses[notes.flow!.draft.selection.verses[0]!],
-                      )
-                        ? (highlightedVerses[notes.flow.draft.selection.verses[0]!] ?? null)
-                        : null,
+                      ...selectionColors(
+                        scopesEqual(notes.flow.draft.selection, { versionId, book, chapter })
+                          ? notes.flow.draft.selection.verses
+                          : [],
+                      ),
                       disabled: !scopesEqual(notes.flow.draft.selection, {
                         versionId,
                         book,

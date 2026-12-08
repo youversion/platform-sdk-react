@@ -7,7 +7,8 @@ import { useRefreshAfterNoteMutation } from './internal/useRefreshAfterNoteMutat
 
 /**
  * Creates a note using the caller's captured access token.
- * Successful writes re-read chapter Notes and highlights for the captured account.
+ * Successful writes re-read matching chapter Notes and highlights only when the
+ * token matches the provider account's stored write grant. Other callers own refetch.
  */
 export function useCreateNote(): (note: CreateNote, accessToken: string) => Promise<Note> {
   const apiClient = useApiClient();

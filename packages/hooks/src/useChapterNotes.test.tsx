@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import {
   HighlightsClient,
+  SearchClient,
   NotesClient,
   YouVersionPlatformConfiguration as config,
   YouVersionUserInfo,
@@ -18,6 +19,7 @@ import { useCreateNote } from './useCreateNote';
 import { useUpdateNote } from './useUpdateNote';
 import { useDeleteNote } from './internal/useDeleteNote';
 import { useHighlights } from './useHighlights';
+import { useUnifiedSearch } from './useUnifiedSearch';
 
 function notesSession() {
   config.saveUserInfo({ id: 'notes-reader' });
@@ -139,10 +141,14 @@ it.each(['create', 'update', 'delete'] as const)(
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(highlights).toHaveBeenCalledTimes(2));
     expect(result.current.chapter.notes).toBeNull();
-    await act(async () => {
-      refreshed.resolve(privatePage);
-      initial.resolve({ data: [postResult], next_page_token: null });
-    });
+    await act(async () =>
+      initial.resolve({
+        data: [{ ...postResult, id: 'stale-get-only' }],
+        next_page_token: null,
+      }),
+    );
+    expect(result.current.chapter.notes).toBeNull();
+    await act(async () => refreshed.resolve(privatePage));
     await waitFor(() => expect(result.current.chapter.notes).toEqual(privatePage.data));
     expect(client.isFetching()).toBe(0);
   },
@@ -202,7 +208,7 @@ it('finishes an authorized read through token renewal without starting another r
 });
 
 it('refreshes the captured provider prefix and re-reads other locales on their next mount', async () => {
-  const { context, Wrapper } = notesSession();
+  const { client, context, Wrapper } = notesSession();
   const write = Promise.withResolvers<Note>();
   let saved = false;
   const read = vi
@@ -217,6 +223,8 @@ it('refreshes the captured provider prefix and re-reads other locales on their n
     { wrapper: Wrapper },
   );
   await waitFor(() => expect(result.current.chapter.notes).toEqual([]));
+  const english = client.getQueryCache().getAll()[0]!;
+  expect(english.state.isInvalidated).toBe(false);
   let pending: Promise<Note>;
   act(() => {
     pending = result.current.create(
@@ -234,8 +242,96 @@ it('refreshes the captured provider prefix and re-reads other locales on their n
     await pending;
   });
   expect(read).toHaveBeenCalledTimes(2);
+  expect(english.state.isInvalidated).toBe(true);
   context.additionalHeaders = { 'Accept-Language': 'en' };
   rerender();
   await waitFor(() => expect(result.current.chapter.notes).toEqual(privatePage.data));
   expect(read).toHaveBeenCalledTimes(3);
+});
+
+it('keeps Unified Search data when a Notes grant is revoked, including the literal chapterNotes', async () => {
+  const { client, Wrapper } = notesSession();
+  vi.spyOn(SearchClient.prototype, 'searchUnified').mockResolvedValue({
+    topics: [{ id: null, text: 'Search result', subtopics: [] }],
+    verses: [],
+    images: [],
+    didYouMean: [],
+    searchInsteadFor: null,
+  });
+  const { result } = renderHook(
+    () => useUnifiedSearch({ query: 'chapterNotes', versionId: 111, languageRanges: ['en'] }),
+    { wrapper: Wrapper },
+  );
+  await waitFor(() => expect(result.current.data?.topics[0]?.text).toBe('Search result'));
+  const query = client.getQueryCache().getAll()[0]!;
+  act(() => {
+    config.saveAuthData('notes-token', 'notes-refresh', new Date('2100-01-01'), {
+      userId: 'notes-reader',
+      scope: 'profile',
+    });
+  });
+  expect(client.getQueryCache().getAll()).toContain(query);
+  expect(result.current.data?.topics[0]?.text).toBe('Search result');
+});
+
+it('discards pending and cached Notes when queued events reveal a removed and restored grant', async () => {
+  const { client, Wrapper } = notesSession();
+  const old = Promise.withResolvers<Collection<Note>>();
+  const fresh = Promise.withResolvers<Collection<Note>>();
+  const read = vi
+    .spyOn(NotesClient.prototype, 'getNotes')
+    .mockResolvedValueOnce(privatePage)
+    .mockReturnValueOnce(old.promise)
+    .mockReturnValue(fresh.promise);
+  const { result } = renderHook(() => useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }), {
+    wrapper: Wrapper,
+  });
+  await waitFor(() => expect(result.current.notes).toEqual(privatePage.data));
+  act(() => result.current.refetch());
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  const key = 'youversion-auth-scope';
+  const before = localStorage.getItem(key)!;
+  const removed = JSON.stringify({ ...JSON.parse(before), scope: 'profile' });
+  const restored = JSON.stringify({ ...JSON.parse(before), authorizationId: 'regranted' });
+  act(() => {
+    localStorage.setItem(key, restored);
+    for (const [oldValue, newValue] of [
+      [before, removed],
+      [removed, restored],
+    ]) {
+      window.dispatchEvent(
+        new StorageEvent('storage', { key, oldValue, newValue, storageArea: localStorage }),
+      );
+    }
+  });
+  await waitFor(() => expect(result.current.notes).toBeNull());
+  await act(async () => old.resolve(privatePage));
+  expect(result.current.notes).toBeNull();
+  expect(
+    client
+      .getQueryCache()
+      .getAll()
+      .every(({ state }) => state.data === undefined),
+  ).toBe(true);
+  const current = [{ ...privatePage.data[0]!, id: 'fresh-only' }];
+  await act(async () => fresh.resolve({ data: current, next_page_token: null }));
+  await waitFor(() => expect(result.current.notes).toEqual(current));
+});
+
+it('discards private Notes without refetching when a denial cannot be persisted', async () => {
+  const { Wrapper } = notesSession();
+  const read = vi.spyOn(NotesClient.prototype, 'getNotes').mockResolvedValue(privatePage);
+  const { result } = renderHook(() => useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }), {
+    wrapper: Wrapper,
+  });
+  await waitFor(() => expect(result.current.notes).toEqual(privatePage.data));
+  act(() => {
+    window.dispatchEvent(
+      new CustomEvent('youversion:auth-session-changed', {
+        detail: { notesAccessLostFor: 'notes-reader', notesAccessDenied: true },
+      }),
+    );
+  });
+  await waitFor(() => expect(result.current.notes).toBeNull());
+  expect(read).toHaveBeenCalledTimes(1);
 });

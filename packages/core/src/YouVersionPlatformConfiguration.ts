@@ -22,7 +22,7 @@ import {
 const AUTH_SESSION_CHANGED_EVENT = 'youversion:auth-session-changed';
 
 /** An account whose previous Notes read grant was removed; contains no credentials. */
-export type AuthSessionChange = { notesAccessLostFor?: string };
+export type AuthSessionChange = { notesAccessLostFor?: string; notesAccessDenied?: boolean };
 
 function lostNotesAccess(
   previous: StoredOAuthSession | null | undefined,
@@ -117,7 +117,10 @@ export class YouVersionPlatformConfiguration {
       if (oauthSession) {
         const value = JSON.stringify({
           ...oauthSession,
-          authorizationId: oauthSession.authorizationId ?? globalThis.crypto?.randomUUID?.(),
+          // Rotation explicitly carries the field, including an absent legacy ID.
+          authorizationId: Object.hasOwn(oauthSession, 'authorizationId')
+            ? oauthSession.authorizationId
+            : globalThis.crypto?.randomUUID?.(),
           accessToken,
           refreshToken,
           expiresAt: expiryDate?.getTime() ?? null,
@@ -272,8 +275,12 @@ export class YouVersionPlatformConfiguration {
     const scope = parsePermissionList(current.scope)
       .filter((permission) => permission !== 'read_notes')
       .join(' ');
-    setStorageItem(getLocalStorage(), AUTH_SCOPE_KEY, JSON.stringify({ ...current, scope }));
-    notifyAuthSessionChanged({ notesAccessLostFor: current.userId });
+    const persisted = setStorageItem(
+      getLocalStorage(),
+      AUTH_SCOPE_KEY,
+      JSON.stringify({ ...current, scope }),
+    );
+    notifyAuthSessionChanged({ notesAccessLostFor: current.userId, notesAccessDenied: !persisted });
   }
 
   /** @internal A legacy rotation completed after this account's scoped binding was written. */

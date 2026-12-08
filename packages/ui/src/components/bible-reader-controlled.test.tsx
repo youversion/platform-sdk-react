@@ -18,6 +18,7 @@ import {
   type MockInstance,
 } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import {
   DataExchangeClient,
   YouVersionAPIUsers,
@@ -291,12 +292,12 @@ const APPLY_LABEL = /^(Add \w+|Apply) highlight$/;
 const REMOVE_LABEL = /^(Remove \w+|Clear) highlight$/;
 
 it('keeps one swatch per color while selecting and deselecting highlighted verses', async () => {
-  const { container } = renderReader({
-    highlights: [
-      { version_id: 111, passage_id: 'JHN.1.1', color: YELLOW },
-      { version_id: 111, passage_id: 'JHN.1.2', color: GREEN },
-    ],
-  });
+  const highlights: Highlight[] = [
+    { version_id: 111, passage_id: 'JHN.1.1', color: YELLOW },
+    { version_id: 111, passage_id: 'JHN.1.2', color: GREEN },
+  ];
+  const onHighlightRemove = vi.fn();
+  const { container, rerender } = renderReader({ highlights, onHighlightRemove });
 
   selectVerse(container, 1);
   await screen.findByRole('group', { name: 'Highlight colors' });
@@ -323,6 +324,20 @@ it('keeps one swatch per color while selecting and deselecting highlighted verse
   selectVerse(container, 1);
   expectSwatches([GREEN]);
   selectVerse(container, 3);
+  expectSwatches([GREEN]);
+  selectVerse(container, 1);
+  const yellow = screen.getByRole('button', { name: 'Remove yellow highlight' });
+  yellow.focus();
+  await userEvent.keyboard('{Enter}');
+  expect(onHighlightRemove).toHaveBeenCalledOnce();
+  rerender(
+    wrapReader({
+      highlights: highlights.filter((highlight) => highlight.color !== YELLOW),
+      onHighlightRemove,
+    }),
+  );
+  expect(screen.getByRole('button', { name: 'Add yellow highlight' })).toBe(yellow);
+  expect(document.activeElement).toBe(yellow);
   expectSwatches([GREEN]);
 });
 

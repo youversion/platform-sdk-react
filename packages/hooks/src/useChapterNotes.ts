@@ -100,7 +100,7 @@ export function useChapterNotes(
             queryClient
               .getQueryCache()
               .find({ queryKey: chapterKey, exact: true })
-              ?.setState({ data: undefined, dataUpdatedAt: 0 });
+              ?.setData(undefined, { manual: true, updatedAt: 0 });
             retried = true;
             if (
               currentToken === requestToken &&
