@@ -118,7 +118,7 @@ describe('highlight-colors', () => {
     ]);
   });
 
-  it('buildVerseActionSwatches shows remove for every distinct valid color on a mixed selection (ANY rule)', () => {
+  it('buildVerseActionSwatches checks every distinct active palette and custom color', () => {
     const custom = '112233';
     const swatches = buildVerseActionSwatches({
       activeHighlights: new Set([HIGHLIGHT_COLORS[0], custom]),

@@ -99,10 +99,9 @@ export class NotesClient {
       const status = getHttpStatus(error);
       if (
         status === 403 &&
-        this.client.config.appKey === config.appKey &&
-        (this.client.config.apiHost || 'api.youversion.com') === config.apiHost &&
         session &&
-        headers.Authorization === `Bearer ${session.accessToken}`
+        headers.Authorization === `Bearer ${session.accessToken}` &&
+        this.client.matchesApp(config.appKey, config.apiHost)
       ) {
         config.revokeNotesReadAccess(session);
       }

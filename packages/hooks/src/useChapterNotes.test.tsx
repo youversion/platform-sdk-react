@@ -183,7 +183,6 @@ it.each([401, 403])('discards a %s snapshot until an explicit fresh read', async
   await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
   await act(async () => pending.resolve({ data: [], next_page_token: null }));
   await waitFor(() => expect(result.current.notes).toEqual([]));
-  expect(read.mock.calls.length).toBeGreaterThanOrEqual(3);
 });
 
 it('finishes an authorized read through token renewal without starting another read', async () => {
@@ -293,7 +292,6 @@ it.each(['scope loss', 'storage clear'])('clears Notes after queued %s', async (
   const removed = JSON.stringify({ ...JSON.parse(before), scope: 'profile' });
   const restored = before;
   act(() => {
-    localStorage.setItem(key, restored);
     const events =
       change === 'storage clear'
         ? [{ key: null }]
@@ -329,7 +327,7 @@ it('discards private Notes without refetching when a denial cannot be persisted'
   act(() => {
     window.dispatchEvent(
       new CustomEvent('youversion:auth-session-changed', {
-        detail: { notesAccessLostFor: 'notes-reader', notesAccessDenied: true },
+        detail: { notesAccessLostFor: 'notes-reader', notesRevocationFailed: true },
       }),
     );
   });

@@ -22,7 +22,11 @@ import {
 const AUTH_SESSION_CHANGED_EVENT = 'youversion:auth-session-changed';
 
 /** Historical Notes access loss; a null account means storage was cleared for all accounts. */
-export type AuthSessionChange = { notesAccessLostFor?: string | null; notesAccessDenied?: boolean };
+export type AuthSessionChange = {
+  notesAccessLostFor?: string | null;
+  /** The Notes grant downgrade could not be persisted; do not immediately retry the denied read. */
+  notesRevocationFailed?: boolean;
+};
 
 function lostNotesAccess(
   previous: StoredOAuthSession | null | undefined,
@@ -216,7 +220,24 @@ export class YouVersionPlatformConfiguration {
   }
 
   /** Whether this event can change the browser auth session. */
-  public static isAuthSessionEvent(event: Pick<StorageEvent, 'key' | 'storageArea'>): boolean {
+  public static isAuthSessionEvent(
+    event: Pick<StorageEvent, 'key' | 'storageArea'> &
+      Partial<Pick<StorageEvent, 'oldValue' | 'newValue'>>,
+    options: { includeScopeChanges?: boolean } = {},
+  ): boolean {
+    if (event.key === AUTH_SCOPE_KEY && options.includeScopeChanges === false) {
+      const previous = parseOAuthSession(event.oldValue ?? null);
+      const next = parseOAuthSession(event.newValue ?? null);
+      // Parsed bindings have canonical field order. A scope-only change does not replace
+      // the completed OAuth callback needed to resume a lazily mounted Reader's draft.
+      if (
+        previous &&
+        next &&
+        JSON.stringify({ ...previous, scope: undefined }) ===
+          JSON.stringify({ ...next, scope: undefined })
+      )
+        return false;
+    }
     return (
       event.storageArea === getLocalStorage() &&
       (event.key === null ||
@@ -278,7 +299,10 @@ export class YouVersionPlatformConfiguration {
       AUTH_SCOPE_KEY,
       JSON.stringify({ ...current, scope }),
     );
-    notifyAuthSessionChanged({ notesAccessLostFor: current.userId, notesAccessDenied: !persisted });
+    notifyAuthSessionChanged({
+      notesAccessLostFor: current.userId,
+      notesRevocationFailed: !persisted,
+    });
   }
 
   /** @internal A legacy rotation completed after this account's scoped binding was written. */

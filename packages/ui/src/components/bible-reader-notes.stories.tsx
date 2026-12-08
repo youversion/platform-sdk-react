@@ -19,6 +19,7 @@ import { useState } from 'react';
 import { expect, fn, spyOn, userEvent, within } from 'storybook/test';
 import * as z from 'zod/mini';
 import spanish from '@/i18n/locales/es.json';
+import english from '@/i18n/locales/en.json';
 import { globalHandlers } from '@/test/mocks/handlers';
 import { YvComponentStyles } from '@/lib/yv-styles-components';
 import { ReuseShadowBoundary } from '@/lib/shadow-isolation';
@@ -775,6 +776,9 @@ export const OpensPreviouslySavedNotes: Story = {
     await expect(range.getByText(spanish.notesPrivate)).toBeVisible();
     await expect(single.getByText('One verse only')).toBeVisible();
     await expect(single.getByText(spanish.notesPublic)).toBeVisible();
+    await expect(range.getByRole('heading')).toHaveAccessibleName(
+      spanish.notesAddedNoteOnPassage.replace('{{passage}}', 'John 1:1-2,4'),
+    );
     await expect(range.getByRole('heading').querySelector('strong')).toHaveTextContent(
       'John 1:1-2,4',
     );
@@ -873,7 +877,9 @@ export const SavedNoteCount: Story = {
         return expect(badge?.textContent ?? '').toBe(count > 0 ? String(count) : '');
       });
       if (count > 0)
-        await expect(save).toHaveAccessibleDescription(`${spanish.notesPreviouslySaved} ${count}`);
+        await expect(save).toHaveAccessibleDescription(
+          english.notesCount.replace('{{count}}', String(count)),
+        );
       else await expect(save).not.toHaveAttribute('aria-describedby');
     }
   }),
@@ -959,7 +965,7 @@ export const ThemedNoteIndicators: Story = {
           Toggle Notes theme
         </button>
         <button type="button" onClick={() => setDark(!dark)}>
-          Toggle saved note appearance
+          Toggle saved note theme
         </button>
         {customTheme && (
           <style>{`
@@ -990,7 +996,7 @@ export const ThemedNoteIndicators: Story = {
     const noteSurface = (await page.findByText(singleNote.content)).parentElement;
     if (!noteSurface) throw new Error('Saved note text surface is missing');
     await expect(getBackgroundColorChannels(noteSurface)).toEqual([237, 235, 235, 255]);
-    await userEvent.click(page.getByRole('button', { name: 'Toggle saved note appearance' }));
+    await userEvent.click(page.getByRole('button', { name: 'Toggle saved note theme' }));
     await waitFor(() => expect(getBackgroundColorChannels(noteSurface)).toEqual([53, 51, 51, 255]));
     const marks = await waitFor(() => {
       const first = canvasElement.querySelector<HTMLElement>(
@@ -1010,7 +1016,7 @@ export const ThemedNoteIndicators: Story = {
       await expect(getBackgroundColorChannels(marks.second)).toEqual([180, 220, 240, 255]);
       await expect(getBackgroundColorChannels(noteSurface)).toEqual([240, 220, 180, 255]);
     });
-    await userEvent.click(page.getByRole('button', { name: 'Toggle saved note appearance' }));
+    await userEvent.click(page.getByRole('button', { name: 'Toggle saved note theme' }));
     await expect(getBackgroundColorChannels(noteSurface)).toEqual([240, 220, 180, 255]);
     await userEvent.click(page.getByRole('button', { name: 'Toggle Notes theme' }));
     await waitFor(async () => {
@@ -1095,7 +1101,6 @@ export const StandaloneNoteIndicators: Story = {
       await expect(root.activeElement).toBe(marker);
       await expect(root.querySelector('[data-slot="yv-bible-renderer"]')).toBe(passageElement);
     }
-    await expect(root.querySelector('[data-slot="yv-bible-renderer"]')).toBe(passageElement);
     await userEvent.click(page.getByRole('button', { name: 'Toggle custom marker' }));
     const restored = await within(await readerVerse(root, 2)).findByRole('button', {
       name: spanish.notesVerseIndicatorAccessibilityLabel.replace('{{verse}}', '2'),
@@ -1830,7 +1835,7 @@ export const SaveRefreshesHistory: Story = {
       composer.getByRole<HTMLTextAreaElement>('textbox'),
       'New note in this session',
     );
-    const previousReads = reads;
+    let previousReads = reads;
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull());
     await waitFor(() => expect(reads).toBeGreaterThan(previousReads));
@@ -1838,7 +1843,7 @@ export const SaveRefreshesHistory: Story = {
     const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
     await waitFor(() =>
       expect(actions.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
-        'Previously Saved 1',
+        english.notesCount.replace('{{count}}', '1'),
       ),
     );
     const reopened = await openComposer(root, 'John 1:1');
@@ -1848,6 +1853,7 @@ export const SaveRefreshesHistory: Story = {
       reopened.composer.getByRole<HTMLTextAreaElement>('textbox'),
       'Second note in this session',
     );
+    previousReads = reads;
     await userEvent.click(reopened.composer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull());
     await waitFor(() => expect(reads).toBeGreaterThan(previousReads));
@@ -1855,7 +1861,7 @@ export const SaveRefreshesHistory: Story = {
     const updatedActions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
     await waitFor(() =>
       expect(updatedActions.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
-        'Previously Saved 2',
+        english.notesCount.replace('{{count}}', '2'),
       ),
     );
     const latest = await openComposer(root, 'John 1:1');

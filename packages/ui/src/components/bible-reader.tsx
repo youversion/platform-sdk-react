@@ -682,9 +682,15 @@ function Content() {
     }
   }
 
+  const [viewedNoteVerse, setViewedNoteVerse] = useState<{
+    scope: string;
+    verse: number;
+    focusTarget: HTMLElement | null;
+  } | null>(null);
+  const canSaveNotes = verseActions !== 'none' && (!verseActionItems || !!includeSave);
   const notes = useBibleReaderNote({
     reader: scrollContainerRef,
-    enabled: verseActions !== 'none' && (!verseActionItems || !!includeSave),
+    enabled: canSaveNotes,
     hostOwnsSignIn: !!onSignInPress,
     persistHighlight: !isHighlightsControlled,
     onSaved: clearNoteSelection,
@@ -695,7 +701,12 @@ function Content() {
     versionId,
     chapterPassageId: chapterReference,
     highlightedVerses,
-    enabled: verseActions !== 'none' && !chapterUnavailable,
+    enabled:
+      !chapterUnavailable &&
+      ((verseActions !== 'none' && showVerseNumbers && !getVerseIndicator) ||
+        canSaveNotes ||
+        !!notes.flow ||
+        !!viewedNoteVerse),
   });
   const noteScope = JSON.stringify([
     auth?.userInfo?.userId,
@@ -703,11 +714,6 @@ function Content() {
     versionId,
     chapterReference,
   ]);
-  const [viewedNoteVerse, setViewedNoteVerse] = useState<{
-    scope: string;
-    verse: number;
-    focusTarget: HTMLElement | null;
-  } | null>(null);
   const viewedNotes =
     viewedNoteVerse?.scope === noteScope && renderedReference
       ? noteIndicators.getSavedNotes([viewedNoteVerse.verse])

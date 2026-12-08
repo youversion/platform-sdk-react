@@ -89,8 +89,7 @@ export function useHighlights(
 
   // Highlight mutations intentionally do not auto-refetch. Notes mutation hooks
   // (useCreateNote/useUpdateNote) do refresh matching Notes and highlights.
-  // A single logical
-  // apply/remove can fan out into several writes (one per contiguous run for
+  // A single logical apply/remove can fan out into several writes (one per contiguous run for
   // apply, one per verse for delete); auto-refetching per call would issue a
   // GET per write. Callers coalesce instead — issue the batch, then `refetch()`
   // once after it settles. The seam hook (`useBibleReaderHighlights`) is the

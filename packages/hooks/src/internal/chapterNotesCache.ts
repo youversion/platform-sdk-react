@@ -20,7 +20,7 @@ export function subscribeToChapterNotesRevocation(client: QueryClient): () => vo
       else {
         query.reset();
         // A queued scope-loss event may arrive after the same account was reauthorized.
-        if (canRead && !change?.notesAccessDenied)
+        if (canRead && !change?.notesRevocationFailed)
           void client.invalidateQueries({ queryKey: query.queryKey, exact: true });
       }
     }

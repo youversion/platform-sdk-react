@@ -5,7 +5,7 @@ import { createYVWrapper } from './test/utils';
 import { useCreateNote } from './useCreateNote';
 import { useUpdateNote } from './useUpdateNote';
 
-it('requires a captured access token before calling the Notes client', async () => {
+it('requires a captured token and keeps create and update callbacks stable', async () => {
   const note: CreateNote = {
     request_id: 'e6decb7a-f5eb-46ed-ab2d-afc43039e7e4',
     status: 'private',
