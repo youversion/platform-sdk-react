@@ -124,7 +124,8 @@ if (recording) {
     console.log('No audio for this chapter'); // The index can list it anyway.
   } else {
     const mp3 = chapter.playback_sources.find((source) => source.format === 'mp3');
-    // Load mp3.url as given. Each timing's end_ms is exclusive; timings can be null.
+    // Load the URL as given. Each timing's end_ms is exclusive; timings can be null.
+    if (mp3) audioElement.src = mp3.url;
   }
 }
 ```

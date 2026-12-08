@@ -52,6 +52,9 @@ type AudioBiblesQuery = {
  * - A body that breaks the contract throws an error whose message starts with
  *   `Unexpected audio Bibles API response`.
  * - Other non-2xx responses throw. Read the status with `getHttpStatus`.
+ *
+ * @experimental Wraps beta `/v1-beta` routes, which can change before the API
+ * promotes them to `/v1`. This client can change with them.
  */
 export class AudioBiblesClient {
   private client: ApiClient;
