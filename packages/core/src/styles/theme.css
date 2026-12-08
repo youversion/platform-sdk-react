@@ -115,10 +115,13 @@
      endpoint — see docs/adr/0004-adopt-untitled-serif-via-fonts-api.md. Source Serif 4
      (Google Fonts) stays in the stack as the fallback, so a host that never loads
      Untitled Serif sees no regression.
+     The 'YV … Fallback' families are local fonts resized to each web font's metrics, so
+     the swap does not shift layout. The React UI package declares them next to the web
+     fonts (packages/ui/src/lib/yv-fonts.tsx); undeclared, the browser skips them.
      NOTE: the serif stack is duplicated verbatim in packages/ui/src/styles/global.css
      (@theme inline, --font-serif). Edit both together — font-tokens.test.ts guards drift. */
-  --yv-font-sans: 'Inter', sans-serif;
-  --yv-font-serif: 'Untitled Serif', 'Source Serif 4', serif;
+  --yv-font-sans: 'Inter', 'YV Inter Fallback', sans-serif;
+  --yv-font-serif: 'Untitled Serif', 'YV Untitled Serif Fallback', 'Source Serif 4', serif;
   --yv-reader-font-family: var(--yv-font-serif), var(--yv-font-sans);
   --yv-wj: #94000c;
   --yv-highlight-mix-p: 1;

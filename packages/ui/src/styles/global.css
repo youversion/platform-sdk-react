@@ -199,8 +199,8 @@
          core can't import Tailwind, and @theme inline values are inlined into utilities
          rather than emitted as runtime custom properties. Edit both together —
          font-tokens.test.ts guards drift. */
-      --font-sans: 'Inter', sans-serif;
-      --font-serif: 'Untitled Serif', 'Source Serif 4', serif;
+      --font-sans: 'Inter', 'YV Inter Fallback', sans-serif;
+      --font-serif: 'Untitled Serif', 'YV Untitled Serif Fallback', 'Source Serif 4', serif;
       --color-background: var(--yv-background);
       --color-foreground: var(--yv-foreground);
       --color-card: var(--yv-card);

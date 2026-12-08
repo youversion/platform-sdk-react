@@ -1,7 +1,12 @@
 import { isBuiltInVerseAction } from './verse-action-popover';
 import i18n from '@/i18n';
 import { expandPassageId } from '@/lib/highlight-projection';
-import { INTER_FONT, SOURCE_SERIF_FONT, UNTITLED_SERIF_FONT } from '@/lib/verse-html-utils';
+import {
+  INTER_FONT,
+  readerFontStack,
+  SOURCE_SERIF_FONT,
+  UNTITLED_SERIF_FONT,
+} from '@/lib/verse-html-utils';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import {
   YouVersionPlatformConfiguration,
@@ -1602,9 +1607,10 @@ export const LoadsSavedPreferencesFromLocalStorage: Story = {
     // Verify the saved settings were applied via CSS variables
     const verseContainer = root.querySelector<HTMLElement>('[data-slot="yv-bible-renderer"]')!;
     await expect(verseContainer.style.getPropertyValue('--yv-reader-font-size')).toBe('18px');
-    // The legacy Source Serif value seeded above is migrated forward on hydrate.
+    // The legacy Source Serif value seeded above is migrated forward on hydrate,
+    // and renders with its metric-matched fallback.
     await expect(verseContainer.style.getPropertyValue('--yv-reader-font-family')).toBe(
-      UNTITLED_SERIF_FONT,
+      readerFontStack(UNTITLED_SERIF_FONT),
     );
     await expect(localStorage.getItem('youversion-platform:reader:font-family')).toBe(
       UNTITLED_SERIF_FONT,
