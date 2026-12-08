@@ -18,6 +18,12 @@
       "rule": "Read the PR's changesets together. Flag a consumer-visible change they collectively omit or misstate; name the affected caller and behavior. For an explicit backfill, compare the note with the referenced change. An empty note is fine when another note covers the change or there is nothing to release. Skip wording-only edits and release-generated version bumps; CI checks presence."
     },
     {
+      "id": "beta-api-target-branch",
+      "scope": ["packages/*/src/**"],
+      "rule": "Code that calls a beta API route (/v1-beta) belongs on a feature branch. When a PR adds such a call, remind the author that the 'No Beta APIs on main' CI job blocks it from merging into main until the route moves to /v1. Skip this when CI already reports that job failing.",
+      "severity": "low"
+    },
+    {
       "id": "core-response-compatibility",
       "scope": [
         "packages/core/src/**",
