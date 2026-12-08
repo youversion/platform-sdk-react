@@ -7,7 +7,6 @@ import {
   forwardRef,
   memo,
   type CSSProperties,
-  type ComponentPropsWithoutRef,
   type ReactNode,
   useLayoutEffect,
   useMemo,
@@ -838,39 +837,6 @@ type BibleTextViewImplementationProps = BibleTextViewProps & {
   isHighlightsControlled: boolean;
 };
 
-const BibleTextWithNotes = forwardRef<
-  HTMLDivElement,
-  ComponentPropsWithoutRef<typeof Verse.Html> & Pick<BibleTextViewProps, 'onNoteIndicatorPress'>
->(({ indicatorChapter, highlightedVerses = {}, onNoteIndicatorPress, ...props }, ref) => {
-  const notes = useBibleNoteIndicators({
-    versionId: indicatorChapter?.versionId ?? 0,
-    chapterPassageId: indicatorChapter?.passageId ?? '',
-    highlightedVerses,
-    enabled: !!indicatorChapter && !props.getVerseIndicator,
-  });
-  function handlePress(reference: BibleReaderReference) {
-    const verse = getIndicatorVerse(reference);
-    if (verse === null) return;
-    const matching = notes.getSavedNotes([verse]);
-    if (matching.length > 0)
-      onNoteIndicatorPress?.(
-        reference,
-        matching.map(({ note }) => note),
-      );
-  }
-  return (
-    <Verse.Html
-      {...props}
-      ref={ref}
-      indicatorChapter={indicatorChapter}
-      highlightedVerses={highlightedVerses}
-      getVerseIndicator={props.getVerseIndicator ?? notes.getVerseIndicator}
-      onVerseIndicatorPress={props.getVerseIndicator ? props.onVerseIndicatorPress : handlePress}
-    />
-  );
-});
-BibleTextWithNotes.displayName = 'BibleTextWithNotes';
-
 const BibleTextViewImplementation = forwardRef<HTMLDivElement, BibleTextViewImplementationProps>(
   (
     {
@@ -963,6 +929,23 @@ const BibleTextViewImplementation = forwardRef<HTMLDivElement, BibleTextViewImpl
         ? { versionId, passageId: `${chapterScope.book}.${chapterScope.chapter}` }
         : undefined;
 
+    const notes = useBibleNoteIndicators({
+      versionId,
+      chapterPassageId: indicatorChapter?.passageId ?? '',
+      highlightedVerses: paintedVerses,
+      enabled: !!onNoteIndicatorPress && !!indicatorChapter && !getVerseIndicator,
+    });
+    function handleNotePress(reference: BibleReaderReference) {
+      const verse = getIndicatorVerse(reference);
+      if (verse === null) return;
+      const matching = notes.getSavedNotes([verse]);
+      if (matching.length > 0)
+        onNoteIndicatorPress?.(
+          reference,
+          matching.map(({ note }) => note),
+        );
+    }
+
     if (currentLoading && !currentPassage) {
       return (
         <>
@@ -998,7 +981,6 @@ const BibleTextViewImplementation = forwardRef<HTMLDivElement, BibleTextViewImpl
       );
     }
 
-    const Content = onNoteIndicatorPress ? BibleTextWithNotes : Verse.Html;
     return (
       <>
         <YvComponentStyles />
@@ -1011,8 +993,7 @@ const BibleTextViewImplementation = forwardRef<HTMLDivElement, BibleTextViewImpl
           aria-busy={currentLoading || undefined}
           style={currentLoading ? { pointerEvents: 'none' } : undefined}
         >
-          <Content
-            {...{ onNoteIndicatorPress }}
+          <Verse.Html
             ref={ref}
             html={currentPassage?.content || ''}
             fontFamily={fontFamily}
@@ -1027,8 +1008,10 @@ const BibleTextViewImplementation = forwardRef<HTMLDivElement, BibleTextViewImpl
             highlightedVerses={paintedVerses}
             onFootnotePress={onFootnotePress}
             indicatorChapter={indicatorChapter}
-            getVerseIndicator={getVerseIndicator}
-            onVerseIndicatorPress={onVerseIndicatorPress}
+            getVerseIndicator={
+              getVerseIndicator ?? (onNoteIndicatorPress ? notes.getVerseIndicator : undefined)
+            }
+            onVerseIndicatorPress={getVerseIndicator ? onVerseIndicatorPress : handleNotePress}
             scriptureDirection={scriptureDirection}
           />
         </div>

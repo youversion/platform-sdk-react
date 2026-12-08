@@ -30,6 +30,12 @@ type NotesComposerProps = {
   restoreFocusTarget: HTMLElement | null;
   savedNotes: AttachedNote[];
   bookName: string;
+  controlledColors?: {
+    colors: string[];
+    uniformColor: string | null;
+    disabled: boolean;
+    onChange: (color: string, remove: boolean) => void;
+  };
 };
 
 export function BibleReaderNotesComposer({
@@ -43,6 +49,7 @@ export function BibleReaderNotesComposer({
   restoreFocusTarget,
   savedNotes,
   bookName,
+  controlledColors,
 }: NotesComposerProps): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
   const referenceId = useId();
@@ -56,9 +63,12 @@ export function BibleReaderNotesComposer({
   const hasChanges = hasNoteDraftChanges(draft);
   // An interrupted save may already exist on the server and still needs a retry.
   const canSave = hasChanges || draft.recovery !== undefined;
-  const showInheritedColors = !draft.colorChanged && draft.color === (draft.initialColor ?? null);
+  const showInheritedColors =
+    !!controlledColors || (!draft.colorChanged && draft.color === (draft.initialColor ?? null));
   const selectedColors = new Set(
-    (showInheritedColors ? draft.initialColors : undefined) ?? (draft.color ? [draft.color] : []),
+    controlledColors?.colors ??
+      (showInheritedColors ? draft.initialColors : undefined) ??
+      (draft.color ? [draft.color] : []),
   );
 
   useLayoutEffect(() => {
@@ -113,6 +123,7 @@ export function BibleReaderNotesComposer({
       }}
     >
       <DialogContent
+        scrollable
         theme={theme}
         restoreFocusTarget={restoreFocusTarget}
         {...(!confirmDiscard ? { 'aria-labelledby': referenceId } : {})}
@@ -181,7 +192,10 @@ export function BibleReaderNotesComposer({
             if (canSave && !saving) onSave();
           }}
         >
-          <fieldset disabled={saving} className="yv:flex yv:flex-wrap yv:gap-2">
+          <fieldset
+            disabled={saving || controlledColors?.disabled}
+            className="yv:flex yv:flex-wrap yv:gap-2"
+          >
             <legend className="yv:sr-only">{t('highlightColorsAriaLabel')}</legend>
             {HIGHLIGHT_COLORS.map((color) => {
               const name = highlightColorNameKey(color);
@@ -193,13 +207,21 @@ export function BibleReaderNotesComposer({
                   size="large"
                   color={color}
                   selected={
-                    selected && showInheritedColors && draft.initialColor == null
+                    selected &&
+                    showInheritedColors &&
+                    (controlledColors
+                      ? controlledColors.uniformColor === null
+                      : draft.initialColor == null)
                       ? 'mixed'
                       : selected
                   }
                   toggle
                   label={t(name)}
-                  onClick={() => onChange({ color: draft.color === color ? null : color })}
+                  onClick={() =>
+                    controlledColors
+                      ? controlledColors.onChange(color, controlledColors.uniformColor === color)
+                      : onChange({ color: draft.color === color ? null : color })
+                  }
                   theme={theme}
                 />
               );
@@ -215,7 +237,8 @@ export function BibleReaderNotesComposer({
                   label={t('clearHighlightAriaLabel')}
                   onClick={() => {
                     editorRef.current?.focus({ preventScroll: true });
-                    onChange({ color: null });
+                    if (controlledColors) controlledColors.onChange(color, true);
+                    else onChange({ color: null });
                   }}
                   theme={theme}
                 />

@@ -117,7 +117,6 @@ export function highlightFillColorMix(
 export type VerseActionSwatch = {
   color: string;
   showRemove: boolean;
-  key: string;
 };
 
 export type BuildVerseActionSwatchesInput = {
@@ -145,10 +144,10 @@ export function buildVerseActionSwatches({
     .sort();
 
   return [
-    ...activeNonPalette.map((color) => ({ color, showRemove: true, key: `${color}-clear` })),
+    ...activeNonPalette.map((color) => ({ color, showRemove: true })),
     ...HIGHLIGHT_COLORS.map((color) => {
       const showRemove = normalizedActive.has(color);
-      return { color, showRemove, key: `${color}-${showRemove ? 'clear' : 'apply'}` };
+      return { color, showRemove };
     }),
   ];
 }

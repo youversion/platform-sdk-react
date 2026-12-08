@@ -67,7 +67,6 @@ export class ApiClient {
     this.baseURL = 'https://' + apiHost;
     this.timeout = config.timeout || 10000;
     const installationId = config.installationId || getInstallationId();
-    this.config.installationId = installationId ?? undefined;
     this.defaultHeaders = {
       'Content-Type': 'application/json',
       'X-YVP-App-Key': this.config.appKey,

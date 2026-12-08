@@ -686,6 +686,7 @@ function Content() {
     reader: scrollContainerRef,
     enabled: verseActions !== 'none' && (!verseActionItems || !!includeSave),
     hostOwnsSignIn: !!onSignInPress,
+    persistHighlight: !isHighlightsControlled,
     onSaved: clearNoteSelection,
     onInvalidated: clearNoteSelection,
     onAuthorizationCommitted: discardHighlightAuthorization,
@@ -916,6 +917,10 @@ function Content() {
 
   const noteRestoreFocusTargetRef = useRef<HTMLElement | null>(null);
   function openNoteComposer(selection: NoteDraft['selection']) {
+    if (isHighlightsControlled) {
+      notes.open(selection);
+      return;
+    }
     const colors = selection.verses.map((verse) => highlightedVerses[verse] ?? null);
     const initialColor = colors[0] ?? null;
     notes.open(selection, colors.every((color) => color === initialColor) ? initialColor : null, [
@@ -1318,6 +1323,38 @@ function Content() {
               saving={notes.flow.phase === 'save'}
               failed={notes.flow.failed ?? false}
               onChange={notes.change}
+              controlledColors={
+                isHighlightsControlled
+                  ? {
+                      colors: [
+                        ...new Set(
+                          notes.flow.draft.selection.verses.flatMap((verse) =>
+                            highlightedVerses[verse] ? [highlightedVerses[verse]] : [],
+                          ),
+                        ),
+                      ],
+                      uniformColor: notes.flow.draft.selection.verses.every(
+                        (verse) =>
+                          highlightedVerses[verse] ===
+                          highlightedVerses[notes.flow!.draft.selection.verses[0]!],
+                      )
+                        ? (highlightedVerses[notes.flow.draft.selection.verses[0]!] ?? null)
+                        : null,
+                      disabled: !scopesEqual(notes.flow.draft.selection, {
+                        versionId,
+                        book,
+                        chapter,
+                      }),
+                      onChange: (color, remove) => {
+                        const selection = notes.flow?.draft.selection;
+                        if (!selection || !scopesEqual(selection, { versionId, book, chapter }))
+                          return;
+                        if (remove) removeHighlight(color, selection.verses);
+                        else applyHighlight(color, selection.verses);
+                      },
+                    }
+                  : undefined
+              }
               onSave={() => void notes.save()}
               onDismiss={notes.dismiss}
               theme={background}

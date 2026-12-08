@@ -205,6 +205,7 @@ export function useBibleReaderNote({
   reader,
   enabled,
   hostOwnsSignIn,
+  persistHighlight = true,
   onSaved,
   onInvalidated,
   onAuthorizationCommitted,
@@ -212,6 +213,7 @@ export function useBibleReaderNote({
   reader: RefObject<HTMLElement | null>;
   enabled: boolean;
   hostOwnsSignIn: boolean;
+  persistHighlight?: boolean;
   onSaved: (selection: NoteSelection) => void;
   onInvalidated: (selection: NoteSelection) => void;
   onAuthorizationCommitted: () => void;
@@ -528,6 +530,7 @@ export function useBibleReaderNote({
     show(saving);
     const { selection, text, color, visibility, requestId, ownerId, recovery } = draft;
     const clearColor =
+      persistHighlight &&
       !!draft.colorChanged &&
       color === null &&
       (!!draft.initialColor || !!draft.initialColors?.length);
@@ -551,7 +554,8 @@ export function useBibleReaderNote({
             ),
           },
         };
-        if (submitted.color || submitted.clearColor) request.color = submitted.color;
+        if (persistHighlight && (submitted.color || submitted.clearColor))
+          request.color = submitted.color;
         const note = await createNote(request, token);
         if (!isCurrent()) return;
         // Only edits made after an uncertain create need reconciliation. A
@@ -572,7 +576,14 @@ export function useBibleReaderNote({
         if (!text && savedNote.contentMayExist) {
           throw new Error('The Notes API cannot clear saved note text');
         }
-        const update: UpdateNote = { status: visibility, color };
+        const update: UpdateNote = { status: visibility };
+        // Omission preserves untouched inherited colors. Null is only a clear or
+        // reconciliation of a color that the uncertain create may have written.
+        if (
+          persistHighlight &&
+          (color !== null || clearColor || submitted.color || submitted.clearColor)
+        )
+          update.color = color;
         if (text) update.content = text;
         const note = await updateNote(savedNote.id, update, patchToken);
         if (note.id !== savedNote.id) {

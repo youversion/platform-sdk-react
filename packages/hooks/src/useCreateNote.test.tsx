@@ -13,7 +13,7 @@ it('requires a captured access token before calling the Notes client', async () 
   const saved = { id: 'test-note', content: note.content, status: note.status };
   const create = vi.spyOn(NotesClient.prototype, 'createNote').mockResolvedValue(saved);
   onTestFinished(() => create.mockRestore());
-  const { result } = renderHook(useCreateNote, { wrapper: createYVWrapper() });
+  const { result, rerender } = renderHook(useCreateNote, { wrapper: createYVWrapper() });
 
   await expect(result.current(note, '')).rejects.toThrow('access token');
   await expect(result.current(note, '   ')).rejects.toThrow('access token');
@@ -23,4 +23,7 @@ it('requires a captured access token before calling the Notes client', async () 
 
   await expect(result.current(note, 'captured-token')).resolves.toEqual(saved);
   expect(create).toHaveBeenCalledExactlyOnceWith(note, 'captured-token');
+  const capturedCreate = result.current;
+  rerender();
+  expect(result.current).toBe(capturedCreate);
 });

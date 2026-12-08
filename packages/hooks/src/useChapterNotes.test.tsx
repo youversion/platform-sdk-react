@@ -191,6 +191,7 @@ it('finishes an authorized read through token renewal without starting another r
   await act(async () => {
     config.saveAuthData('renewed-token', 'renewed-refresh', new Date('2100-01-01'), {
       userId: 'notes-reader',
+      authorizationId: config.getOAuthAuthorizationId('notes-reader') ?? undefined,
       scope: 'profile read_notes write_notes',
     });
     pending.resolve(privatePage);

@@ -60,6 +60,8 @@ const DialogDescription = DialogPrimitive.Description;
 
 type DialogContentProps = React.ComponentProps<typeof DialogPrimitive.Content> & {
   theme?: 'light' | 'dark';
+  /** Allow a scrollable card to bypass shadow-retargeted document scroll locking. */
+  scrollable?: boolean;
   /** Durable focus target when the dialog replaces an overlay that is closing. */
   restoreFocusTarget?: HTMLElement | null;
 };
@@ -74,6 +76,7 @@ type DialogContentProps = React.ComponentProps<typeof DialogPrimitive.Content> &
 function DialogContent({
   className,
   theme = 'light',
+  scrollable = false,
   children,
   onCloseAutoFocus,
   onWheel,
@@ -101,6 +104,7 @@ function DialogContent({
     // content shard and cancels its scrolling. Keep content gestures local;
     // overscroll containment prevents them from scrolling the page at an edge.
     if (
+      scrollable &&
       portal.modal &&
       portal.container &&
       event.nativeEvent.composedPath().includes(event.currentTarget)
@@ -144,7 +148,8 @@ function DialogContent({
           'yv:fixed yv:left-1/2 yv:top-1/2 yv:z-50 yv:-translate-x-1/2 yv:-translate-y-1/2',
           'yv:box-border yv:w-[calc(100vw-2rem)] yv:max-w-sm',
           'yv:bg-card yv:text-foreground',
-          'yv:rounded-2xl yv:p-6 yv:shadow-lg yv:overflow-y-auto yv:overscroll-contain',
+          'yv:rounded-2xl yv:p-6 yv:shadow-lg',
+          scrollable && 'yv:overflow-y-auto yv:overscroll-contain',
           className,
           'yv:data-[state=open]:animate-in yv:data-[state=closed]:animate-out',
           'yv:data-[state=closed]:fade-out-0 yv:data-[state=open]:fade-in-0',

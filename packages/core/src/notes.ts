@@ -3,7 +3,6 @@ import { resolveAuthToken } from './auth-token';
 import { assertUsableVersion } from './bible-chapter';
 import { getHttpStatus, type ApiClient, type ApiResponse } from './client';
 import { YouVersionPlatformConfiguration as config } from './YouVersionPlatformConfiguration';
-import { parsePermissionList } from './permissions';
 import {
   CreateNoteSchema,
   NoteIdSchema,
@@ -17,6 +16,8 @@ import { object } from './schemas/object';
 import type { Collection, CreateNote, Note, NotePassage, UpdateNote } from './types';
 
 const NOTES_PATH = '/v1/notes';
+
+const NOTES_READ_UNAUTHORIZED = Symbol.for('@youversion/notes-collection-unauthorized');
 
 const GetNotesOptionsSchema = object({
   /** Filter by Bible version. Sent on the wire as `bible_id`. */
@@ -73,10 +74,15 @@ export class NotesClient {
     this.client = client;
   }
 
+  /** Identify a collection 401 separately from Bible-version preflight failures. */
+  static isListUnauthorized(cause: unknown): boolean {
+    return cause instanceof Error && NOTES_READ_UNAUTHORIZED in cause;
+  }
+
   /**
    * Lists one page of notes with `read_notes` access. An empty page can still have a continuation token.
    * Malformed notes are skipped without discarding the page's continuation token.
-   * A collection denial removes `read_notes` from the unchanged SDK session,
+   * A collection 403 removes `read_notes` from the unchanged SDK session,
    * notifying all providers. Explicit tokens for other sessions do not change SDK grants.
    * @param options - Passage and version filters, page size, and optional cursor.
    * @param lat - Long access token. Defaults to the signed-in session.
@@ -86,7 +92,6 @@ export class NotesClient {
   async getNotes(options: GetNotesOptions = {}, lat?: string): Promise<Collection<Note>> {
     const { version_id, passage_id, page_size, page_token } = GetNotesOptionsSchema.parse(options);
     const headers = authHeaders(lat);
-    if (version_id !== undefined) await assertUsableVersion(this.client, version_id);
     const query: NotesQuery = {};
     if (version_id !== undefined) query.bible_id = version_id;
     if (passage_id !== undefined) query.passage_id = passage_id;
@@ -99,26 +104,24 @@ export class NotesClient {
     });
     let response: ApiResponse<unknown>;
     try {
-      response = await this.client.getWithStatus<unknown>(NOTES_PATH, query, headers);
-    } catch (error) {
-      const status = getHttpStatus(error);
-      // Only the collection request can revoke Notes access. A version preflight
-      // fails above, and a request from an earlier session cannot revoke a new grant.
-      if (
-        (status === 401 || status === 403) &&
-        !sessionChanged &&
-        session &&
-        headers.Authorization === `Bearer ${session.accessToken}`
-      ) {
-        const scopes = parsePermissionList(session.scope);
-        if (scopes.includes('read_notes')) {
-          config.saveAuthData(session.accessToken, session.refreshToken, config.tokenExpiryDate, {
-            userId: session.userId,
-            scope: scopes.filter((scope) => scope !== 'read_notes').join(' '),
-          });
+      if (version_id !== undefined) await assertUsableVersion(this.client, version_id);
+      try {
+        response = await this.client.getWithStatus<unknown>(NOTES_PATH, query, headers);
+      } catch (error) {
+        const status = getHttpStatus(error);
+        if (
+          status === 403 &&
+          !sessionChanged &&
+          session &&
+          headers.Authorization === `Bearer ${session.accessToken}`
+        ) {
+          config.revokeNotesReadAccess(session);
         }
+        if (status === 401 && error instanceof Error) {
+          Object.defineProperty(error, NOTES_READ_UNAUTHORIZED, { value: true });
+        }
+        throw error;
       }
-      throw error;
     } finally {
       unsubscribe();
     }

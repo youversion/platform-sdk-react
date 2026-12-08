@@ -707,11 +707,13 @@ export class YouVersionAPIUsers {
       }
 
       const tokens = TokenRefreshResponseSchema.parse(await response.json());
+      const currentSession = YouVersionPlatformConfiguration.readOAuthSession();
       if (
         YouVersionPlatformConfiguration.accessToken !== accessToken ||
         YouVersionPlatformConfiguration.refreshToken !== refreshToken ||
         YouVersionPlatformConfiguration.storedUserInfo?.id !== userId ||
-        YouVersionPlatformConfiguration.readOAuthSession() === null
+        currentSession === null ||
+        currentSession?.authorizationId !== oauthSession?.authorizationId
       ) {
         throw new Error('The authentication session changed during token refresh');
       }
@@ -733,7 +735,11 @@ export class YouVersionAPIUsers {
         rotatedRefreshToken,
         result.expiryDate || null,
         oauthSession
-          ? { scope: tokens.scope ?? oauthSession.scope, userId: oauthSession.userId }
+          ? {
+              scope: tokens.scope ?? currentSession?.scope ?? oauthSession.scope,
+              userId: oauthSession.userId,
+              authorizationId: oauthSession.authorizationId,
+            }
           : undefined,
       );
       if (!persisted) {
@@ -778,10 +784,11 @@ export class YouVersionAPIUsers {
   /**
    * Refreshes the access token if it's expired or about to expire.
    *
+   * @param force - Refresh even before local expiry after a managed request reports an invalid token.
    * @returns Promise<boolean> - true if refresh was successful or not needed, false if failed
    */
-  static async refreshTokenIfNeeded(): Promise<boolean> {
-    if (!this.isTokenExpired()) {
+  static async refreshTokenIfNeeded(force = false): Promise<boolean> {
+    if (!force && !this.isTokenExpired()) {
       return true; // Token is still valid
     }
 

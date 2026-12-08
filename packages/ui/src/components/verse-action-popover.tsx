@@ -721,9 +721,9 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                         role="group"
                         aria-label={t('highlightColorsAriaLabel')}
                       >
-                        {view.colorCircles.map(({ color, showRemove, key }) => (
+                        {view.colorCircles.map(({ color, showRemove }) => (
                           <HighlightColorCircle
-                            key={key}
+                            key={color}
                             color={color}
                             selected={showRemove}
                             theme={theme}

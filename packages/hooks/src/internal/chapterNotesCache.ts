@@ -3,15 +3,21 @@ import type { QueryClient } from '@tanstack/react-query';
 
 /** Evict private Notes on access loss, including while no Notes reader is mounted. */
 export function subscribeToChapterNotesRevocation(client: QueryClient): () => void {
-  function removeRevokedNotes(): void {
-    client.removeQueries({
-      predicate: ({ queryKey }) => {
-        if (queryKey.at(-5) !== 'chapterNotes') return false;
-        // SAFETY: useChapterNotes owns this key shape; this segment is its account scope.
-        const account = queryKey.at(-4) as string | null;
-        return !YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes');
-      },
-    });
+  function removeRevokedNotes(change?: { notesAccessLostFor?: string }): void {
+    for (const query of client.getQueryCache().getAll()) {
+      if (query.queryKey[5] !== 'chapterNotes') continue;
+      // SAFETY: useChapterNotes owns this private tuple and account segment.
+      const account = query.queryKey[6] as string | null;
+      const canRead = YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes');
+      if (canRead && change?.notesAccessLostFor !== account) continue;
+      if (query.getObserversCount() === 0)
+        client.removeQueries({ queryKey: query.queryKey, exact: true });
+      else {
+        query.reset();
+        // A queued scope-loss event may arrive after the same account was reauthorized.
+        if (canRead) void client.invalidateQueries({ queryKey: query.queryKey, exact: true });
+      }
+    }
   }
   const unsubscribeAuth =
     YouVersionPlatformConfiguration.subscribeToAuthSessionChanges(removeRevokedNotes);
@@ -19,7 +25,7 @@ export function subscribeToChapterNotesRevocation(client: QueryClient): () => vo
     if (
       event.type !== 'updated' ||
       event.action.type !== 'error' ||
-      event.query.queryKey.at(-5) !== 'chapterNotes'
+      event.query.queryKey[5] !== 'chapterNotes'
     )
       return;
     const status = getHttpStatus(event.action.error);

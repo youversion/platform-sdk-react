@@ -39,9 +39,7 @@ function relativeAge(created: string, locale: string) {
     label,
     text:
       elapsedMinutes > 0
-        ? new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'narrow' }).format(
-            count,
-          )
+        ? new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'short' }).format(count)
         : label,
   };
 }
@@ -218,6 +216,7 @@ export function BibleReaderSavedNotesDrawer({
       }}
     >
       <DialogContent
+        scrollable
         theme={theme}
         restoreFocusTarget={restoreFocusTarget}
         aria-describedby={undefined}
