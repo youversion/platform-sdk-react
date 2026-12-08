@@ -1787,14 +1787,15 @@ export const NotesDenialAcrossProviders: Story = {
     await userEvent.click(first.getByRole('button', { name: 'Refresh notes' }));
     await started.promise;
     regrant();
-    await waitFor(() => expect(firstNotes).toHaveTextContent('Newly granted Notes'));
-    await waitFor(() => expect(secondNotes).toHaveTextContent('Newly granted Notes'));
     release.resolve();
-    await expect(firstNotes).toHaveTextContent('Newly granted Notes');
-    await expect(secondNotes).toHaveTextContent('Newly granted Notes');
+    await waitFor(() => expect(firstNotes).toBeEmptyDOMElement());
+    await expect(secondNotes).toHaveTextContent(singleNote.content);
     await expect(
       YouVersionPlatformConfiguration.getOAuthAccessToken('notes-story-user', 'read_notes'),
     ).toBe('notes-story-token');
+    await userEvent.click(first.getByRole('button', { name: 'Refresh notes' }));
+    await waitFor(() => expect(firstNotes).toHaveTextContent('Newly granted Notes'));
+    await expect(secondNotes).toHaveTextContent(singleNote.content);
   }),
 };
 

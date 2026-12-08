@@ -101,9 +101,7 @@ it('keeps newer credentials and grants safe from earlier collection denials', as
   vi.spyOn(api, 'get').mockReturnValueOnce(metadata.promise);
   read.mockRejectedValue(Object.assign(new Error('Denied'), { status: 403 }));
   const preflight = notes.getNotes({ version_id: 111 }).catch(getHttpStatus);
-  const previous = config.getOAuthAuthorizationId('second');
   authorize('second');
-  expect(config.getOAuthAuthorizationId('second')).not.toBe(previous);
   metadata.resolve({ id: 111, language_tag: 'en' });
   expect(await preflight).toBe(403);
   expect(config.getOAuthAccessToken('second', 'read_notes')).toBe('second');

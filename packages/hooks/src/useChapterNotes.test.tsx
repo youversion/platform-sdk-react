@@ -197,7 +197,6 @@ it('finishes an authorized read through token renewal without starting another r
   await act(async () => {
     config.saveAuthData('renewed-token', 'renewed-refresh', new Date('2100-01-01'), {
       userId: 'notes-reader',
-      authorizationId: config.getOAuthAuthorizationId('notes-reader') ?? undefined,
       scope: 'profile read_notes write_notes',
     });
     pending.resolve(privatePage);
@@ -274,7 +273,7 @@ it('keeps Unified Search data when a Notes grant is revoked, including the liter
   expect(result.current.data?.topics[0]?.text).toBe('Search result');
 });
 
-it('discards pending and cached Notes when queued events reveal a removed and restored grant', async () => {
+it.each(['scope loss', 'storage clear'])('clears Notes after queued %s', async (change) => {
   const { client, Wrapper } = notesSession();
   const old = Promise.withResolvers<Collection<Note>>();
   const fresh = Promise.withResolvers<Collection<Note>>();
@@ -292,16 +291,18 @@ it('discards pending and cached Notes when queued events reveal a removed and re
   const key = 'youversion-auth-scope';
   const before = localStorage.getItem(key)!;
   const removed = JSON.stringify({ ...JSON.parse(before), scope: 'profile' });
-  const restored = JSON.stringify({ ...JSON.parse(before), authorizationId: 'regranted' });
+  const restored = before;
   act(() => {
     localStorage.setItem(key, restored);
-    for (const [oldValue, newValue] of [
-      [before, removed],
-      [removed, restored],
-    ]) {
-      window.dispatchEvent(
-        new StorageEvent('storage', { key, oldValue, newValue, storageArea: localStorage }),
-      );
+    const events =
+      change === 'storage clear'
+        ? [{ key: null }]
+        : [
+            { key, oldValue: before, newValue: removed },
+            { key, oldValue: removed, newValue: restored },
+          ];
+    for (const event of events) {
+      window.dispatchEvent(new StorageEvent('storage', { ...event, storageArea: localStorage }));
     }
   });
   await waitFor(() => expect(result.current.notes).toBeNull());

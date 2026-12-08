@@ -51,9 +51,9 @@ only the error metadata until retry; already inactive failed queries are removed
 A collection 401 surfaces the authentication error without removing Notes access
 or refreshing and retrying the request. A later explicit refetch or normal read
 can recover with current credentials.
-Token rotation retains the authorization identity and does not separately refresh
-Notes. New authorizations receive a new identity on the existing stored OAuth
-binding, so a delayed denial or response cannot adopt a later grant. Historical
+Core retains an authorization identity on the stored OAuth binding so a delayed
+403 cannot revoke a newer grant. Notes cache keys do not use that identity, and
+token rotation does not separately refresh Notes. Historical
 storage events still clear snapshots and cancel pending reads even if the grant
 has already been restored by the time those events arrive.
 

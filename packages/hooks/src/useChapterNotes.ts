@@ -33,23 +33,23 @@ export function useChapterNotes(
   const auth = useContext(YouVersionAuthContext);
   const scope = useUserScope();
   const account = auth?.userInfo?.userId || null;
-  const token = useSyncExternalStore(
+  const canReadNotes = useSyncExternalStore(
     YouVersionPlatformConfiguration.subscribeToAuthSessionChanges,
     () =>
-      account &&
-      YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes') &&
-      (YouVersionPlatformConfiguration.getOAuthAuthorizationId(account) ?? 'legacy'),
-    () => null,
+      Boolean(
+        account && YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes'),
+      ),
+    () => false,
   );
   const keyBase = useQueryKeyBase();
   const apiClient = useApiClient();
   const client = useMemo(() => new NotesClient(apiClient), [apiClient]);
   const chapter = parseUsfmReference(passage_id);
   const revision = auth?.accountRevision ?? 0;
-  const chapterKey = [...keyBase, 'chapterNotes', scope, [revision, token], version_id, passage_id];
+  const chapterKey = [...keyBase, 'chapterNotes', scope, revision, version_id, passage_id];
   const enabled =
     !override &&
-    !!token &&
+    canReadNotes &&
     scope !== null &&
     chapter !== null &&
     chapter.verses.length === 0 &&
@@ -88,5 +88,10 @@ export function useChapterNotes(
 
   if (override) return override({ version_id, passage_id }, options);
   const status = getHttpStatus(error);
-  return { notes: status === 401 || status === 403 ? null : data, error, loading, refetch };
+  return {
+    notes: !canReadNotes || status === 401 || status === 403 ? null : data,
+    error,
+    loading,
+    refetch,
+  };
 }

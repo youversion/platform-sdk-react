@@ -21,8 +21,8 @@ import {
 
 const AUTH_SESSION_CHANGED_EVENT = 'youversion:auth-session-changed';
 
-/** An account whose previous Notes read grant was removed; contains no credentials. */
-export type AuthSessionChange = { notesAccessLostFor?: string; notesAccessDenied?: boolean };
+/** Historical Notes access loss; a null account means storage was cleared for all accounts. */
+export type AuthSessionChange = { notesAccessLostFor?: string | null; notesAccessDenied?: boolean };
 
 function lostNotesAccess(
   previous: StoredOAuthSession | null | undefined,
@@ -206,12 +206,6 @@ export class YouVersionPlatformConfiguration {
       : null;
   }
 
-  /** Non-secret identity of an account's authorization; retained when only its tokens rotate. */
-  public static getOAuthAuthorizationId(userId: string | null): string | null {
-    const session = this.readOAuthSession();
-    return session?.userId === userId ? (session.authorizationId ?? null) : null;
-  }
-
   /**
    * Whether a persisted OAuth binding is invalid or disagrees with the stored credentials or profile.
    * An absent legacy binding does not block profile display. Managed account requests still need
@@ -249,6 +243,10 @@ export class YouVersionPlatformConfiguration {
     const browser = globalThis.window;
     const onStorage = (event: StorageEvent) => {
       if (YouVersionPlatformConfiguration.isAuthSessionEvent(event)) {
+        if (event.key === null) {
+          listener({ notesAccessLostFor: null });
+          return;
+        }
         listener(
           event.key === AUTH_SCOPE_KEY
             ? lostNotesAccess(parseOAuthSession(event.oldValue), parseOAuthSession(event.newValue))

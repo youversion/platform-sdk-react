@@ -13,7 +13,8 @@ export function subscribeToChapterNotesRevocation(client: QueryClient): () => vo
       // SAFETY: useChapterNotes owns this private tuple and account segment.
       const account = query.queryKey[6] as string | null;
       const canRead = YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes');
-      if (canRead && change?.notesAccessLostFor !== account) continue;
+      if (canRead && change?.notesAccessLostFor !== account && change?.notesAccessLostFor !== null)
+        continue;
       if (query.getObserversCount() === 0)
         client.removeQueries({ queryKey: query.queryKey, exact: true });
       else {
