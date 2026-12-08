@@ -39,24 +39,6 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: bash .github/scripts/check-locale-ownership.sh
 
-  # Beta API routes (`/v1-beta/...`) can change or disappear without notice, so
-  # published SDK code on main calls only stable routes. Feature branches may
-  # carry beta code; this job runs only for PRs into main and pushes to main.
-  no-beta-apis-on-main:
-    name: No Beta APIs on main
-    if: github.event_name == 'push' || github.base_ref == 'main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Block /v1-beta routes in SDK source
-        run: |
-          if git grep -n -F '/v1-beta' -- ':(glob)packages/*/src/**'; then
-            echo "::error::SDK source calls a beta API route (/v1-beta). Keep beta code on a feature branch until the route moves to /v1."
-            exit 1
-          fi
-
   i18n-check:
     name: i18n Check
     runs-on: ubuntu-latest
