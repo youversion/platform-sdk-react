@@ -57,6 +57,8 @@ const responses = new Map();
 const exchanges = new Map();
 const intermediateReturns = new Map();
 const notes = [];
+let savedNote;
+let noteReads = 0;
 const highlightWrites = [];
 const page = await context.newPage();
 await page.addInitScript(() => {
@@ -167,11 +169,15 @@ await context.route(`${api}/**`, async (route) => {
       }
       return json({ data: [] });
     case '/v1/notes': {
-      if (request.method() === 'GET') return json({ data: [] });
+      if (request.method() === 'GET') {
+        noteReads += 1;
+        return json({ data: savedNote ? [savedNote] : [] });
+      }
       assert.equal(request.method(), 'POST', 'Expected a supported Notes operation');
       const body = request.postDataJSON();
       notes.push({ body, authorization: request.headers()['authorization'] });
-      return json({ ...body, id: 'smoke-note' }, 201);
+      savedNote = { ...body, id: 'smoke-note' };
+      return json(savedNote, 201);
     }
     default:
       return route.fulfill({ body: '', headers: requestHeaders });
@@ -401,6 +407,7 @@ try {
     bounds && bounds.x >= 12 && bounds.x + bounds.width <= 378,
     `Expected the composer to fit with viewport margins at 390 px, got ${JSON.stringify(bounds)}`,
   );
+  const readsBeforeSave = noteReads;
   await composer(page, 'John 1:2, John 1:4')
     .getByRole('button', { name: 'Save', exact: true })
     .click();
@@ -415,9 +422,10 @@ try {
     passage: { bible_id: 3034, passage_id: 'JHN.1.2+JHN.1.4' },
   });
 
-  // A confirmed save is immediately available even while the list endpoint is stale.
+  // The post-save chapter read returns the confirmed Note before its marker appears.
   await page.getByRole('button', { name: 'Notes 2', exact: true }).click();
   await composer(page, 'John 1:2').waitFor();
+  assert.ok(noteReads > readsBeforeSave, 'Expected a chapter read after Save');
   assert.equal(
     await composer(page, 'John 1:2').getByText('Notes smoke', { exact: true }).count(),
     1,
@@ -444,8 +452,9 @@ try {
   await signedInAs(page, 'Bob');
   assert.deepEqual(await selectedVerses(page), []);
 
-  await selectVerses(page, [2]);
-  await beginNote(page);
+  // The saved Note is now returned by GET, so reopen through its indicator.
+  await page.getByRole('button', { name: 'Notes 2', exact: true }).click();
+  await composer(page, 'John 1:2').waitFor();
   assert.equal(await editor(page).inputValue(), '');
   await editor(page).fill('Unsaved Bob draft');
   await signOut(other);

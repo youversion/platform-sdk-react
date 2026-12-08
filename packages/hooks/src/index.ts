@@ -22,7 +22,6 @@ export * from './useVOTD';
 export * from './useHighlights';
 export * from './useChapterNotes';
 export * from './useCreateNote';
-export * from './useDeleteNote';
 export * from './useUpdateNote';
 export * from './useHighlightAuthActions';
 export * from './useLanguages';

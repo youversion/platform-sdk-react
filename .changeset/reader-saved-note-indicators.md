@@ -1,5 +1,5 @@
 ---
-'@youversion/platform-core': patch
+'@youversion/platform-core': minor
 '@youversion/platform-react-hooks': minor
 '@youversion/platform-react-ui': minor
 ---
@@ -18,12 +18,12 @@ the native SDK colors by default.
 Use a semantic saved-note text background token in both themes. Keep inherited
 custom highlight colors clear-only when the selection has mixed colors.
 
-Add `useChapterNotes` and `useDeleteNote`. Successful note writes refresh
-highlights while preserving settled data. Creates update matching chapter Notes
-directly; later complete reads replace that snapshot. Updates and deletes re-read Notes.
-Restart background reads interrupted by a create so prior edits, deletions, and
-access recovery are not lost. Treat empty Notes page tokens as the end of pagination.
-Clear private notes when read access is lost.
+Add `useChapterNotes`. Successful note writes re-read chapter Notes and highlights
+while preserving settled data. Restart initial reads after writes so a pre-save
+request cannot replace the refreshed list. Treat empty Notes page tokens as the
+end of pagination. Remove private Notes snapshots when read access is lost or a
+read is denied. Keep the delete hook in internal test infrastructure until the
+Reader edit/delete feature defines its supported API.
 
 Keep one swatch per color and check existing selection colors in place. Make the
 unused `VerseActionPopover` props `selectedVerses` and `highlightedVerses` optional
@@ -32,8 +32,9 @@ composer retains history while editing, caps the editor at three lines, supports
 modal scrolling, and disables Save until a draft changes. Keep shared dialogs within
 narrow viewports by including padding in their declared width.
 
-Expose auth-session change subscriptions and identify Notes collection access
-denials separately from Bible preflight failures.
+Expose auth-session change subscriptions. Keep Note indicator routing current
+when write access changes, and omit color clears when there was no inherited
+highlight to remove.
 
 Expose `VerseActionPopover.savedNoteCount` for the Save badge and an associated
 accessible description. Give composer color toggles stable localized names and

@@ -1,7 +1,7 @@
 import * as z from 'zod/mini';
 import { resolveAuthToken } from './auth-token';
 import { assertUsableVersion } from './bible-chapter';
-import { getHttpStatus, type ApiClient, type ApiResponse } from './client';
+import type { ApiClient } from './client';
 import {
   CreateNoteSchema,
   NoteIdSchema,
@@ -15,7 +15,6 @@ import { object } from './schemas/object';
 import type { Collection, CreateNote, Note, NotePassage, UpdateNote } from './types';
 
 const NOTES_PATH = '/v1/notes';
-const listAccessDenials = new WeakSet<Error>();
 
 const GetNotesOptionsSchema = object({
   /** Filter by Bible version. Sent on the wire as `bible_id`. */
@@ -72,11 +71,6 @@ export class NotesClient {
     this.client = client;
   }
 
-  /** True for an HTTP 401 or 403 received from the Notes collection by `getNotes`. */
-  static isListAccessDenied(error: Error): boolean {
-    return listAccessDenials.has(error);
-  }
-
   /**
    * Lists one page of notes with `read_notes` access. An empty page can still have a continuation token.
    * Malformed notes are skipped without discarding the page's continuation token.
@@ -94,16 +88,7 @@ export class NotesClient {
     if (passage_id !== undefined) query.passage_id = passage_id;
     if (page_size !== undefined) query.page_size = page_size;
     if (page_token != null) query.page_token = page_token;
-    let response: ApiResponse<unknown>;
-    try {
-      response = await this.client.getWithStatus<unknown>(NOTES_PATH, query, headers);
-    } catch (error) {
-      const status = getHttpStatus(error);
-      if (error instanceof Error && (status === 401 || status === 403)) {
-        listAccessDenials.add(error);
-      }
-      throw error;
-    }
+    const response = await this.client.getWithStatus<unknown>(NOTES_PATH, query, headers);
     const { status, data } = response;
     if (status === 204) {
       return { data: [], next_page_token: null };

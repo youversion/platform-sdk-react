@@ -1,6 +1,6 @@
 'use client';
 
-import { useContext, useMemo } from 'react';
+import { useContext } from 'react';
 import { YouVersionContext } from '../context/YouVersionContext';
 import { serializeAdditionalHeaders } from './additionalHeadersKey';
 import { serializeVersionFilters } from './versionFilterKey';
@@ -36,17 +36,11 @@ import { serializeVersionFilters } from './versionFilterKey';
 export function useQueryKeyBase(): readonly unknown[] {
   const context = useContext(YouVersionContext);
   const additionalHeaders = context?.additionalHeaders;
-  const additionalHeadersKey = useMemo(
-    () => serializeAdditionalHeaders(additionalHeaders),
-    [additionalHeaders],
-  );
-
-  const appKey = context?.appKey;
-  const apiHost = context?.apiHost;
-  const installationId = context?.installationId;
-  const versionFilters = serializeVersionFilters();
-  return useMemo(
-    () => [appKey, apiHost, installationId, additionalHeadersKey, versionFilters],
-    [appKey, apiHost, installationId, additionalHeadersKey, versionFilters],
-  );
+  return [
+    context?.appKey,
+    context?.apiHost,
+    context?.installationId,
+    serializeAdditionalHeaders(additionalHeaders),
+    serializeVersionFilters(),
+  ];
 }

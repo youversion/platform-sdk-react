@@ -1,6 +1,6 @@
 'use client';
 
-import { useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useContext, useMemo, useSyncExternalStore } from 'react';
 import {
   getHttpStatus,
   NotesClient,
@@ -9,11 +9,6 @@ import {
   type Note,
 } from '@youversion/platform-core';
 import { YouVersionAuthContext } from './context/YouVersionAuthContext';
-import {
-  revalidateChapterNotesOnTokenChange,
-  trackChapterNotesRead,
-} from './internal/chapterNotesCache';
-import { useInternalQueryClient } from './internal/QueryClientContext';
 import { useApiClient } from './internal/useApiClient';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
 import { useUserScope } from './internal/useUserScope';
@@ -44,15 +39,11 @@ export function useChapterNotes(
     () => null,
   );
   const keyBase = useQueryKeyBase();
-  const queryClient = useInternalQueryClient();
   const apiClient = useApiClient();
   const client = useMemo(() => new NotesClient(apiClient), [apiClient]);
   const chapter = parseUsfmReference(passage_id);
   const revision = auth?.accountRevision ?? 0;
-  const chapterKey = useMemo(
-    () => [...keyBase, 'chapterNotes', scope, revision, version_id, passage_id],
-    [keyBase, scope, revision, version_id, passage_id],
-  );
+  const chapterKey = [...keyBase, 'chapterNotes', scope, revision, version_id, passage_id];
   const enabled =
     !override &&
     !!token &&
@@ -62,58 +53,27 @@ export function useChapterNotes(
     version_id > 0 &&
     options?.enabled !== false;
 
-  useEffect(() => {
-    if (!enabled || !account || !token) return;
-    revalidateChapterNotesOnTokenChange(queryClient, chapterKey, account, token);
-  }, [account, token, queryClient, chapterKey, enabled]);
-
   const { data, error, loading, refetch } = useApiData(
     chapterKey,
     async ({ signal }) => {
       const requestToken =
         account && YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes');
       if (!requestToken || !account) throw new Error('Read Notes access is required');
-      const read = trackChapterNotesRead(queryClient, chapterKey, {
-        account,
-        token: requestToken,
-        config: apiClient.config,
-        revision,
-      });
-      const initialSnapshot = queryClient.getQueryData<Note[]>(chapterKey);
       const notes = new Map<string, Note>();
       const visited = new Set<string>();
       let page_token: string | null = null;
-      try {
-        do {
-          const page = await client.getNotes({ version_id, passage_id, page_token }, requestToken);
-          signal.throwIfAborted();
-          if (
-            YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes') !==
-            requestToken
-          ) {
-            throw new Error('Read Notes access changed during the request');
-          }
-          for (const note of page.data) {
-            if (!notes.has(note.id)) notes.set(note.id, note);
-          }
-          page_token = page.next_page_token || null;
-          if (page_token !== null) {
-            if (visited.has(page_token)) throw new Error('Repeated Notes page token');
-            visited.add(page_token);
-          }
-        } while (page_token !== null);
-      } catch (error) {
-        const cleanup = read.handleReadError(error, signal);
-        if (cleanup) await cleanup;
-        throw error;
-      }
-      // A save can publish a confirmed create before this initial read finishes.
-      // Merge that one read with the cache; later complete reads replace it normally.
-      if (initialSnapshot === undefined) {
-        for (const note of queryClient.getQueryData<Note[]>(chapterKey) ?? [])
-          notes.set(note.id, note);
-      }
-      read.complete();
+      do {
+        const page = await client.getNotes({ version_id, passage_id, page_token }, requestToken);
+        signal.throwIfAborted();
+        for (const note of page.data) {
+          if (!notes.has(note.id)) notes.set(note.id, note);
+        }
+        page_token = page.next_page_token || null;
+        if (page_token !== null) {
+          if (visited.has(page_token)) throw new Error('Repeated Notes page token');
+          visited.add(page_token);
+        }
+      } while (page_token !== null);
       return Array.from(notes.values());
     },
     {

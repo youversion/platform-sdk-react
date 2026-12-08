@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type RefObject,
 } from 'react';
 import {
@@ -218,6 +219,11 @@ export function useBibleReaderNote({
   const auth = useContext(YouVersionAuthContext);
   const account = auth?.userInfo?.userId || null;
   const accountRevision = auth?.accountRevision ?? 0;
+  const writeToken = useSyncExternalStore(
+    config.subscribeToAuthSessionChanges,
+    () => writerToken(account),
+    () => null,
+  );
   const lastAccountRevision = useRef(accountRevision);
   const authLoading = auth?.isLoading ?? false;
   const oauthCallbackState = auth?.oauthCallbackState;
@@ -521,7 +527,10 @@ export function useBibleReaderNote({
     const saving = { draft, phase: 'save' } as const;
     show(saving);
     const { selection, text, color, visibility, requestId, ownerId, recovery } = draft;
-    const clearColor = !!draft.colorChanged && color === null;
+    const clearColor =
+      !!draft.colorChanged &&
+      color === null &&
+      (!!draft.initialColor || !!draft.initialColors?.length);
     const submitted = recovery?.submitted ?? { text, color, visibility, clearColor };
     let savedNote = recovery?.savedNote;
     let patchToken: string | null = null;
@@ -611,7 +620,7 @@ export function useBibleReaderNote({
       ))
       ? null
       : flow;
-  const canCompose = enabled && !authLoading && !!writerToken(account);
+  const canCompose = enabled && !authLoading && !!writeToken;
   return {
     flow: visibleFlow,
     available: canCompose || (!authLoading && canAuthorize),

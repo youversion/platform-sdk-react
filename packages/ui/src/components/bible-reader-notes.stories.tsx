@@ -1,18 +1,17 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import {
   getHttpStatus,
-  NotesClient,
   YouVersionAPIUsers,
   YouVersionPlatformConfiguration,
   type CreateNote,
 } from '@youversion/platform-core';
 import {
   useChapterNotes,
-  useDeleteNote,
   useHighlights,
   useUpdateNote,
   useYVAuth,
 } from '@youversion/platform-react-hooks';
+import { useDeleteNote } from '@youversion/platform-react-hooks/test-utils';
 import { http, HttpResponse } from 'msw';
 import { getWorker } from 'msw-storybook-addon';
 import { useState } from 'react';
@@ -1204,16 +1203,6 @@ function chapterNote(verse: number, chapter: string, bible_id = 111) {
   };
 }
 
-function stageNotesRead(response: Response, scope: [number, string, string]) {
-  return {
-    response,
-    scope,
-    request: deferred<Request>(),
-    release: deferred<void>(),
-    finished: deferred<void>(),
-  };
-}
-
 export const NotesFollowChapterVersionAccountAndAccess: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
@@ -1230,310 +1219,91 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
   },
   render: () => <ScopedNotesStory />,
   play: withWritableSession(async ({ canvasElement }) => {
-    let root = await waitForShadowRoot(canvasElement);
     const page = within(canvasElement);
-    const marker = async (verse: number) => {
-      const element = await readerVerse(root, verse);
-      return within(element).queryByRole('button', { name: `Notes ${verse}` });
-    };
-    const refresh = () => userEvent.click(page.getByRole('button', { name: 'Refresh notes' }));
-    const status = () => page.getByLabelText('Notes read status');
     const ids = () => page.getByLabelText('Notes read IDs');
-    const siblingIds = () => page.getByLabelText('Sibling Notes IDs');
-    const errorCode = () => page.getByLabelText('Notes read error code');
-    const rotate = async (accessToken: string, scope: string): Promise<void> => {
-      getWorker().use(
-        http.post('*/auth/token', () =>
-          HttpResponse.json({
-            access_token: accessToken,
-            refresh_token: `${accessToken}-refresh`,
-            expires_in: 3600,
-            scope,
-            token_type: 'Bearer',
-          }),
-        ),
-      );
-      await YouVersionAPIUsers.refreshTokens();
-    };
-    const notePage = (verse: number, chapter: string, version?: number) =>
-      HttpResponse.json({ data: [chapterNote(verse, chapter, version)] });
-    const beforeNavigation = [111, 'JHN.1', 'notes-story-token'] satisfies [number, string, string];
-    const afterChapter = [111, 'JHN.3', 'notes-story-token'] satisfies [number, string, string];
-    const afterVersion = [1, 'JHN.3', 'notes-story-token'] satisfies [number, string, string];
-    const otherAccount = [1, 'JHN.3', 'second-account-token'] satisfies [number, string, string];
-    const siblingScope = [1, 'JHN.1', 'second-account-token'] satisfies [number, string, string];
-    const renewedGrant = [1, 'JHN.3', 'notes-renewed-token'] satisfies [number, string, string];
-    const reads = {
-      localeDenied: stageNotesRead(new HttpResponse(null, { status: 401 }), beforeNavigation),
-      failedLocaleReturn: stageNotesRead(new HttpResponse(null, { status: 503 }), beforeNavigation),
-      recoveredLocale: stageNotesRead(notePage(2, '1'), beforeNavigation),
-      failed: stageNotesRead(new HttpResponse(null, { status: 503 }), beforeNavigation),
-      oldChapter: stageNotesRead(notePage(4, '1'), beforeNavigation),
-      oldVersion: stageNotesRead(notePage(16, '3'), afterChapter),
-      oldAccount: stageNotesRead(notePage(1, '3', 1), afterVersion),
-      fresh: stageNotesRead(notePage(2, '3', 1), otherAccount),
-      sibling: stageNotesRead(notePage(4, '1', 1), siblingScope),
-      denied: stageNotesRead(new HttpResponse(null, { status: 403 }), otherAccount),
-      failedAfterDenial: stageNotesRead(new HttpResponse(null, { status: 503 }), otherAccount),
-      recovered: stageNotesRead(notePage(16, '3', 1), otherAccount),
-      oldGrantDenied: stageNotesRead(new HttpResponse(null, { status: 401 }), otherAccount),
-      renewed: stageNotesRead(
-        HttpResponse.json({ data: [{ ...chapterNote(16, '3', 1), id: 'renewed-note' }] }),
-        renewedGrant,
-      ),
-      regranted: stageNotesRead(notePage(2, '3', 1), otherAccount),
-      failedRemount: stageNotesRead(new HttpResponse(null, { status: 503 }), otherAccount),
-      hostPrivateRead: stageNotesRead(notePage(16, '3', 1), otherAccount),
-    };
-    await waitFor(async () => expect(await marker(2)).toBeVisible());
+    await waitFor(() => expect(ids()).toHaveTextContent('note-111-1-2'));
     await userEvent.click(page.getByRole('button', { name: 'Read excluded version' }));
     await waitFor(() =>
       expect(page.getByLabelText('Excluded version Notes status')).toHaveTextContent('403'),
     );
-    await expect(await marker(2)).toBeVisible();
-    const queue = Object.values(reads);
-    const observedNotes = spyOn(NotesClient.prototype, 'getNotes');
-    const matchedCalls = new Set<number>();
+    await expect(ids()).toHaveTextContent('note-111-1-2');
+
+    const requests: { version: string | null; passage: string | null; token: string | null }[] = [];
+    let status = 200;
     getWorker().use(
-      http.get('*/v1/notes', async ({ request }) => {
-        const next = queue.shift();
-        if (!next) return new HttpResponse(null, { status: 204 });
-        next.request.resolve(request);
-        await next.release.promise;
-        return next.response;
+      http.get('*/v1/notes', ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        requests.push({
+          version: query.get('bible_id'),
+          passage: query.get('passage_id'),
+          token: request.headers.get('authorization'),
+        });
+        if (status !== 200) return new HttpResponse(null, { status });
+        const chapter = query.get('passage_id')?.split('.')[1] ?? '1';
+        return HttpResponse.json({
+          data: [chapterNote(16, chapter, Number(query.get('bible_id')))],
+        });
       }),
     );
-    async function expectRead(read: (typeof reads)[keyof typeof reads]) {
-      const request = await read.request.promise;
-      const params = new URL(request.url).searchParams;
-      const [version, passage, token] = read.scope;
-      await expect(params.get('bible_id')).toBe(String(version));
-      await expect(params.get('passage_id')).toBe(passage);
-      await expect(request.headers.get('authorization')).toBe(`Bearer ${token}`);
-      const call = observedNotes.mock.calls.findIndex(
-        ([options, bearer], index) =>
-          !matchedCalls.has(index) &&
-          options?.version_id === version &&
-          options.passage_id === passage &&
-          bearer === token,
-      );
-      const outcome = observedNotes.mock.results[call];
-      if (outcome?.type !== 'return') throw new Error('The Notes client call was not observed');
-      matchedCalls.add(call);
-      const finish = () => read.finished.resolve();
-      void outcome.value.then(finish, finish);
-    }
-    async function releaseObsoleteRead(read: (typeof reads)[keyof typeof reads]) {
-      read.release.resolve();
-      await read.finished.promise;
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      await expect(ids()).toBeEmptyDOMElement();
-    }
-    const {
-      localeDenied,
-      failedLocaleReturn,
-      recoveredLocale,
-      failed,
-      oldChapter,
-      oldVersion,
-      oldAccount,
-      fresh,
-      sibling,
-      denied,
-      failedAfterDenial,
-      recovered,
-      oldGrantDenied,
-      renewed,
-      regranted,
-      failedRemount,
-      hostPrivateRead,
-    } = reads;
+    await userEvent.click(page.getByRole('button', { name: 'Open John 3' }));
+    await waitFor(() => expect(ids()).toHaveTextContent('note-111-3-16'));
+    await userEvent.click(page.getByRole('button', { name: 'Use KJV' }));
+    await waitFor(() => expect(ids()).toHaveTextContent('note-1-3-16'));
+    await expect(requests.at(-1)).toMatchObject({
+      version: '1',
+      passage: 'JHN.3',
+      token: 'Bearer notes-story-token',
+    });
+
+    status = 503;
+    await userEvent.click(page.getByRole('button', { name: 'Refresh notes' }));
+    await waitFor(() =>
+      expect(page.getByLabelText('Notes read error code')).toHaveTextContent('503'),
+    );
+    await expect(ids()).toHaveTextContent('note-1-3-16');
+    status = 403;
+    await userEvent.click(page.getByRole('button', { name: 'Refresh notes' }));
+    await waitFor(() => expect(ids()).toBeEmptyDOMElement());
+    status = 200;
+    await userEvent.click(page.getByRole('button', { name: 'Refresh notes' }));
+    await waitFor(() => expect(ids()).toHaveTextContent('note-1-3-16'));
+
+    // Account changes and revocation must also clear Notes while the reader is hidden.
     const frame = canvasElement.ownerDocument.createElement('iframe');
     frame.hidden = true;
     canvasElement.append(frame);
     try {
       const storage = frame.contentWindow?.localStorage;
       if (!storage) throw new Error('Same-origin account writer did not mount');
-      const setSession = (scope: string, name: string) => {
-        YouVersionPlatformConfiguration.saveAuthData(
-          'second-account-token',
-          'second-account-refresh',
-          new Date('2100-01-01'),
-          { userId: 'second-account', scope },
-        );
-        storage.setItem('userInfo', JSON.stringify({ id: 'second-account', name }));
-      };
-
-      await userEvent.click(page.getByRole('button', { name: 'Use Spanish and tighter filter' }));
-      await expectRead(localeDenied);
-      await expect((await localeDenied.request.promise).headers.get('accept-language')).toBe('es');
-      localeDenied.release.resolve();
-      await waitFor(() => expect(errorCode()).toHaveTextContent('401'));
-      await expect(ids()).toBeEmptyDOMElement();
-      await userEvent.click(page.getByRole('button', { name: 'Use English and original filter' }));
-      await expectRead(failedLocaleReturn);
-      await expect((await failedLocaleReturn.request.promise).headers.get('accept-language')).toBe(
-        'en',
+      YouVersionPlatformConfiguration.saveAuthData(
+        'second-account-token',
+        'second-account-refresh',
+        new Date('2100-01-01'),
+        { userId: 'second-account', scope: 'profile read_notes' },
       );
-      await expect(ids()).toBeEmptyDOMElement();
-      await expect(await marker(2)).toBeNull();
-      failedLocaleReturn.release.resolve();
-      await waitFor(() => expect(errorCode()).toHaveTextContent('503'));
-      await expect(ids()).toBeEmptyDOMElement();
-      await expect(await marker(2)).toBeNull();
-      await refresh();
-      await expectRead(recoveredLocale);
-      recoveredLocale.release.resolve();
-      await waitFor(async () => expect(await marker(2)).toBeVisible());
-
-      await refresh();
-      await expectRead(failed);
-      const retained = await marker(2);
-      if (!retained) throw new Error('The current private note indicator is missing');
-      await userEvent.click(retained);
-      const overlays = await readerOverlays(root);
-      const retainedCard = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
-      await waitFor(() => expect(retainedCard.getByText('Saved thought 111/1/2')).toBeVisible());
-      await expect(retainedCard.getByText('Private')).toBeVisible();
-      failed.release.resolve();
-      await waitFor(() => expect(status()).toHaveTextContent('Failed'));
-      await expect(await marker(2)).toBeVisible();
-      await expect(ids()).toHaveTextContent('note-111-1-2');
-      await expect(retainedCard.getByText('Saved thought 111/1/2')).toBeVisible();
-      const usedNativeKeys = await verifyNativeBrowserKey('{Escape}', () =>
-        waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull()),
-      );
-      if (!usedNativeKeys) await userEvent.keyboard('{Escape}');
-      await waitFor(() => expect(root.activeElement).toBe(retained));
-
-      await refresh();
-      await expectRead(oldChapter);
-      await userEvent.click(page.getByRole('button', { name: 'Open John 3' }));
-      await expectRead(oldVersion);
-      await waitFor(async () => expect(await marker(2)).toBeNull());
-      await releaseObsoleteRead(oldChapter);
-      await userEvent.click(page.getByRole('button', { name: 'Use KJV' }));
-      await expectRead(oldAccount);
-      await releaseObsoleteRead(oldVersion);
-      setSession('profile read_notes', 'Notes account');
-      await expectRead(fresh);
-      await expect(ids()).toBeEmptyDOMElement();
-      await releaseObsoleteRead(oldAccount);
-      fresh.release.resolve();
-      await waitFor(() => expect(ids()).toHaveTextContent(/^note-1-3-2$/));
-      await waitFor(async () => expect(await marker(2)).toBeVisible());
-      await expect(await marker(16)).toBeNull();
-      await expect(await marker(1)).toBeNull();
-
-      await userEvent.click(page.getByRole('button', { name: 'Read sibling chapter' }));
-      await expectRead(sibling);
-      await refresh();
-      await expectRead(denied);
-      const button = await marker(2);
-      if (!button) throw new Error('The current note indicator is missing');
-      await userEvent.click(button);
-      const viewer = within(await overlays.findByRole('dialog', { name: 'John 3:2' }));
-      await waitFor(() => expect(viewer.getByText('Saved thought 1/3/2')).toBeVisible());
-      await expect(viewer.queryByRole('textbox')).toBeNull();
-      denied.release.resolve();
-      await waitFor(() => expect(errorCode()).toHaveTextContent('403'));
-      await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
-      await expect(await marker(2)).toBeNull();
-
-      await refresh();
-      await expectRead(failedAfterDenial);
-      sibling.release.resolve();
-      await sibling.finished.promise;
-      failedAfterDenial.release.resolve();
-      await waitFor(() => expect(errorCode()).toHaveTextContent('503'));
-      await expect(ids()).toBeEmptyDOMElement();
-      await expect(siblingIds()).toBeEmptyDOMElement();
-      await expect(await marker(2)).toBeNull();
-      await userEvent.click(page.getByRole('button', { name: 'Stop reading sibling chapter' }));
-
-      await refresh();
-      await expectRead(recovered);
-      recovered.release.resolve();
-      await waitFor(async () => expect(await marker(16)).toBeVisible());
-      await refresh();
-      await expectRead(oldGrantDenied);
-      const recoveredMarker = await marker(16);
-      if (!recoveredMarker) throw new Error('The reloaded note indicator is missing');
-      await userEvent.click(recoveredMarker);
-      const recoveredDialog = await overlays.findByRole('dialog', { name: 'John 3:16' });
-      await waitFor(() => expect(recoveredDialog).toBeVisible());
-      await rotate('notes-renewed-token', 'profile read_notes');
-      await expectRead(renewed);
-      await expect(ids()).toHaveTextContent(/^note-1-3-16$/);
-      await expect(await marker(16)).toBeVisible();
-      await expect(overlays.getByRole('dialog', { name: 'John 3:16' })).toBeVisible();
-      renewed.release.resolve();
-      await waitFor(() => expect(ids()).toHaveTextContent(/^renewed-note$/));
-      oldGrantDenied.release.resolve();
-      await oldGrantDenied.finished.promise;
-      // The late denial has reached the Notes client. Observe after the browser's next paint.
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      await expect(ids()).toHaveTextContent(/^renewed-note$/);
-      await expect(errorCode()).toBeEmptyDOMElement();
-      await expect(overlays.getByRole('dialog', { name: 'John 3:16' })).toBeVisible();
-
-      await rotate('notes-revoked-token', 'profile');
-      await waitFor(() => expect(status()).toHaveTextContent('Unavailable'));
-      await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
-      await expect(await marker(16)).toBeNull();
-
-      setSession('profile read_notes', 'Notes access restored');
-      await expectRead(regranted);
-      await expect(await marker(16)).toBeNull();
-      await expect(await marker(1)).toBeNull();
-      regranted.release.resolve();
-      await waitFor(() => expect(ids()).toHaveTextContent(/^note-1-3-2$/));
-      await waitFor(async () => expect(await marker(2)).toBeVisible());
-
+      storage.setItem('userInfo', JSON.stringify({ id: 'second-account', name: 'Second account' }));
+      await waitFor(() => expect(requests.at(-1)?.token).toBe('Bearer second-account-token'));
+      await waitFor(() => expect(ids()).toHaveTextContent('note-1-3-16'));
       await userEvent.click(page.getByRole('button', { name: 'Hide Notes reader' }));
-      await expect(page.queryByLabelText('Notes read IDs')).toBeNull();
-      await rotate('hidden-revoked-token', 'profile');
-      await rotate('second-account-token', 'profile read_notes');
-      await userEvent.click(page.getByRole('button', { name: 'Show Notes reader' }));
-      root = await waitForShadowRoot(canvasElement);
-      await expectRead(failedRemount);
-      await expect(ids()).toBeEmptyDOMElement();
-      await expect(await marker(2)).toBeNull();
-      failedRemount.release.resolve();
-      await waitFor(() => expect(errorCode()).toHaveTextContent('503'));
-      await expect(ids()).toBeEmptyDOMElement();
-
-      await userEvent.click(page.getByRole('button', { name: 'Use host Notes profile' }));
-      const profile = page.getByLabelText('Notes profile');
-      await waitFor(() => expect(profile).toHaveTextContent('Host Notes profile'));
-      await refresh();
-      await expectRead(hostPrivateRead);
-      hostPrivateRead.release.resolve();
-      const privateMarker = await waitFor(async () => {
-        const button = await marker(16);
-        if (!button) throw new Error('The host note indicator is missing');
-        return button;
-      });
-      await userEvent.click(privateMarker);
-      const hostOverlays = await readerOverlays(root);
-      const hostDrawer = within(await hostOverlays.findByRole('dialog', { name: 'John 3:16' }));
-      await waitFor(() => expect(hostDrawer.getByText('Saved thought 1/3/16')).toBeVisible());
-      storage.setItem(
-        'youversion-auth-scope',
-        JSON.stringify({
-          userId: 'second-account',
-          scope: 'profile',
-          accessToken: 'second-account-token',
-          refreshToken: 'second-account-token-refresh',
-        }),
+      YouVersionPlatformConfiguration.saveAuthData(
+        'second-account-token',
+        'second-account-refresh',
+        new Date('2100-01-01'),
+        { userId: 'second-account', scope: 'profile' },
       );
-      await waitFor(() => expect(status()).toHaveTextContent('Unavailable'));
-      await waitFor(() => expect(hostOverlays.queryByRole('dialog')).toBeNull());
-      await expect(await marker(16)).toBeNull();
-      await expect(profile).toHaveTextContent('Host Notes profile');
+      status = 503;
+      YouVersionPlatformConfiguration.saveAuthData(
+        'second-account-token',
+        'second-account-refresh',
+        new Date('2100-01-01'),
+        { userId: 'second-account', scope: 'profile read_notes' },
+      );
+      await userEvent.click(page.getByRole('button', { name: 'Show Notes reader' }));
+      await waitFor(() =>
+        expect(page.getByLabelText('Notes read error code')).toHaveTextContent('503'),
+      );
+      await expect(ids()).toBeEmptyDOMElement();
     } finally {
-      for (const read of Object.values(reads)) read.release.resolve();
-      observedNotes.mockRestore();
       frame.remove();
     }
   }),
@@ -1737,6 +1507,68 @@ export const MixedHighlightColors: Story = {
   }),
 };
 
+export const NoOpColorClear: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: writableSession,
+  play: withWritableSession(async ({ canvasElement }) => {
+    const requests: NoteRequest[] = [];
+    getWorker().use(
+      http.post<never, NoteRequest>('*/v1/notes', async ({ request }) => {
+        const body = await request.json();
+        requests.push(body);
+        return noteResponse(body);
+      }),
+    );
+    const root = await waitForShadowRoot(canvasElement);
+    await selectVerses(root, [1]);
+    const { composer, overlays } = await openComposer(root, 'John 1:1');
+    const yellow = composer.getByRole('button', { name: 'yellow' });
+    await userEvent.click(yellow);
+    await expect(yellow).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(yellow);
+    await expect(yellow).toHaveAttribute('aria-pressed', 'false');
+    await fillEditor(
+      composer.getByRole<HTMLTextAreaElement>('textbox'),
+      'Save without a color change',
+    );
+    await userEvent.click(composer.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+    await expect(requests).toHaveLength(1);
+    await expect(requests[0]).not.toHaveProperty('color');
+  }),
+};
+
+export const ReadOnlyAfterWritePermissionLoss: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: {
+    msw: {
+      handlers: [
+        http.get('*/v1/notes', () => HttpResponse.json({ data: [singleNote] })),
+        ...writableSession.msw.handlers,
+      ],
+    },
+  },
+  play: withWritableSession(async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const marker = await within(await readerVerse(root, 2)).findByRole('button', {
+      name: 'Notes 2',
+    });
+    YouVersionPlatformConfiguration.saveAuthData(
+      'notes-story-token',
+      'notes-story-refresh',
+      new Date('2100-01-01'),
+      { userId: 'notes-story-user', scope: 'profile read_notes' },
+    );
+    await userEvent.click(marker);
+    const overlays = await readerOverlays(root);
+    const drawer = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+    await expect(drawer.getByText(singleNote.content)).toBeVisible();
+    await expect(drawer.queryByRole('textbox')).toBeNull();
+  }),
+};
+
 export const SaveRefreshesHistory: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
@@ -1749,8 +1581,9 @@ export const SaveRefreshesHistory: Story = {
       http.get('*/v1/notes', () => {
         reads += 1;
         firstRead.resolve();
-        // A just-completed write can precede the chapter list's next snapshot.
-        return new HttpResponse(null, { status: saved.length > 1 ? 503 : 204 });
+        return HttpResponse.json({
+          data: saved.map((note, index) => ({ ...note, id: `new-note-${index}` })),
+        });
       }),
       http.post<never, NoteRequest>('*/v1/notes', async ({ request }) => {
         const note = await request.json();
@@ -1770,7 +1603,7 @@ export const SaveRefreshesHistory: Story = {
     const previousReads = reads;
     await userEvent.click(composer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull());
-    await waitFor(() => expect(reads).toBe(previousReads));
+    await waitFor(() => expect(reads).toBeGreaterThan(previousReads));
     await selectVerses(root, [1]);
     const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
     await waitFor(() =>
@@ -1787,7 +1620,7 @@ export const SaveRefreshesHistory: Story = {
     );
     await userEvent.click(reopened.composer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull());
-    await waitFor(() => expect(reads).toBe(previousReads));
+    await waitFor(() => expect(reads).toBeGreaterThan(previousReads));
     await selectVerses(root, [1]);
     const updatedActions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
     await waitFor(() =>

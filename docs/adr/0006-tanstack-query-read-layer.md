@@ -33,18 +33,20 @@ The cache is memory-only. `refetch` performs exact query invalidation. Highlight
 writes stay outside this read layer, owned by the highlights machine, and refresh
 via `refetch` after the write. Successful Notes mutations for the signed-in account
 refresh its active highlights in the provider's cache for the displayed chapter
-and Bible version. A successful create updates matching chapter Notes directly
-and marks them stale for the next read. Updates and deletes refresh Notes too.
-Complete chapter reads remain authoritative; no separate retained-create list
-overrides later successful snapshots.
+and Bible version, and re-read chapter Notes after every create, update, or delete.
+Writes never insert their response into cached GET lists. Previously visited lists
+are marked stale; active lists are fetched again in their own request context.
 
-Highlight refetch also restarts an active initial read when it has no cached
-result. That read may have started before the write and could return outdated
-data; the restart fetches the post-write state. Settled cached data stays visible
-during revalidation. Chapter Notes use the same restart after an update, delete, or
-explicit refetch. An initial paged read can finish alongside a create and merges
-that confirmed Note once, so earlier saved Notes are still collected. The chapter Notes query publishes the complete paginated snapshot and
-clears it on loss of Notes read access.
+Highlight and chapter Notes refetch also restart an active initial read when it
+has no cached result. That read may have started before the write and could
+return outdated data; the restart fetches the post-write state. Settled cached
+data stays visible during revalidation. Chapter Notes publish complete paginated
+snapshots, never partial pages. Access loss removes the account's chapter Notes
+queries, including while no Notes reader is mounted. A 401 or 403 discards the
+failed snapshot rather than storing an invented empty list. Active readers retain
+only the error metadata until retry; already inactive failed queries are removed. Token replacement within
+an authorized session does not trigger a separate Notes refresh; mount, chapter
+changes, explicit refetch, and successful writes remain the refresh points.
 
 ## Why
 
