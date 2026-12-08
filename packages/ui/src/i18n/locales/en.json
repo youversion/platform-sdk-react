@@ -152,5 +152,8 @@
   "notesAddedNoteOnPassage": "You added a note on {{passage}}",
   "notesVisibilityAriaLabel": "Visibility",
   "showLess": "Less",
-  "showMore": "More"
+  "showMore": "More",
+  "audio.sleepTimer": "Sleep Timer",
+  "audio.sleepTimerOff": "Off",
+  "audio.switchNarrator": "Switch Narrator"
 }
