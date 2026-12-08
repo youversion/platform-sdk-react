@@ -40,3 +40,12 @@ Expose `VerseActionPopover.savedNoteCount` for the Save badge and an associated
 accessible description. Give composer color toggles stable localized names and
 a mixed state for inherited colors. Return focus to the note editor after
 clearing a custom highlight color.
+
+Successful `useCreateNote` and `useUpdateNote` calls now automatically refresh
+matching chapter Notes and highlights for the verified signed-in account.
+Callers no longer need their own `refetch()` after those writes and should remove
+duplicate refresh calls.
+
+Clear saved Notes across providers when the Notes collection denies read access.
+Preserve other permissions, and do not let an older request's denial revoke a
+session that changed while the request was running.

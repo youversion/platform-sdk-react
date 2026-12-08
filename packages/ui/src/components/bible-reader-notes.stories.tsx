@@ -1265,7 +1265,12 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
     await userEvent.click(page.getByRole('button', { name: 'Refresh notes' }));
     await waitFor(() => expect(ids()).toBeEmptyDOMElement());
     status = 200;
-    await userEvent.click(page.getByRole('button', { name: 'Refresh notes' }));
+    YouVersionPlatformConfiguration.saveAuthData(
+      'notes-story-token',
+      'notes-story-refresh',
+      new Date('2100-01-01'),
+      { userId: 'notes-story-user', scope: 'profile read_notes' },
+    );
     await waitFor(() => expect(ids()).toHaveTextContent('note-1-3-16'));
 
     // Account changes and revocation must also clear Notes while the reader is hidden.
@@ -1564,8 +1569,100 @@ export const ReadOnlyAfterWritePermissionLoss: Story = {
     await userEvent.click(marker);
     const overlays = await readerOverlays(root);
     const drawer = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
-    await expect(drawer.getByText(singleNote.content)).toBeVisible();
+    await waitFor(async () => await expect(drawer.getByText(singleNote.content)).toBeVisible());
     await expect(drawer.queryByRole('textbox')).toBeNull();
+  }),
+};
+
+function NotesSnapshot({ label }: { label: string }) {
+  const query = useChapterNotes({ version_id: 111, passage_id: 'JHN.1' });
+  return (
+    <section aria-label={label}>
+      <button type="button" onClick={query.refetch}>
+        Refresh notes
+      </button>
+      <output aria-label="Saved Notes">
+        {query.notes?.map(({ content }) => content).join(', ')}
+      </output>
+    </section>
+  );
+}
+
+export const NotesDenialAcrossProviders: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: {
+    msw: {
+      handlers: [
+        http.get('*/v1/notes', () => HttpResponse.json({ data: [singleNote] })),
+        ...writableSession.msw.handlers,
+      ],
+    },
+  },
+  render: () => (
+    <>
+      {['First provider', 'Second provider'].map((label) => (
+        <YouVersionProvider
+          key={label}
+          appKey={import.meta.env.STORYBOOK_YOUVERSION_APP_KEY || 'storybook-notes'}
+          includeAuth
+          authRedirectUrl={location.origin}
+          userInfo={{ id: 'notes-story-user', name: 'Reader' }}
+        >
+          <NotesSnapshot label={label} />
+        </YouVersionProvider>
+      ))}
+    </>
+  ),
+  play: withWritableSession(async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const first = within(await page.findByRole('region', { name: 'First provider' }));
+    const second = within(await page.findByRole('region', { name: 'Second provider' }));
+    const firstNotes = first.getByLabelText('Saved Notes');
+    const secondNotes = second.getByLabelText('Saved Notes');
+    await waitFor(() => expect(firstNotes).toHaveTextContent(singleNote.content));
+    await waitFor(() => expect(secondNotes).toHaveTextContent(singleNote.content));
+    getWorker().use(http.get('*/v1/notes', () => new HttpResponse(null, { status: 403 })));
+    await userEvent.click(first.getByRole('button', { name: 'Refresh notes' }));
+    await waitFor(() => expect(firstNotes).toBeEmptyDOMElement());
+    await waitFor(() => expect(secondNotes).toBeEmptyDOMElement());
+    await expect(
+      YouVersionPlatformConfiguration.getOAuthAccessToken('notes-story-user', 'read_notes'),
+    ).toBeNull();
+    await expect(
+      YouVersionPlatformConfiguration.getOAuthAccessToken('notes-story-user', 'write_notes'),
+    ).not.toBeNull();
+
+    getWorker().use(http.get('*/v1/notes', () => HttpResponse.json({ data: [singleNote] })));
+    const regrant = () =>
+      YouVersionPlatformConfiguration.saveAuthData(
+        'notes-story-token',
+        'notes-story-refresh',
+        new Date('2100-01-01'),
+        { userId: 'notes-story-user', scope: 'profile read_notes write_notes' },
+      );
+    regrant();
+    await waitFor(() => expect(firstNotes).toHaveTextContent(singleNote.content));
+    await waitFor(() => expect(secondNotes).toHaveTextContent(singleNote.content));
+    // A denial from a read that predates a new grant must not revoke that grant.
+    const started = deferred<void>();
+    const release = deferred<void>();
+    getWorker().use(
+      http.get('*/v1/notes', async () => {
+        started.resolve();
+        await release.promise;
+        return new HttpResponse(null, { status: 403 });
+      }),
+    );
+    await userEvent.click(first.getByRole('button', { name: 'Refresh notes' }));
+    await started.promise;
+    regrant();
+    release.resolve();
+    await waitFor(() => expect(firstNotes).toBeEmptyDOMElement());
+    await expect(secondNotes).toHaveTextContent(singleNote.content);
+    await expect(
+      YouVersionPlatformConfiguration.getOAuthAccessToken('notes-story-user', 'read_notes'),
+    ).toBe('notes-story-token');
   }),
 };
 

@@ -1,7 +1,9 @@
 import * as z from 'zod/mini';
 import { resolveAuthToken } from './auth-token';
 import { assertUsableVersion } from './bible-chapter';
-import type { ApiClient } from './client';
+import { getHttpStatus, type ApiClient, type ApiResponse } from './client';
+import { YouVersionPlatformConfiguration as config } from './YouVersionPlatformConfiguration';
+import { parsePermissionList } from './permissions';
 import {
   CreateNoteSchema,
   NoteIdSchema,
@@ -74,6 +76,8 @@ export class NotesClient {
   /**
    * Lists one page of notes with `read_notes` access. An empty page can still have a continuation token.
    * Malformed notes are skipped without discarding the page's continuation token.
+   * A collection denial removes `read_notes` from the unchanged SDK session,
+   * notifying all providers. Explicit tokens for other sessions do not change SDK grants.
    * @param options - Passage and version filters, page size, and optional cursor.
    * @param lat - Long access token. Defaults to the signed-in session.
    * @returns The notes and the next page token, or `null` when the list ends.
@@ -88,7 +92,36 @@ export class NotesClient {
     if (passage_id !== undefined) query.passage_id = passage_id;
     if (page_size !== undefined) query.page_size = page_size;
     if (page_token != null) query.page_token = page_token;
-    const response = await this.client.getWithStatus<unknown>(NOTES_PATH, query, headers);
+    const session = config.readOAuthSession();
+    let sessionChanged = false;
+    const unsubscribe = config.subscribeToAuthSessionChanges(() => {
+      sessionChanged = true;
+    });
+    let response: ApiResponse<unknown>;
+    try {
+      response = await this.client.getWithStatus<unknown>(NOTES_PATH, query, headers);
+    } catch (error) {
+      const status = getHttpStatus(error);
+      // Only the collection request can revoke Notes access. A version preflight
+      // fails above, and a request from an earlier session cannot revoke a new grant.
+      if (
+        (status === 401 || status === 403) &&
+        !sessionChanged &&
+        session &&
+        headers.Authorization === `Bearer ${session.accessToken}`
+      ) {
+        const scopes = parsePermissionList(session.scope);
+        if (scopes.includes('read_notes')) {
+          config.saveAuthData(session.accessToken, session.refreshToken, config.tokenExpiryDate, {
+            userId: session.userId,
+            scope: scopes.filter((scope) => scope !== 'read_notes').join(' '),
+          });
+        }
+      }
+      throw error;
+    } finally {
+      unsubscribe();
+    }
     const { status, data } = response;
     if (status === 204) {
       return { data: [], next_page_token: null };

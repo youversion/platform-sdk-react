@@ -199,3 +199,42 @@ it('finishes an authorized read through token renewal without starting another r
   expect(result.current.error).toBeNull();
   expect(read).toHaveBeenCalledTimes(1);
 });
+
+it('refreshes the captured provider prefix and re-reads other locales on their next mount', async () => {
+  const { context, Wrapper } = notesSession();
+  const write = Promise.withResolvers<Note>();
+  let saved = false;
+  const read = vi
+    .spyOn(NotesClient.prototype, 'getNotes')
+    .mockImplementation(async () => (saved ? privatePage : { data: [], next_page_token: null }));
+  vi.spyOn(NotesClient.prototype, 'createNote').mockReturnValue(write.promise);
+  const { result, rerender } = renderHook(
+    () => ({
+      chapter: useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }),
+      create: useCreateNote(),
+    }),
+    { wrapper: Wrapper },
+  );
+  await waitFor(() => expect(result.current.chapter.notes).toEqual([]));
+  let pending: Promise<Note>;
+  act(() => {
+    pending = result.current.create(
+      { request_id: 'locale', status: 'private', content: 'Saved' },
+      'notes-token',
+    );
+  });
+  context.additionalHeaders = { 'Accept-Language': 'es' };
+  rerender();
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(result.current.chapter.notes).toEqual([]));
+  await act(async () => {
+    saved = true;
+    write.resolve(privatePage.data[0]!);
+    await pending;
+  });
+  expect(read).toHaveBeenCalledTimes(2);
+  context.additionalHeaders = { 'Accept-Language': 'en' };
+  rerender();
+  await waitFor(() => expect(result.current.chapter.notes).toEqual(privatePage.data));
+  expect(read).toHaveBeenCalledTimes(3);
+});
