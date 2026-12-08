@@ -20,7 +20,7 @@
     {
       "id": "read-layer-refresh-not-patch",
       "scope": ["packages/hooks/src/**"],
-      "rule": "Per ADR 0006, writes refetch or invalidate the reads they affect. Flag code that writes a mutation response or a synthesized result, such as an empty list after a 401/403, into a read query's cache entry, and query filters that index into or parse query-key segments instead of matching a key prefix or a predicate built from a shared key definition. Name the cached entry that can then differ from a re-read. Skip test files."
+      "rule": "Per ADR 0006, writes refetch or invalidate the reads they affect. Flag code that patches the cache by writing a mutation response or a synthesized result, such as an empty list after a 401/403, into a read query's cache entry. Also flag query filters that index into or parse query-key segments instead of matching a key prefix or a predicate built from a shared key definition. Name the cached entry that can then differ from a re-read. Skip test files."
     },
     {
       "id": "core-response-compatibility",

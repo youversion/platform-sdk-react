@@ -30,7 +30,7 @@ For local verification prerequisites and focused commands, follow
 
 ### Design Size and Decisions
 - Does the diff follow every accepted record in `docs/adr/`? A PR that departs from one amends that record with the reason for the change or exception, as [the ADR index](./adr/README.md) requires.
-- When later commits (`git log --oneline <merge-base>..<head-sha>`) keep fixing races or edge cases in code the PR itself adds, would a smaller design remove them? Propose that design and what it removes before reviewing the fixes one by one.
+- When two or more later commits (`git log --oneline <merge-base>..<head-sha>`) fix races or edge cases in code the PR itself adds, would a smaller design remove them? Propose that design and what it removes before reviewing the fixes one by one.
 
 ### Security Assessment
 - Do the changes introduce any security vulnerabilities or risks?
