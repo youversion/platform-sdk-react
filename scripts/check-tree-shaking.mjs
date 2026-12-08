@@ -34,6 +34,7 @@ const PACKAGE_ALIASES = {
   '@youversion/platform-core': join(repoRoot, 'packages/core'),
   '@youversion/platform-core/browser': join(repoRoot, 'packages/core/dist/browser.js'),
   '@youversion/platform-core/server': join(repoRoot, 'packages/core/dist/server.js'),
+  '@youversion/platform-core/beta': join(repoRoot, 'packages/core/dist/beta.js'),
   '@youversion/platform-react-hooks': join(repoRoot, 'packages/hooks'),
   '@youversion/platform-react-ui': join(repoRoot, 'packages/ui'),
 };

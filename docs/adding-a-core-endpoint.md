@@ -50,6 +50,7 @@ export runtime-agnostic while `jsdom` stays out of browser bundles:
 | `@youversion/platform-core` | Runtime-agnostic; requires DOM adapters |
 | `@youversion/platform-core/browser` | Convenience wrapper using native `DOMParser` |
 | `@youversion/platform-core/server` | Convenience wrapper using `jsdom` |
+| `@youversion/platform-core/beta` | Clients for `/v1-beta` routes; see ADR 0012 |
 
 The package's `"browser": { "jsdom": false }` field lets Vite/Rollup stub `jsdom`
 in client builds, including the main entry's dynamic import for server-side

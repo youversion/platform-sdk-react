@@ -22,6 +22,13 @@ export default [
     ignore: ['jsdom'],
   },
   {
+    name: 'core / beta entry',
+    path: 'packages/core/dist/beta.js',
+    // Measured brotlied size 13930 B; set to measured + ~10% per CONTRIBUTING.
+    limit: '15.4 KB',
+    ignore: ['jsdom'],
+  },
+  {
     name: 'core / server entry',
     path: 'packages/core/dist/server.js',
     limit: '2 KB',

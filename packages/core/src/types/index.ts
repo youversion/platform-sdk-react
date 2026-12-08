@@ -48,13 +48,6 @@ export type {
 } from '../schemas/search';
 export type { SearchVideosOptions, SearchVideosResponse } from '../schemas/search-videos';
 export type { Collection } from '../schemas/collection';
-export type {
-  AudioBible,
-  AudioBibleChapter,
-  AudioBibleIndex,
-  AudioBiblePlaybackSource,
-  AudioBibleTiming,
-} from '../schemas/audio-bible';
 export type { Organization, OrganizationAddress } from '../schemas/organization';
 export type { VerseImage, GetImagesOptions } from '../schemas/image';
 export type {

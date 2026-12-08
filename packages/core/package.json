@@ -99,6 +99,11 @@
       "types": "./dist/server.d.ts",
       "import": "./dist/server.js",
       "require": "./dist/server.cjs"
+    },
+    "./beta": {
+      "types": "./dist/beta.d.ts",
+      "import": "./dist/beta.js",
+      "require": "./dist/beta.cjs"
     }
   },
   "scripts": {

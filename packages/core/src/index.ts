@@ -60,7 +60,6 @@ export {
   type GetHighlightsOptions,
   type DeleteHighlightOptions,
 } from './highlights';
-export { AudioBiblesClient, type GetAudioBiblesOptions } from './audio-bibles';
 export { NotesClient, type GetNotesOptions } from './notes';
 export { NoteColorSchema, NoteVisibilitySchema } from './schemas/note';
 export {
