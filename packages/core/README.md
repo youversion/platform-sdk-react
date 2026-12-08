@@ -106,16 +106,13 @@ creating, updating, or deleting a colored note attached to a passage.
 ### Audio Bibles (beta)
 
 `AudioBiblesClient` reads the beta Audio Bibles API at `/v1-beta/audio-bibles`.
-Import it from `@youversion/platform-core/beta`. Beta exports follow beta API
-routes and can change in a minor release.
 It works signed out. When a user is signed in, their token goes along for
 request telemetry only; the server decides what the app may play. Pass recording
 ids and page tokens back unchanged, and keep `bible_id` the same on every page.
 An id can differ between listings, so do not store it as a stable key.
 
 ```ts
-import { ApiClient } from '@youversion/platform-core';
-import { AudioBiblesClient } from '@youversion/platform-core/beta';
+import { ApiClient, AudioBiblesClient } from '@youversion/platform-core';
 
 const audio = new AudioBiblesClient(new ApiClient({ appKey: 'YOUR_APP_KEY' }));
 

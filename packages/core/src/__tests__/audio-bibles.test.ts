@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { ApiClient, getHttpStatus } from '../client';
-import { AudioBiblesClient } from '../beta';
+import { AudioBiblesClient } from '../audio-bibles';
 import { YouVersionPlatformConfiguration } from '../YouVersionPlatformConfiguration';
 import { server } from './setup';
 
