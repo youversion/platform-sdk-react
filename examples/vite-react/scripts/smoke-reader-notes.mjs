@@ -433,10 +433,11 @@ try {
 
   // Restore a real selected verse before checking that delayed sign-out clears it.
   await composer(page, 'John 1:2').getByRole('button', { name: 'Cancel' }).click();
-  await selectVerses(page, [2]);
+  await composer(page, 'John 1:2').waitFor({ state: 'hidden' });
+  await selectVerses(page, [1]);
+  assert.deepEqual(await selectedVerses(page), [1]);
   await beginNote(page);
-  await composer(page, 'John 1:2').waitFor();
-  assert.deepEqual(await selectedVerses(page), [2]);
+  await composer(page, 'John 1:1').waitFor();
 
   // A background tab can process Bob's sign-out only after Bob has signed in again.
   await editor(page).fill('Draft from the ended Bob session');
