@@ -121,6 +121,8 @@ async function verifyNoteDialogName(
     const description = root.getElementById(descriptionId);
     await expect(description).not.toBeNull();
     await expect(description?.textContent).not.toBe('');
+    await expect(label).toHaveAttribute('dir', 'auto');
+    await expect(description).toHaveAttribute('dir', 'auto');
     await expect(reflected.ariaDescribedByElements).toEqual([description]);
   }
 }
@@ -647,6 +649,11 @@ export const EditsSavedNote: Story = {
     await expect(savedColor).toHaveAttribute('aria-pressed', 'true');
     await expect(save).toBeDisabled();
     await fillEditor(editor, 'Unsaved text');
+    await userEvent.click(
+      composer.getByRole('button', { name: /^You added a note on John 1:1-2,4$/ }),
+    );
+    await waitFor(() => expect(root.activeElement).toBe(editor));
+    await expect(editor).toHaveValue('Unsaved text');
     await expect(save).toBeEnabled();
     await fillEditor(editor, rangeNote.content);
     await expect(save).toBeDisabled();
@@ -714,6 +721,18 @@ export const EditsSavedNote: Story = {
     );
     const unchanged = within(await overlays.findByRole('dialog', { name: 'John 1:1-2,4' }));
     await expect(unchanged.getByRole('textbox')).toHaveValue('Updated note text');
+
+    getWorker().use(
+      http.get('*/v1/notes', () => HttpResponse.json({ data: [] })),
+      http.patch('*/v1/notes/range', () => new HttpResponse(null, { status: 404 })),
+    );
+    const missingNoteEditor = unchanged.getByRole<HTMLTextAreaElement>('textbox');
+    await fillEditor(missingNoteEditor, 'Keep this edit when the saved note is gone');
+    await userEvent.click(unchanged.getByRole('button', { name: 'Save' }));
+    await expect(await unchanged.findByRole('alert')).toBeVisible();
+    await waitFor(() => expect(unchanged.queryByRole('article')).toBeNull());
+    await waitFor(() => expect(marker).not.toBeInTheDocument());
+    await expect(missingNoteEditor).toHaveValue('Keep this edit when the saved note is gone');
   }),
 };
 
@@ -3313,13 +3332,29 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
       );
       await expect(handoff).toMatchObject({ editDraft: { original: { id: rangeNote.id } } });
       await expect(handoff).not.toHaveProperty('draft');
+      const returnFromSignIn = within(canvasElement).getByRole('button', {
+        name: 'Return from sign-in',
+      });
+      await userEvent.click(returnFromSignIn);
+      await waitForReaderPage(canvasElement, 1);
+      const readOnlyOverlays = await readerOverlays(await waitForShadowRoot(canvasElement));
+      const readOnlyEdit = within(
+        await readOnlyOverlays.findByRole('dialog', { name: 'John 1:1-2,4' }),
+      );
+      await waitFor(() => expect(readOnlyEdit.getByRole('alert')).toBeVisible());
+      await expect(readOnlyEdit.getByRole('textbox')).toHaveValue(rangeNote.content);
+      await expect(deletes).toBe(0);
+      await userEvent.click(await readOnlyEdit.findByRole('button', { name: /^Delete\b/ }));
+      const retryConfirm = within(
+        await readOnlyOverlays.findByRole('dialog', { name: 'Delete saved note?' }),
+      );
+      await userEvent.click(retryConfirm.getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(readOnlyOverlays.queryByRole('dialog')).toBeNull());
       getWorker().use(
         http.post('*/auth/token', () => tokenResponse('profile read_notes write_notes')),
       );
-      await userEvent.click(
-        within(canvasElement).getByRole('button', { name: 'Return from sign-in' }),
-      );
-      await waitForReaderPage(canvasElement, 1);
+      await userEvent.click(returnFromSignIn);
+      await waitForReaderPage(canvasElement, 2);
       const remountedRoot = await waitForShadowRoot(canvasElement);
       const remountedOverlays = await readerOverlays(remountedRoot);
       const saved = within(await remountedOverlays.findByRole('dialog', { name: 'John 1:1-2,4' }));

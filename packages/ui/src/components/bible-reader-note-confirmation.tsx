@@ -148,12 +148,16 @@ export function NoteConfirmationActions({
   return (
     <div className="yv:flex yv:flex-col yv:gap-4" aria-busy={status === 'pending'}>
       {descriptionId && (
-        <DialogDescription id={descriptionId} className="yv:text-sm yv:text-muted-foreground">
+        <DialogDescription
+          dir="auto"
+          id={descriptionId}
+          className="yv:text-sm yv:text-muted-foreground"
+        >
           {copy.message}
         </DialogDescription>
       )}
       {status === 'failed' && (
-        <p role="alert" className="yv:text-sm yv:text-destructive">
+        <p dir="auto" role="alert" className="yv:text-sm yv:text-destructive">
           {t('generic.requestErrorBody')}
         </p>
       )}

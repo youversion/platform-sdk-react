@@ -96,8 +96,10 @@ export function BibleReaderNotesComposer({
   }
 
   function requestEdit(attachment: AttachedNote) {
-    if (saving || attachment.note.id === draft.original?.id) return;
-    if (hasChanges || draft.recovery) {
+    if (saving) return;
+    if (attachment.note.id === draft.original?.id) {
+      editorRef.current?.focus();
+    } else if (hasChanges || draft.recovery) {
       prompt.request({ kind: 'replace', attachment });
     } else onEdit?.(attachment);
   }
@@ -131,7 +133,7 @@ export function BibleReaderNotesComposer({
         <div className="yv:flex yv:items-start yv:gap-3 yv:[margin-block-end:1rem]">
           {!confirmation && <BookmarkIcon className="yv:shrink-0" aria-hidden="true" />}
           <div className="yv:min-w-0 yv:flex-1">
-            <DialogTitle className="yv:text-base yv:font-semibold">
+            <DialogTitle dir="auto" className="yv:text-base yv:font-semibold">
               {prompt.title ?? t('notesSave')}
             </DialogTitle>
             {!confirmation && (

@@ -394,7 +394,7 @@ export function useBibleReaderNote({
       show({ phase: 'compose', draft: { ...handoff.draft, ownerId: account } });
     } else if (handoff.draft.original) {
       draftAuthorizationState.current = handoff.state;
-      show({ phase: 'compose', draft: handoff.draft, failed: oauthFailedCallbackState !== null });
+      show({ phase: 'compose', draft: handoff.draft, failed: returnedState === handoff.state });
     } else {
       if (hasPendingCreate(handoff.draft) || !retainedDraft.current)
         retainedDraft.current = handoff.draft;

@@ -213,7 +213,7 @@ function SavedNoteCard({
               disabled={busy}
               aria-labelledby={`${deleteId} ${titleId}`}
               onClick={onDelete}
-              className="yv:me-auto yv:text-destructive"
+              className="yv:me-auto yv:text-destructive yv:pointer-coarse:[min-block-size:44px] yv:pointer-coarse:[min-inline-size:44px]"
             >
               {t('notesDelete')}
             </Button>
@@ -312,7 +312,7 @@ export function BibleReaderSavedNotesDialog({
         className="yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:overflow-y-auto yv:rounded-[16px] yv:bg-background yv:p-0"
       >
         <div className="yv:flex yv:items-center yv:justify-between yv:gap-3 yv:p-4 yv:sm:p-6">
-          <DialogTitle className="yv:text-base yv:font-bold">
+          <DialogTitle dir="auto" className="yv:text-base yv:font-bold">
             {prompt.title ?? <bdi dir="auto">{reference}</bdi>}
           </DialogTitle>
           <Button
