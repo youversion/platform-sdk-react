@@ -201,20 +201,55 @@ function highlightSwatchLabel(t: TFunction, color: string, showRemove: boolean):
 type ActionButtonProps = {
   icon: ReactNode;
   label: string;
+  /** Full text on hover, for host labels that may be clamped. */
+  title?: string;
   onClick: () => void;
   onClickCapture?: () => void;
 };
 
-function ActionButton({ icon, label, onClick, onClickCapture }: ActionButtonProps) {
+function ActionButton({ icon, label, title, onClick, onClickCapture }: ActionButtonProps) {
+  // CSS sizes a wrapped label to the 8rem cap rather than to its longest line, which
+  // leaves wider gaps beside it than between one-line actions. Shrink the label to its
+  // longest line, in em so zoom and text size keep the fit.
+  const labelRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const element = labelRef.current;
+    // Skip an element without layout, such as one rendered in jsdom.
+    if (!element?.offsetWidth) return;
+    const fit = (): void => {
+      element.style.inlineSize = '';
+      const range = element.ownerDocument.createRange();
+      range.selectNodeContents(element);
+      // Lines hidden by the two-line clamp still report rects; skip them. Rects include
+      // the bar's zoom-in transform, so divide it out.
+      const { bottom, width } = element.getBoundingClientRect();
+      const lines = Array.from(range.getClientRects())
+        .filter((line) => line.top < bottom)
+        .map((line) => line.width);
+      if (lines.length < 2) return;
+      const widest = (Math.max(...lines) * element.offsetWidth) / width;
+      const fontSize = Number.parseFloat(getComputedStyle(element).fontSize);
+      element.style.inlineSize = `${Math.ceil(widest) / fontSize}em`;
+    };
+    fit();
+    // A web font that finishes loading changes the line widths.
+    const { fonts } = element.ownerDocument;
+    fonts.addEventListener('loadingdone', fit);
+    return () => fonts.removeEventListener('loadingdone', fit);
+  }, [label]);
+
   return (
     <button
       type="button"
       aria-label={label}
+      title={title}
       onClick={onClick}
       onClickCapture={onClickCapture}
       className={cn(
-        'yv:flex yv:max-w-full yv:shrink-0 yv:flex-col yv:items-center yv:gap-1 yv:px-2 yv:py-1',
-        'yv:text-xs yv:text-foreground',
+        // A long host label wraps to two lines inside the 8rem cap; the bar top-aligns its
+        // items, so a taller button grows downward and every icon stays on one line.
+        'yv:flex yv:min-w-11 yv:max-w-32 yv:shrink-0 yv:flex-col yv:items-center yv:gap-1 yv:px-2 yv:py-1',
+        'yv:text-xs yv:text-foreground yv:text-center',
         'yv:rounded-md yv:transition-colors yv:hover:bg-muted',
         'yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring',
       )}
@@ -222,7 +257,14 @@ function ActionButton({ icon, label, onClick, onClickCapture }: ActionButtonProp
       <span aria-hidden="true" className="yv:inline-flex">
         {icon}
       </span>
-      <span className="yv:max-w-full yv:[overflow-wrap:anywhere]">{label}</span>
+      {/* A host label keeps its own direction, so its ellipsis follows its script. */}
+      <span
+        ref={labelRef}
+        dir="auto"
+        className="yv:line-clamp-2 yv:max-w-full yv:text-balance yv:[overflow-wrap:anywhere]"
+      >
+        {label}
+      </span>
     </button>
   );
 }
@@ -572,7 +614,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                 'yv:bg-card yv:text-popover-foreground',
                 'yv:rounded-full yv:drop-shadow-[0px_4.8432px_20px_rgba(0,0,0,0.19)]',
                 'yv:px-4 yv:py-2',
-                'yv:flex yv:items-center yv:gap-1',
+                'yv:flex yv:items-start yv:gap-1',
                 // Never wider than the viewport (minus collision padding). When the
                 // swatch row can't fit, it scrolls inside instead of overflowing the
                 // screen. Radix sets `--radix-popover-content-available-width`, but
@@ -614,7 +656,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                 inert={!portal.open}
                 className={
                   view.scrollAllActions
-                    ? 'yv:flex yv:min-w-0 yv:items-center yv:gap-1 yv:overflow-x-auto yv:p-1 yv:-m-1'
+                    ? 'yv:flex yv:min-w-0 yv:items-start yv:gap-1 yv:overflow-x-auto yv:p-1 yv:-m-1'
                     : 'yv:contents'
                 }
               >
@@ -652,6 +694,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                         key={`custom:${item.id}`}
                         icon={item.icon}
                         label={item.label}
+                        title={item.label}
                         onClick={item.onSelect}
                         onClickCapture={markOverlayAction}
                       />
@@ -659,9 +702,12 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                   }
                   if (!highlightsEnabled) return null;
 
+                  // The row top-aligns, so the divider and swatches center on a
+                  // one-line action button (3rem) and keep their place when a host
+                  // label wraps.
                   const divider = (
                     <div
-                      className="yv:mx-2 yv:w-px yv:h-8 yv:shrink-0 yv:bg-border"
+                      className="yv:m-2 yv:w-px yv:h-8 yv:shrink-0 yv:bg-border"
                       aria-hidden="true"
                     />
                   );
@@ -673,15 +719,15 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                         ref={view.scrollAllActions ? undefined : setSwatchRow}
                         // `min-w-0` lets this flex child actually shrink below its
                         // content size so `overflow-x-auto` engages instead of widening
-                        // the pill. `py-1 -my-1` gives the hover:scale-110 swatches
-                        // vertical breathing room inside the (now-clipping) scroll box
-                        // without shifting the row's resting position. Scrollbar hidden;
-                        // the edge fade signals there's more to scroll.
+                        // the pill. `py-1` gives the hover:scale-110 swatches vertical
+                        // breathing room inside the (now-clipping) scroll box, and `my-1`
+                        // completes the 3rem band. Scrollbar hidden; the edge fade signals
+                        // there's more to scroll.
                         className={cn(
                           'yv:flex yv:items-center yv:gap-2',
                           view.scrollAllActions
-                            ? 'yv:shrink-0'
-                            : 'yv:min-w-0 yv:overflow-x-auto yv:scrollbar-hide yv:py-1 yv:-my-1',
+                            ? 'yv:my-2 yv:shrink-0'
+                            : 'yv:min-w-0 yv:overflow-x-auto yv:scrollbar-hide yv:py-1 yv:my-1',
                         )}
                         style={view.scrollAllActions ? undefined : scrollFadeMask(scrollFade)}
                         role="group"
