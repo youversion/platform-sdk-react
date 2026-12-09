@@ -18,6 +18,7 @@ import { useChapterNotes } from './useChapterNotes';
 import { useCreateNote } from './useCreateNote';
 import { useUpdateNote } from './useUpdateNote';
 import { useDeleteNote } from './internal/useDeleteNote';
+import { chapterNotesKey } from './internal/chapterNotesCache';
 import { useHighlights } from './useHighlights';
 import { useUnifiedSearch } from './useUnifiedSearch';
 
@@ -236,7 +237,7 @@ it('refreshes the captured provider prefix and re-reads other locales on their n
   expect(read).toHaveBeenCalledTimes(3);
 });
 
-it('keeps Unified Search data when a Notes grant is revoked, including the literal chapterNotes', async () => {
+it('revokes Notes with different key-base lengths while keeping Unified Search data', async () => {
   const { client, Wrapper } = notesSession();
   vi.spyOn(SearchClient.prototype, 'searchUnified').mockResolvedValue({
     topics: [{ id: null, text: 'Search result', subtopics: [] }],
@@ -251,12 +252,17 @@ it('keeps Unified Search data when a Notes grant is revoked, including the liter
   );
   await waitFor(() => expect(result.current.data?.topics[0]?.text).toBe('Search result'));
   const query = client.getQueryCache().getAll()[0]!;
+  const notesKeys = [[], ['app', 'host', 'installation', 'headers', 'filters', 'extra']].map(
+    (base) => [...chapterNotesKey(base, 'notes-reader'), 0, 111, 'JHN.1'],
+  );
+  for (const key of notesKeys) client.setQueryData(key, privatePage.data);
   act(() => {
     config.saveAuthData('notes-token', 'notes-refresh', new Date('2100-01-01'), {
       userId: 'notes-reader',
       scope: 'profile',
     });
   });
+  for (const key of notesKeys) expect(client.getQueryData(key)).toBeUndefined();
   expect(client.getQueryCache().getAll()).toContain(query);
   expect(result.current.data?.topics[0]?.text).toBe('Search result');
 });
