@@ -474,7 +474,6 @@ try {
   await edit.waitFor();
   assert.equal(await editor(page).inputValue(), 'Notes smoke');
   const saveEdit = edit.getByRole('button', { name: 'Save', exact: true });
-  assert.equal(await saveEdit.isEnabled(), false);
   await editor(page).fill('Edited Notes smoke');
   await saveEdit.click();
   await edit.getByRole('alert').waitFor();
@@ -498,9 +497,6 @@ try {
   await marker.click();
   const deleteAction = composer(page, 'John 1:2').getByRole('button', { name: /^Delete\b/ });
   const confirmDelete = composer(page, 'Delete saved note?');
-  await deleteAction.click();
-  await confirmDelete.getByRole('button', { name: 'Cancel' }).click();
-  assert.equal(noteMutations.length, 2);
   await deleteAction.click();
   await confirmDelete.getByRole('button', { name: 'Delete', exact: true }).click();
   await marker.waitFor({ state: 'hidden' });

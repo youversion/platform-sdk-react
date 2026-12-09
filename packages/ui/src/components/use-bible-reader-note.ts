@@ -494,7 +494,7 @@ export function useBibleReaderNote({
     const original = {
       id: note.id,
       text: note.content.replace(/\r\n?/g, '\n'),
-      visibility: note.status === 'public' ? ('public' as const) : ('private' as const),
+      visibility: note.status,
       color: note.color?.toLowerCase() ?? null,
     };
     const { text, visibility, color } = original;
