@@ -29,10 +29,22 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
-      - name: Block /v1-beta routes in SDK source
+      # Matches any versioned beta segment (v1-beta, v2-beta), including one
+      # built from parts. git grep exits 0 on a match, 1 on no match, and >1 on
+      # an error; only 1 passes.
+      - name: Block beta API routes in SDK source
         run: |
-          if git grep -n -F '/v1-beta' -- ':(glob)packages/*/src/**'; then
-            echo "::error::SDK source calls a beta API route (/v1-beta). Merge beta code into a feature or beta branch until the route moves to /v1."
-            exit 1
+          status=0
+          git grep -n -E 'v[0-9]+-beta' -- ':(glob)packages/*/src/**' || status=$?
+          if [ "$status" -eq 1 ]; then
+            exit 0
           fi
+          if [ "$status" -eq 0 ]; then
+            echo "::error::SDK source calls a beta API route (vN-beta). Merge beta code into a feature or beta branch until the route moves to a stable version."
+          else
+            echo "::error::git grep failed with exit code $status, so the beta API check could not run."
+          fi
+          exit 1
