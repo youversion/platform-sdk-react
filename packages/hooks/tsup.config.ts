@@ -7,6 +7,8 @@ const useClientDirective = "'use client';\n";
 export default defineConfig({
   entry: ['src/index.ts', 'src/test-utils.tsx'],
   format: ['cjs', 'esm'],
+  // Both published entries must share the provider contexts in either module format.
+  splitting: true,
   dts: false,
   treeshake: true,
   external: ['jsdom'],

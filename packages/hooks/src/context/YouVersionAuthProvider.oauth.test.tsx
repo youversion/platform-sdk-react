@@ -47,7 +47,7 @@ it('keeps auth pending on the initial OAuth hop without a code', async () => {
   expect(result.current.isLoading).toBe(true);
 });
 
-it('publishes a verified callback completed after the same account rotates its token', async () => {
+it('retains a verified callback through token rotation and scope loss until the account changes', async () => {
   const callback = Promise.withResolvers<SignInWithYouVersionResult>();
   openCallback('?state=notes-grant&code=grant-code', () => callback.promise);
   config.saveAuthData('old-access', 'old-refresh', null);
@@ -64,7 +64,10 @@ it('publishes a verified callback completed after the same account rotates its t
   expect(result.current.isLoading).toBe(true);
 
   await act(async () => {
-    config.saveAuthData('granted-access', 'granted-refresh', null);
+    config.saveAuthData('granted-access', 'granted-refresh', null, {
+      userId: 'alice',
+      scope: 'profile read_notes write_notes',
+    });
     callback.resolve(
       createMockAuthResult({
         accessToken: 'granted-access',
@@ -78,6 +81,28 @@ it('publishes a verified callback completed after the same account rotates its t
   expect(result.current.userInfo?.userId).toBe('alice');
 
   act(() => {
+    const key = 'youversion-auth-scope';
+    const oldValue = localStorage.getItem(key)!;
+    const newValue = JSON.stringify({ ...JSON.parse(oldValue), scope: 'profile write_notes' });
+    localStorage.setItem(key, newValue);
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key,
+        oldValue,
+        newValue,
+        storageArea: localStorage,
+      }),
+    );
+  });
+  expect(result.current.oauthCallbackState).toBe('notes-grant');
+  expect(result.current.userInfo?.userId).toBe('alice');
+  expect(config.getOAuthAccessToken('alice', 'read_notes')).toBeNull();
+
+  act(() => {
+    config.saveAuthData('other-access', 'other-refresh', null, {
+      userId: 'other-account',
+      scope: 'profile',
+    });
     config.saveUserInfo({ id: 'other-account' });
     window.dispatchEvent(
       new StorageEvent('storage', { key: 'userInfo', storageArea: localStorage }),

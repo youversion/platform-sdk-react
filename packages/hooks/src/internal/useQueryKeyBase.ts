@@ -35,17 +35,13 @@ import { serializeVersionFilters } from './versionFilterKey';
  */
 export function useQueryKeyBase(): readonly unknown[] {
   const context = useContext(YouVersionContext);
-  const additionalHeaders = context?.additionalHeaders;
-  const additionalHeadersKey = useMemo(
-    () => serializeAdditionalHeaders(additionalHeaders),
-    [additionalHeaders],
+  const appKey = context?.appKey;
+  const apiHost = context?.apiHost;
+  const installationId = context?.installationId;
+  const headers = serializeAdditionalHeaders(context?.additionalHeaders);
+  const filters = serializeVersionFilters();
+  return useMemo(
+    () => [appKey, apiHost, installationId, headers, filters],
+    [appKey, apiHost, installationId, headers, filters],
   );
-
-  return [
-    context?.appKey,
-    context?.apiHost,
-    context?.installationId,
-    additionalHeadersKey,
-    serializeVersionFilters(),
-  ];
 }

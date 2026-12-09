@@ -90,12 +90,10 @@ describe('highlight-colors', () => {
     const custom = 'aabbcc';
     const swatches = buildVerseActionSwatches({
       activeHighlights: new Set([custom]),
-      selectedVerses: [1],
-      highlightedVerses: { 1: custom },
     });
 
     const remove = swatches.filter((swatch) => swatch.showRemove);
-    expect(remove).toEqual([{ color: custom, showRemove: true, key: `${custom}-clear` }]);
+    expect(remove).toEqual([{ color: custom, showRemove: true }]);
     expect(swatches.filter((swatch) => !swatch.showRemove).map((swatch) => swatch.color)).toEqual(
       HIGHLIGHT_COLORS,
     );
@@ -104,8 +102,6 @@ describe('highlight-colors', () => {
   it('buildVerseActionSwatches keeps apply swatches palette-only', () => {
     const swatches = buildVerseActionSwatches({
       activeHighlights: new Set<string>(),
-      selectedVerses: [1],
-      highlightedVerses: {},
     });
 
     expect(swatches.map((swatch) => swatch.color)).toEqual([...HIGHLIGHT_COLORS]);
@@ -115,48 +111,29 @@ describe('highlight-colors', () => {
   it('buildVerseActionSwatches drops invalid hex from the remove row', () => {
     const swatches = buildVerseActionSwatches({
       activeHighlights: new Set(['not-valid', HIGHLIGHT_COLORS[0]]),
-      selectedVerses: [1, 2],
-      highlightedVerses: { 1: 'not-valid', 2: HIGHLIGHT_COLORS[0] },
     });
 
     expect(swatches.filter((swatch) => swatch.showRemove)).toEqual([
-      { color: HIGHLIGHT_COLORS[0], showRemove: true, key: `${HIGHLIGHT_COLORS[0]}-clear` },
+      { color: HIGHLIGHT_COLORS[0], showRemove: true },
     ]);
   });
 
-  it('buildVerseActionSwatches shows remove for every distinct valid color on a mixed selection (ANY rule)', () => {
+  it('buildVerseActionSwatches checks every distinct active palette and custom color', () => {
     const custom = '112233';
     const swatches = buildVerseActionSwatches({
       activeHighlights: new Set([HIGHLIGHT_COLORS[0], custom]),
-      selectedVerses: [1, 2],
-      highlightedVerses: { 1: HIGHLIGHT_COLORS[0], 2: custom },
     });
 
     const remove = swatches.filter((swatch) => swatch.showRemove);
-    expect(remove.map((swatch) => swatch.color)).toEqual([HIGHLIGHT_COLORS[0], custom]);
+    expect(remove.map((swatch) => swatch.color)).toEqual([custom, HIGHLIGHT_COLORS[0]]);
     expect(swatches.filter((swatch) => !swatch.showRemove).map((swatch) => swatch.color)).toEqual(
-      HIGHLIGHT_COLORS,
+      HIGHLIGHT_COLORS.slice(1),
     );
-  });
-
-  it('shows a remove swatch when non-palette covers only part of the selection (Story 10)', () => {
-    const custom = 'aabbcc';
-    const swatches = buildVerseActionSwatches({
-      activeHighlights: new Set([custom]),
-      selectedVerses: [1, 2],
-      highlightedVerses: { 1: custom },
-    });
-
-    expect(swatches.filter((swatch) => swatch.showRemove)).toEqual([
-      { color: custom, showRemove: true, key: `${custom}-clear` },
-    ]);
   });
 
   it('normalizes uppercase and #‑prefixed palette colors into the remove row', () => {
     const swatches = buildVerseActionSwatches({
       activeHighlights: new Set(['#FFEC5B', 'B4FFC1']),
-      selectedVerses: [1, 2],
-      highlightedVerses: { 1: 'ffec5b', 2: 'b4ffc1' },
     });
 
     expect(swatches.filter((swatch) => swatch.showRemove).map((swatch) => swatch.color)).toEqual([
@@ -195,8 +172,6 @@ describe('highlight-colors', () => {
   it('leftover fffe00 is not an apply swatch and still clears', () => {
     const empty = buildVerseActionSwatches({
       activeHighlights: new Set(),
-      selectedVerses: [1],
-      highlightedVerses: {},
     });
     expect(empty.filter((swatch) => !swatch.showRemove).map((swatch) => swatch.color)).toEqual([
       ...HIGHLIGHT_COLORS,
@@ -205,11 +180,9 @@ describe('highlight-colors', () => {
 
     const leftover = buildVerseActionSwatches({
       activeHighlights: new Set(['fffe00']),
-      selectedVerses: [1],
-      highlightedVerses: { 1: 'fffe00' },
     });
     expect(leftover.filter((swatch) => swatch.showRemove)).toEqual([
-      { color: 'fffe00', showRemove: true, key: 'fffe00-clear' },
+      { color: 'fffe00', showRemove: true },
     ]);
     expect(leftover.filter((swatch) => !swatch.showRemove).map((swatch) => swatch.color)).toEqual([
       ...HIGHLIGHT_COLORS,
@@ -220,12 +193,10 @@ describe('highlight-colors', () => {
     const custom = 'aabbcc';
     const swatches = buildVerseActionSwatches({
       activeHighlights: new Set([custom, custom.toUpperCase()]),
-      selectedVerses: [1],
-      highlightedVerses: { 1: custom },
     });
 
     expect(swatches.filter((swatch) => swatch.showRemove)).toEqual([
-      { color: custom, showRemove: true, key: `${custom}-clear` },
+      { color: custom, showRemove: true },
     ]);
   });
 });

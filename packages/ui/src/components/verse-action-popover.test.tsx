@@ -23,8 +23,6 @@ function createDefaultProps() {
     open: true,
     onOpenChange: vi.fn(),
     activeHighlights: new Set<string>(),
-    selectedVerses: [],
-    highlightedVerses: {},
     anchorElement: null,
     onHighlight: vi.fn(),
     onClearHighlight: vi.fn(),
@@ -162,118 +160,7 @@ describe('VerseActionPopover', () => {
     });
   });
 
-  describe('AC5: Single highlighted verse', () => {
-    it('should show 6 circles: 1 remove + 5 apply (only inactive colors)', () => {
-      const activeHighlights = new Set<HighlightColor>([HIGHLIGHT_COLORS[0]]);
-      const selectedVerses = [1];
-      const highlightedVerses = { 1: HIGHLIGHT_COLORS[0] };
-
-      render(
-        <VerseActionPopover
-          {...createDefaultProps()}
-          activeHighlights={activeHighlights}
-          selectedVerses={selectedVerses}
-          highlightedVerses={highlightedVerses}
-        />,
-      );
-
-      const removeButtons = screen
-        .getAllByRole('button')
-        .filter((btn) => REMOVE_LABEL.test(btn.getAttribute('aria-label') ?? ''));
-
-      const applyButtons = screen
-        .getAllByRole('button')
-        .filter((btn) => APPLY_LABEL.test(btn.getAttribute('aria-label') ?? ''));
-
-      expect(removeButtons).toHaveLength(1);
-      expect(applyButtons).toHaveLength(5);
-    });
-  });
-
-  describe('AC5a: Ordering of circles', () => {
-    it('should show X circles leftmost, then apply circles for only inactive colors', () => {
-      const activeHighlights = new Set<HighlightColor>([HIGHLIGHT_COLORS[0], HIGHLIGHT_COLORS[2]]);
-      const selectedVerses = [1, 2];
-      const highlightedVerses = { 1: HIGHLIGHT_COLORS[0], 2: HIGHLIGHT_COLORS[2] };
-
-      render(
-        <VerseActionPopover
-          {...createDefaultProps()}
-          activeHighlights={activeHighlights}
-          selectedVerses={selectedVerses}
-          highlightedVerses={highlightedVerses}
-        />,
-      );
-
-      const colorGroup = screen.getByRole('group', { name: 'Highlight colors' });
-      const buttons = Array.from(colorGroup.querySelectorAll('button'));
-
-      // First 2 should be clear (yellow, blue), then 3 apply (green, orange, pink - the inactive ones)
-      expect(buttons[0]?.getAttribute('aria-label')).toMatch(REMOVE_LABEL);
-      expect(buttons[1]?.getAttribute('aria-label')).toMatch(REMOVE_LABEL);
-      expect(buttons[2]?.getAttribute('aria-label')).toMatch(APPLY_LABEL);
-      expect(buttons[3]?.getAttribute('aria-label')).toMatch(APPLY_LABEL);
-      expect(buttons[4]?.getAttribute('aria-label')).toMatch(APPLY_LABEL);
-    });
-  });
-
-  describe('AC6: Mixed selection (highlighted + unhighlighted)', () => {
-    it('should show all 6 apply colors when there are unhighlighted verses', () => {
-      const activeHighlights = new Set<HighlightColor>([HIGHLIGHT_COLORS[0]]);
-      const selectedVerses = [1, 2];
-      const highlightedVerses = { 1: HIGHLIGHT_COLORS[0] }; // verse 2 is unhighlighted
-
-      render(
-        <VerseActionPopover
-          {...createDefaultProps()}
-          activeHighlights={activeHighlights}
-          selectedVerses={selectedVerses}
-          highlightedVerses={highlightedVerses}
-        />,
-      );
-
-      const removeButtons = screen
-        .getAllByRole('button')
-        .filter((btn) => REMOVE_LABEL.test(btn.getAttribute('aria-label') ?? ''));
-
-      const applyButtons = screen
-        .getAllByRole('button')
-        .filter((btn) => APPLY_LABEL.test(btn.getAttribute('aria-label') ?? ''));
-
-      // 1 yellow remove + all 6 apply (because verse 2 is unhighlighted)
-      expect(removeButtons).toHaveLength(1);
-      expect(applyButtons).toHaveLength(6);
-    });
-  });
-
   describe('AC7: Multiple different highlights', () => {
-    it('should show all 6 apply colors when multiple colors are active', () => {
-      const activeHighlights = new Set<HighlightColor>([HIGHLIGHT_COLORS[0], HIGHLIGHT_COLORS[1]]);
-      const selectedVerses = [1, 2];
-      const highlightedVerses = { 1: HIGHLIGHT_COLORS[0], 2: HIGHLIGHT_COLORS[1] };
-
-      render(
-        <VerseActionPopover
-          {...createDefaultProps()}
-          activeHighlights={activeHighlights}
-          selectedVerses={selectedVerses}
-          highlightedVerses={highlightedVerses}
-        />,
-      );
-
-      const removeButtons = screen
-        .getAllByRole('button')
-        .filter((btn) => REMOVE_LABEL.test(btn.getAttribute('aria-label') ?? ''));
-
-      const applyButtons = screen
-        .getAllByRole('button')
-        .filter((btn) => APPLY_LABEL.test(btn.getAttribute('aria-label') ?? ''));
-
-      // 2 remove + all 6 apply (because multiple colors)
-      expect(removeButtons).toHaveLength(2);
-      expect(applyButtons).toHaveLength(6);
-    });
-
     it('should call onClearHighlight with color when clear swatch clicked', () => {
       const onClearHighlight = vi.fn();
       const activeHighlights = new Set<HighlightColor>([HIGHLIGHT_COLORS[0]]);
@@ -412,7 +299,7 @@ describe('VerseActionPopover', () => {
 
       const labels = swatchLabels();
       expect(labels[0]).toBe('Quitar resaltado amarillo');
-      expect(labels[1]).toBe('Agregar resaltado amarillo');
+      expect(labels[1]).toBe('Agregar resaltado verde');
       expectNoRawPlaceholders(labels);
     } finally {
       await act(() => i18n.changeLanguage('en'));
@@ -445,7 +332,7 @@ describe('VerseActionPopover', () => {
 
       const labels = swatchLabels();
       expect(labels[0]).toBe('Hervorhebung entfernen');
-      expect(labels.slice(1)).toEqual(Array(6).fill('Hervorhebung anwenden'));
+      expect(labels.slice(1)).toEqual(Array(5).fill('Hervorhebung anwenden'));
     } finally {
       i18n.removeResourceBundle('de', 'translation');
       i18n.addResourceBundle('de', 'translation', previousDe, false, true);
@@ -564,41 +451,6 @@ describe('VerseActionPopover', () => {
       // 6 remove + 0 apply (all colors already active)
       expect(removeButtons).toHaveLength(6);
       expect(applyButtons).toHaveLength(0);
-    });
-
-    it('should show 3 verses with different highlights: Y(x), B(x), G(x), Y, G, B, O, P', () => {
-      const activeHighlights = new Set<HighlightColor>([
-        HIGHLIGHT_COLORS[0], // yellow
-        HIGHLIGHT_COLORS[2], // blue
-        HIGHLIGHT_COLORS[1], // green
-      ]);
-      const selectedVerses = [1, 2, 3];
-      const highlightedVerses = {
-        1: HIGHLIGHT_COLORS[0], // yellow
-        2: HIGHLIGHT_COLORS[2], // blue
-        3: HIGHLIGHT_COLORS[1], // green
-      };
-
-      render(
-        <VerseActionPopover
-          {...createDefaultProps()}
-          activeHighlights={activeHighlights}
-          selectedVerses={selectedVerses}
-          highlightedVerses={highlightedVerses}
-        />,
-      );
-
-      const removeButtons = screen
-        .getAllByRole('button')
-        .filter((btn) => REMOVE_LABEL.test(btn.getAttribute('aria-label') ?? ''));
-
-      const applyButtons = screen
-        .getAllByRole('button')
-        .filter((btn) => APPLY_LABEL.test(btn.getAttribute('aria-label') ?? ''));
-
-      // 3 remove + all 6 apply
-      expect(removeButtons).toHaveLength(3);
-      expect(applyButtons).toHaveLength(6);
     });
   });
 

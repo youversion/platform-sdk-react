@@ -5,13 +5,19 @@ import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { BookmarkIcon } from './icons/bookmark';
 import { GlobeIcon } from './icons/globe';
-import { HIGHLIGHT_COLORS } from '@/lib/highlight-colors';
+import {
+  HIGHLIGHT_COLORS,
+  highlightColorNameKey,
+  isPaletteHighlightColor,
+} from '@/lib/highlight-colors';
 import { getOwnShadowRoot, isElementFromOwnerDocument } from '@/lib/shadow-root-host';
 import { HighlightColorCircle } from './highlight-color-circle';
+import { BibleReaderSavedNotes } from './bible-reader-saved-notes';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 import { Textarea } from './ui/textarea';
-import type { NoteDraft, NoteDraftFields } from './use-bible-reader-note';
+import { hasNoteDraftChanges, type NoteDraft, type NoteDraftFields } from './use-bible-reader-note';
+import type { AttachedNote } from './use-bible-note-indicators';
 
 type NotesComposerProps = {
   draft: NoteDraft;
@@ -22,6 +28,14 @@ type NotesComposerProps = {
   onDismiss: (intent: 'cancel' | 'discard') => void;
   theme: 'light' | 'dark';
   restoreFocusTarget: HTMLElement | null;
+  savedNotes: AttachedNote[];
+  bookName: string;
+  controlledColors?: {
+    colors: string[];
+    uniformColor: string | null;
+    disabled: boolean;
+    onChange: (color: string, remove: boolean) => void;
+  };
 };
 
 export function BibleReaderNotesComposer({
@@ -33,6 +47,9 @@ export function BibleReaderNotesComposer({
   onDismiss,
   theme,
   restoreFocusTarget,
+  savedNotes,
+  bookName,
+  controlledColors,
 }: NotesComposerProps): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
   const referenceId = useId();
@@ -43,14 +60,27 @@ export function BibleReaderNotesComposer({
   const stayButtonRef = useRef<HTMLButtonElement>(null);
   const focusBeforeDiscard = useRef<HTMLElement | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const colorNames = {
-    ffec5b: t('highlightYellow'),
-    b4ffc1: t('highlightGreen'),
-    bbf4ff: t('highlightBlue'),
-    ffdca7: t('highlightOrange'),
-    ffcff8: t('highlightPink'),
-    dfdcff: t('highlightPurple'),
-  };
+  const hasChanges = hasNoteDraftChanges(draft);
+  // An interrupted save may already exist on the server and still needs a retry.
+  const canSave = hasChanges || draft.recovery !== undefined;
+  const showInheritedColors =
+    !!controlledColors || (!draft.colorChanged && draft.color === (draft.initialColor ?? null));
+  const selectedColors = new Set(
+    controlledColors?.colors ??
+      (showInheritedColors ? draft.initialColors : undefined) ??
+      (draft.color ? [draft.color] : []),
+  );
+
+  useLayoutEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || globalThis.CSS?.supports?.('field-sizing', 'content')) {
+      return;
+    }
+    const scrollTop = editor.scrollTop;
+    editor.style.blockSize = 'auto';
+    editor.style.blockSize = `${editor.scrollHeight}px`;
+    editor.scrollTop = scrollTop;
+  }, [draft.text]);
 
   useLayoutEffect(() => {
     if (confirmDiscard) {
@@ -67,7 +97,7 @@ export function BibleReaderNotesComposer({
       setConfirmDiscard(false);
       return;
     }
-    if (draft.text || draft.visibility !== 'private' || draft.color) {
+    if (hasChanges) {
       const content = formRef.current?.parentElement;
       if (content) {
         const active =
@@ -93,6 +123,7 @@ export function BibleReaderNotesComposer({
       }}
     >
       <DialogContent
+        scrollable
         theme={theme}
         restoreFocusTarget={restoreFocusTarget}
         {...(!confirmDiscard ? { 'aria-labelledby': referenceId } : {})}
@@ -101,7 +132,7 @@ export function BibleReaderNotesComposer({
           event.preventDefault();
           editorRef.current?.focus({ preventScroll: true });
         }}
-        className="yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:overflow-y-auto"
+        className="yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:rounded-[24px] yv:overflow-y-auto"
       >
         <div className="yv:flex yv:items-start yv:gap-3 yv:[margin-block-end:1rem]">
           {!confirmDiscard && <BookmarkIcon className="yv:shrink-0" aria-hidden="true" />}
@@ -158,9 +189,61 @@ export function BibleReaderNotesComposer({
           className={confirmDiscard ? 'yv:hidden' : 'yv:flex yv:flex-col yv:gap-4'}
           onSubmit={(event) => {
             event.preventDefault();
-            onSave();
+            if (canSave && !saving) onSave();
           }}
         >
+          <fieldset
+            disabled={saving || controlledColors?.disabled}
+            className="yv:flex yv:flex-wrap yv:gap-2"
+          >
+            <legend className="yv:sr-only">{t('highlightColorsAriaLabel')}</legend>
+            {HIGHLIGHT_COLORS.map((color) => {
+              const name = highlightColorNameKey(color);
+              if (!name) return null;
+              const selected = selectedColors.has(color);
+              return (
+                <HighlightColorCircle
+                  key={color}
+                  size="large"
+                  color={color}
+                  selected={
+                    selected &&
+                    showInheritedColors &&
+                    (controlledColors
+                      ? controlledColors.uniformColor === null
+                      : draft.initialColor == null)
+                      ? 'mixed'
+                      : selected
+                  }
+                  toggle
+                  label={t(name)}
+                  onClick={() =>
+                    controlledColors
+                      ? controlledColors.onChange(color, controlledColors.uniformColor === color)
+                      : onChange({ color: draft.color === color ? null : color })
+                  }
+                  theme={theme}
+                />
+              );
+            })}
+            {[...selectedColors]
+              .filter((color) => !isPaletteHighlightColor(color))
+              .map((color) => (
+                <HighlightColorCircle
+                  key={color}
+                  size="large"
+                  color={color}
+                  selected
+                  label={t('clearHighlightAriaLabel')}
+                  onClick={() => {
+                    editorRef.current?.focus({ preventScroll: true });
+                    if (controlledColors) controlledColors.onChange(color, true);
+                    else onChange({ color: null });
+                  }}
+                  theme={theme}
+                />
+              ))}
+          </fieldset>
           <Textarea
             ref={editorRef}
             rows={1}
@@ -170,43 +253,42 @@ export function BibleReaderNotesComposer({
             onInput={(event) => onChange({ text: event.currentTarget.value })}
             readOnly={saving}
             dir="auto"
-            className="yv:[min-block-size:3rem] yv:resize-none yv:rounded-[8px] yv:border-0 yv:bg-secondary yv:p-3 yv:text-[13px] yv:font-medium yv:leading-snug yv:shadow-none yv:focus-visible:ring-1 yv:md:text-[13px]"
+            className="yv:[min-block-size:3rem] yv:[max-block-size:calc(3lh+1.5rem)] yv:overflow-y-auto yv:resize-none yv:rounded-[8px] yv:border-0 yv:bg-secondary yv:p-3 yv:text-[13px] yv:font-medium yv:leading-snug yv:shadow-none yv:focus-visible:ring-1 yv:md:text-[13px]"
           />
-          <fieldset disabled={saving} className="yv:flex yv:flex-wrap yv:gap-2">
-            <legend className="yv:sr-only">{t('highlightColorsAriaLabel')}</legend>
-            {HIGHLIGHT_COLORS.map((color) => {
-              const selected = draft.color === color;
-              return (
-                <HighlightColorCircle
-                  key={color}
-                  color={color}
-                  selected={selected}
-                  toggle
-                  label={
-                    selected
-                      ? t('removeHighlightAriaLabel', { color: colorNames[color] })
-                      : t('addHighlightAriaLabel', { color: colorNames[color] })
-                  }
-                  onClick={() => onChange({ color: selected ? null : color })}
-                  theme={theme}
-                />
-              );
-            })}
-          </fieldset>
           {failed && (
             <p role="alert" className="yv:text-sm yv:text-destructive">
               {t('generic.requestErrorBody')}
             </p>
           )}
           <div className="yv:flex yv:items-center yv:justify-between yv:gap-2">
-            <Button type="button" variant="ghost" disabled={saving} onClick={requestDismiss}>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={saving}
+              onClick={requestDismiss}
+              className="yv:[block-size:48px] yv:rounded-full yv:text-base"
+            >
               {t('cancel')}
             </Button>
-            <Button type="submit" disabled={saving}>
+            <Button
+              type="submit"
+              disabled={saving || !canSave}
+              className="yv:[block-size:48px] yv:[min-inline-size:81px] yv:rounded-full yv:px-6 yv:text-base"
+            >
               {t('notesSave')}
             </Button>
           </div>
         </form>
+
+        {!confirmDiscard && savedNotes.length > 0 && (
+          <div className="yv:[margin-inline:-1.5rem] yv:[margin-block-end:-1.5rem] yv:[margin-block-start:1.5rem]">
+            <BibleReaderSavedNotes
+              notes={savedNotes}
+              bookName={bookName}
+              chapter={draft.selection.chapter}
+            />
+          </div>
+        )}
 
         {confirmDiscard && (
           <div className="yv:flex yv:flex-col yv:gap-4">

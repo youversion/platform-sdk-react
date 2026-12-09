@@ -155,5 +155,6 @@
   "showMore": "More",
   "audio.sleepTimer": "Sleep Timer",
   "audio.sleepTimerOff": "Off",
-  "audio.switchNarrator": "Switch Narrator"
+  "audio.switchNarrator": "Switch Narrator",
+  "notesCount": "Notes: {{count}}"
 }

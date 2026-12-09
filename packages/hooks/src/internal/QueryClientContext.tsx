@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
+import { subscribeToChapterNotesRevocation } from './chapterNotesCache';
 
 /**
  * @internal
@@ -62,7 +63,11 @@ export function InternalQueryClientProvider({
 }): ReactElement {
   useEffect(() => {
     client.mount();
-    return () => client.unmount();
+    const unsubscribe = subscribeToChapterNotesRevocation(client);
+    return () => {
+      unsubscribe();
+      client.unmount();
+    };
   }, [client]);
   return <QueryClientContext.Provider value={client}>{children}</QueryClientContext.Provider>;
 }

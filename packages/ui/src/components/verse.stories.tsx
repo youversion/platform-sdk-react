@@ -335,13 +335,18 @@ export const FootnoteInteraction: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   render: function IndicatorPassage(args) {
     const [showNext, setShowNext] = React.useState(false);
+    const [rtl, setRtl] = React.useState(false);
     return (
       <div style={{ inlineSize: 235 }}>
         <button type="button" onClick={() => setShowNext(true)}>
           Show John 2:1
         </button>
+        <button type="button" onClick={() => setRtl(!rtl)}>
+          Toggle Scripture direction
+        </button>
         <BibleTextView
           {...args}
+          scriptureDirection={rtl ? 'rtl' : 'ltr'}
           reference={showNext ? NEXT_INDICATOR_PASSAGE.id : args.reference}
           passageState={showNext ? { passage: NEXT_INDICATOR_PASSAGE } : args.passageState}
         />
@@ -354,10 +359,41 @@ export const FootnoteInteraction: Story = {
     const indicator = await within(content).findByRole('button', {
       name: 'Open marker for John 1:51',
     });
-    const mark = indicator.querySelector('[data-slot="verse-indicator-mark"]');
+    const mark = indicator.parentElement?.querySelector('[data-slot="verse-indicator-mark"]');
     const verse = indicator.closest<HTMLElement>('.yv-v[v="51"]');
     if (!mark || !verse) throw new Error('Verse number marker not rendered');
     await document.fonts.ready;
+    async function expectCentered(target: HTMLElement) {
+      const label = target.closest('.yv-vlbl, .va');
+      const background = target.parentElement?.querySelector('[data-slot="verse-indicator-mark"]');
+      if (!label || !background) throw new Error('Verse label or indicator missing');
+      const number = label.ownerDocument.createTreeWalker(label, NodeFilter.SHOW_TEXT).nextNode();
+      if (!number) throw new Error('Verse number missing');
+      const range = label.ownerDocument.createRange();
+      range.setStart(number, 0);
+      range.setEnd(number, (number.textContent ?? '').trimEnd().length);
+      const digits = range.getBoundingClientRect();
+      const mark = background.getBoundingClientRect();
+      await expect(
+        Math.abs(digits.left + digits.width / 2 - mark.left - mark.width / 2),
+      ).toBeLessThan(0.75);
+      await expect(mark.left).toBeLessThanOrEqual(digits.left);
+      await expect(mark.right).toBeGreaterThanOrEqual(digits.right);
+      await expect(mark.top).toBeLessThanOrEqual(digits.top);
+      await expect(mark.bottom).toBeGreaterThanOrEqual(digits.bottom);
+      await expect(target.getBoundingClientRect().width).toBeGreaterThanOrEqual(24);
+      await expect(target.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+    }
+    await expectCentered(indicator);
+    const directionToggle = within(canvasElement).getByRole('button', {
+      name: 'Toggle Scripture direction',
+    });
+    await clickStoryElement(directionToggle);
+    await waitFor(() => expect(getComputedStyle(verse).direction).toBe('rtl'));
+    await expectCentered(indicator);
+    await clickStoryElement(directionToggle);
+    await waitFor(() => expect(getComputedStyle(verse).direction).toBe('ltr'));
+
     await expect(verse.getClientRects().length).toBeGreaterThan(1);
     await expect(indicator.closest('[data-yv-theme="light"]')).toBeInTheDocument();
     await waitFor(() => expect(getBackgroundColorChannels(verse)).toEqual([255, 236, 91, 255]));
@@ -460,6 +496,16 @@ export const FootnoteInteraction: Story = {
       versionId: 111,
       passageId: 'JHN.2.1',
     });
+    await expectCentered(nextIndicator);
+    const defaultMark = nextIndicator.parentElement?.querySelector(
+      '[data-slot="verse-indicator-mark"]',
+    );
+    if (!defaultMark) throw new Error('Default indicator background missing');
+    // The default background must leave the verse number readable.
+    await expect(getBackgroundColorChannels(defaultMark)[3]).toBeLessThan(80);
+    await clickStoryElement(directionToggle);
+    await waitFor(() => expect(getComputedStyle(nextIndicator).direction).toBe('rtl'));
+    await expectCentered(nextIndicator);
     await clickStoryElement(nextIndicator);
     await expect(args.onVerseIndicatorPress).toHaveBeenCalledTimes(indicatorPresses + 1);
     await expect(args.onVerseIndicatorPress).toHaveBeenLastCalledWith({
@@ -931,8 +977,6 @@ function VerseSelectionDemo(props: BibleTextViewProps) {
             open={popoverOpen && selectedVerses.length > 0}
             onOpenChange={(open) => (open ? setPopoverOpen(true) : closeAndClear())}
             activeHighlights={activeHighlights}
-            selectedVerses={selectedVerses}
-            highlightedVerses={highlightedVerses}
             anchorElement={anchorElement}
             scrollRoot={scrollEl}
             onHighlight={handleHighlight}
