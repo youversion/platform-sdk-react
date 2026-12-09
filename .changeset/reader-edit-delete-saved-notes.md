@@ -17,6 +17,7 @@ that covers a wider passage.
 
 Export `useDeleteNote` from the supported hooks entry. Successful deletions refresh
 matching chapter Notes and highlights. With the matching stored write token and
-provider cache, a transport failure, 5xx, or 404 triggers an exact-note read.
-If that read returns 404, the deletion resolves and refreshes the cache, including
-when the first DELETE returns 404. The extra read can take another request timeout.
+provider cache, a DELETE error without an HTTP status, or a 5xx or 404 response,
+triggers an exact-note read using the same token. The read requires `read_notes`.
+If it returns 404, the deletion resolves and refreshes the cache, including when
+the first DELETE returns 404. The extra read can take another request timeout.
