@@ -76,6 +76,19 @@ export class ApiClient {
     };
   }
 
+  /** @internal Whether requests use this app's resolved host and default app-key header. */
+  matchesApp(appKey: string | null, apiHost: string): boolean {
+    try {
+      return (
+        appKey !== null &&
+        new URL(this.baseURL).origin === new URL(`https://${apiHost}`).origin &&
+        new Headers(this.defaultHeaders).get('X-YVP-App-Key') === appKey
+      );
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Builds the query string from parameters
    */

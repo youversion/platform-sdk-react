@@ -1,7 +1,8 @@
 import * as z from 'zod/mini';
 import { resolveAuthToken } from './auth-token';
 import { assertUsableVersion } from './bible-chapter';
-import type { ApiClient } from './client';
+import { getHttpStatus, type ApiClient, type ApiResponse } from './client';
+import { YouVersionPlatformConfiguration as config } from './YouVersionPlatformConfiguration';
 import {
   CreateNoteSchema,
   NoteIdSchema,
@@ -74,6 +75,8 @@ export class NotesClient {
   /**
    * Lists one page of notes with `read_notes` access. An empty page can still have a continuation token.
    * Malformed notes are skipped without discarding the page's continuation token.
+   * A collection 403 removes `read_notes` from the unchanged SDK session,
+   * notifying all providers. Explicit tokens for other sessions do not change SDK grants.
    * @param options - Passage and version filters, page size, and optional cursor.
    * @param lat - Long access token. Defaults to the signed-in session.
    * @returns The notes and the next page token, or `null` when the list ends.
@@ -82,13 +85,29 @@ export class NotesClient {
   async getNotes(options: GetNotesOptions = {}, lat?: string): Promise<Collection<Note>> {
     const { version_id, passage_id, page_size, page_token } = GetNotesOptionsSchema.parse(options);
     const headers = authHeaders(lat);
-    if (version_id !== undefined) await assertUsableVersion(this.client, version_id);
     const query: NotesQuery = {};
     if (version_id !== undefined) query.bible_id = version_id;
     if (passage_id !== undefined) query.passage_id = passage_id;
     if (page_size !== undefined) query.page_size = page_size;
     if (page_token != null) query.page_token = page_token;
-    const { status, data } = await this.client.getWithStatus<unknown>(NOTES_PATH, query, headers);
+    const session = config.readOAuthSession();
+    if (version_id !== undefined) await assertUsableVersion(this.client, version_id);
+    let response: ApiResponse<unknown>;
+    try {
+      response = await this.client.getWithStatus<unknown>(NOTES_PATH, query, headers);
+    } catch (error) {
+      const status = getHttpStatus(error);
+      if (
+        status === 403 &&
+        session &&
+        headers.Authorization === `Bearer ${session.accessToken}` &&
+        this.client.matchesApp(config.appKey, config.apiHost)
+      ) {
+        config.revokeNotesReadAccess(session);
+      }
+      throw error;
+    }
+    const { status, data } = response;
     if (status === 204) {
       return { data: [], next_page_token: null };
     }

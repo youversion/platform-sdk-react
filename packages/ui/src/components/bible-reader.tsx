@@ -16,9 +16,16 @@ import {
   type Highlight,
   type TextDirection,
 } from '@youversion/platform-core';
-import { useBooks, usePassage, useTheme, useVersion } from '@youversion/platform-react-hooks';
+import {
+  useBooks,
+  usePassage,
+  useTheme,
+  useVersion,
+  YouVersionAuthContext,
+} from '@youversion/platform-react-hooks';
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -37,6 +44,8 @@ import { useBibleReaderHighlights } from './use-bible-reader-highlights';
 import { scopesEqual } from './bible-reader-highlights-machine';
 import { useBibleReaderNote, type NoteDraft } from './use-bible-reader-note';
 import { BibleReaderNotesComposer } from './bible-reader-notes-composer';
+import { BibleReaderSavedNotesDrawer } from './bible-reader-saved-notes';
+import { getIndicatorVerse, useBibleNoteIndicators } from './use-bible-note-indicators';
 import { HighlightPermissionDialog } from './highlight-permission-dialog';
 import { SignInDialog } from './sign-in-dialog';
 import {
@@ -54,6 +63,7 @@ import { useTransientVerseFocus, type VerseFocusRequest } from '@/lib/use-transi
 import {
   BibleReaderNavigation,
   type BibleReaderNavigationRequest,
+  type BibleReaderReference,
 } from './bible-reader-navigation';
 import { VerseActionPopoverFocusRestoreProvider } from '@/lib/verse-action-popover-focus';
 import { isElementFromOwnerDocument } from '@/lib/shadow-root-host';
@@ -491,6 +501,7 @@ function Root({
 
 function Content() {
   const { t } = useTranslation(undefined, { i18n });
+  const auth = useContext(YouVersionAuthContext);
   const {
     background,
     book,
@@ -634,7 +645,6 @@ function Content() {
   const {
     highlightedVerses,
     highlightsInteractive,
-    refresh: refreshHighlights,
     apply: applyHighlight,
     remove: removeHighlight,
     permissionDialogOpen,
@@ -672,17 +682,45 @@ function Content() {
     }
   }
 
+  const [viewedNoteVerse, setViewedNoteVerse] = useState<{
+    scope: string;
+    verse: number;
+    focusTarget: HTMLElement | null;
+  } | null>(null);
+  const canSaveNotes = verseActions !== 'none' && (!verseActionItems || !!includeSave);
   const notes = useBibleReaderNote({
     reader: scrollContainerRef,
-    enabled: verseActions !== 'none' && (!verseActionItems || !!includeSave),
+    enabled: canSaveNotes,
     hostOwnsSignIn: !!onSignInPress,
-    onSaved: (selection) => {
-      clearNoteSelection(selection);
-      refreshHighlights();
-    },
+    persistHighlight: !isHighlightsControlled,
+    onSaved: clearNoteSelection,
     onInvalidated: clearNoteSelection,
     onAuthorizationCommitted: discardHighlightAuthorization,
   });
+  const noteIndicators = useBibleNoteIndicators({
+    versionId,
+    chapterPassageId: chapterReference,
+    highlightedVerses,
+    enabled:
+      !chapterUnavailable &&
+      ((verseActions !== 'none' && showVerseNumbers && !getVerseIndicator) ||
+        canSaveNotes ||
+        !!notes.flow ||
+        !!viewedNoteVerse),
+  });
+  const noteScope = JSON.stringify([
+    auth?.userInfo?.userId,
+    auth?.accountRevision,
+    versionId,
+    chapterReference,
+  ]);
+  const viewedNotes =
+    viewedNoteVerse?.scope === noteScope && renderedReference
+      ? noteIndicators.getSavedNotes([viewedNoteVerse.verse])
+      : [];
+  useLayoutEffect(() => {
+    if (viewedNoteVerse && viewedNotes.length === 0) setViewedNoteVerse(null);
+  }, [viewedNoteVerse, viewedNotes.length]);
 
   // Color row: controlled mode always shows it (YPE-3705 bypasses HIGHLIGHTS_LIVE).
   // Self-contained needs the live flag AND an auth provider — without a provider
@@ -884,6 +922,21 @@ function Content() {
   }, [restoredNoteSelection, clearRestoredSelection, renderedReference, versionId, book, chapter]);
 
   const noteRestoreFocusTargetRef = useRef<HTMLElement | null>(null);
+  function selectionColors(verses: readonly number[]) {
+    const values = verses.map((verse) => highlightedVerses[verse] ?? null);
+    const first = values[0] ?? null;
+    return {
+      uniformColor: values.every((color) => color === first) ? first : null,
+      colors: [...new Set(values.filter((color): color is string => color !== null))],
+    };
+  }
+
+  function openNoteComposer(selection: NoteDraft['selection']) {
+    const colors = selectionColors(selection.verses);
+    if (isHighlightsControlled) notes.open(selection);
+    else notes.open(selection, colors.uniformColor, colors.colors);
+  }
+
   function handleSaveNote(restoreFocusTarget: HTMLElement | null) {
     if (renderedVerseScope && selectionScopeRef.current === renderedVerseScope) {
       noteRestoreFocusTargetRef.current = restoreFocusTarget;
@@ -894,7 +947,25 @@ function Content() {
           return `${bookData?.title ?? book} ${chapter}:${range}`;
         })
         .join(', ');
-      notes.open({ ...selection, reference });
+      openNoteComposer({ ...selection, reference });
+    }
+  }
+
+  function handleNoteIndicatorPress(reference: BibleReaderReference) {
+    if (!renderedReference || notes.flow) return;
+    const verse = getIndicatorVerse(reference);
+    if (verse === null) return;
+    if (noteIndicators.getSavedNotes([verse]).length === 0) return;
+    const focusTarget =
+      readerRef.current?.querySelector<HTMLElement>(
+        `.yv-v[v="${verse}"] [data-slot="verse-indicator"]`,
+      ) ?? null;
+    closeAndClearSelection();
+    if (notes.canCompose) {
+      noteRestoreFocusTargetRef.current = focusTarget;
+      openNoteComposer(buildVerseSelection([verse]));
+    } else {
+      setViewedNoteVerse({ scope: noteScope, verse, focusTarget });
     }
   }
 
@@ -1154,8 +1225,12 @@ function Content() {
                 scriptureDirection={scriptureDirection}
                 selectedVerses={canShowSelection ? selectedVerses : undefined}
                 onVerseSelect={handleVerseSelect}
-                getVerseIndicator={isRefetching ? undefined : getVerseIndicator}
-                onVerseIndicatorPress={onVerseIndicatorPress}
+                getVerseIndicator={
+                  isRefetching ? undefined : (getVerseIndicator ?? noteIndicators.getVerseIndicator)
+                }
+                onVerseIndicatorPress={
+                  getVerseIndicator ? onVerseIndicatorPress : handleNoteIndicatorPress
+                }
                 highlightedVerses={highlightedVerses}
                 passageState={{
                   passage,
@@ -1182,8 +1257,6 @@ function Content() {
                 }
                 onOpenChange={handlePopoverOpenChange}
                 activeHighlights={activeHighlights}
-                selectedVerses={selectedVerses}
-                highlightedVerses={highlightedVerses}
                 highlightsEnabled={highlightsEnabled && highlightSelectionMatchesChapter}
                 anchorElement={anchorElement}
                 scrollRoot={scrollContainerRef.current}
@@ -1192,6 +1265,9 @@ function Content() {
                 onSave={notes.available && selectionMatchesScope ? handleSaveNote : undefined}
                 onCopy={handleCopy}
                 onShare={handleShare}
+                savedNoteCount={
+                  selectionMatchesScope ? noteIndicators.getSavedNotes(selectedVerses).length : 0
+                }
                 includeSave={includeSave}
                 actionItems={verseActionItems?.map((item) =>
                   isBuiltInVerseAction(item)
@@ -1256,10 +1332,51 @@ function Content() {
               saving={notes.flow.phase === 'save'}
               failed={notes.flow.failed ?? false}
               onChange={notes.change}
+              controlledColors={
+                isHighlightsControlled
+                  ? {
+                      ...selectionColors(
+                        scopesEqual(notes.flow.draft.selection, { versionId, book, chapter })
+                          ? notes.flow.draft.selection.verses
+                          : [],
+                      ),
+                      disabled: !scopesEqual(notes.flow.draft.selection, {
+                        versionId,
+                        book,
+                        chapter,
+                      }),
+                      onChange: (color, remove) => {
+                        const selection = notes.flow?.draft.selection;
+                        if (!selection || !scopesEqual(selection, { versionId, book, chapter }))
+                          return;
+                        if (remove) removeHighlight(color, selection.verses);
+                        else applyHighlight(color, selection.verses);
+                      },
+                    }
+                  : undefined
+              }
               onSave={() => void notes.save()}
               onDismiss={notes.dismiss}
               theme={background}
               restoreFocusTarget={noteRestoreFocusTargetRef.current}
+              savedNotes={
+                scopesEqual(notes.flow.draft.selection, { versionId, book, chapter })
+                  ? noteIndicators.getSavedNotes(notes.flow.draft.selection.verses)
+                  : []
+              }
+              bookName={bookData?.title ?? book}
+            />
+          )}
+
+          {viewedNoteVerse && viewedNotes.length > 0 && (
+            <BibleReaderSavedNotesDrawer
+              reference={buildVerseSelection([viewedNoteVerse.verse]).reference}
+              notes={viewedNotes}
+              bookName={bookData?.title ?? book}
+              chapter={chapter}
+              theme={background}
+              restoreFocusTarget={viewedNoteVerse.focusTarget}
+              onDismiss={() => setViewedNoteVerse(null)}
             />
           )}
 

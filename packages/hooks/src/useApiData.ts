@@ -3,6 +3,7 @@
 import { useCallback, useRef } from 'react';
 import { keepPreviousData as keepPreviousDataPlaceholder, useQuery } from '@tanstack/react-query';
 import { useInternalQueryClient } from './internal/QueryClientContext';
+import { refreshQueries } from './internal/refreshQueries';
 
 export type UseApiDataOptions = {
   enabled?: boolean;
@@ -46,7 +47,7 @@ type UseApiDataResult<TData> = {
  */
 export function useApiData<TData>(
   queryKey: readonly unknown[],
-  fetchFn: () => Promise<TData>,
+  fetchFn: (context: { signal: AbortSignal }) => Promise<TData>,
   options: UseApiDataOptions & { restartInitialFetchOnRefetch?: boolean } = {},
 ): UseApiDataResult<TData> {
   const { enabled = true, keepPreviousData = true, restartInitialFetchOnRefetch } = options;
@@ -57,9 +58,9 @@ export function useApiData<TData>(
   const query = useQuery(
     {
       queryKey,
-      queryFn: async () => {
+      queryFn: async (context) => {
         try {
-          return await fetchFn();
+          return await fetchFn(context);
         } catch (err) {
           // Consumers are promised `Error | null`; normalize non-Error throws.
           throw err instanceof Error ? err : new Error('Request failed');
@@ -80,17 +81,7 @@ export function useApiData<TData>(
   // `query.refetch()` calls an observer that is no longer active.
   const refetch = useCallback(() => {
     const filters = { queryKey: queryKeyRef.current, exact: true };
-    const state = restartInitialFetchOnRefetch
-      ? queryClient.getQueryState(filters.queryKey)
-      : undefined;
-    if (state?.fetchStatus === 'fetching' && state.data === undefined) {
-      // Invalidation alone reuses an in-flight first fetch, which may predate the write.
-      void queryClient
-        .cancelQueries({ ...filters, type: 'active' })
-        .then(() => queryClient.invalidateQueries(filters));
-      return;
-    }
-    void queryClient.invalidateQueries(filters);
+    void refreshQueries(queryClient, filters, restartInitialFetchOnRefetch);
   }, [queryClient, restartInitialFetchOnRefetch]);
 
   // If `enabled` is false, `data` and `error` are `null`.
