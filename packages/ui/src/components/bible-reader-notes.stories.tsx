@@ -95,6 +95,37 @@ async function readerOverlays(root: ShadowRoot) {
   );
 }
 
+async function verifyNoteDialogName(
+  root: ShadowRoot,
+  dialog: HTMLElement,
+  name: string,
+  described = false,
+) {
+  // Radix's development warning checks document.getElementById, which cannot
+  // see these labels. Verify both the name and the browser's shadow-local ARIA links.
+  await expect(dialog.getRootNode()).toBe(root);
+  await expect(dialog).toHaveAccessibleName(name);
+  const labelId = dialog.getAttribute('aria-labelledby');
+  if (!labelId) throw new Error('Note dialog has no label reference');
+  const label = root.getElementById(labelId);
+  await expect(label).not.toBeNull();
+  await expect(label?.textContent).toBe(name);
+  // SAFETY: Match the reflected-ARIA check used by the sign-in shadow browser journey.
+  const reflected = dialog as HTMLElement & {
+    ariaLabelledByElements?: readonly Element[];
+    ariaDescribedByElements?: readonly Element[];
+  };
+  await expect(reflected.ariaLabelledByElements).toEqual([label]);
+  const descriptionId = dialog.getAttribute('aria-describedby');
+  if (described) await expect(descriptionId).toBeTruthy();
+  if (descriptionId) {
+    const description = root.getElementById(descriptionId);
+    await expect(description).not.toBeNull();
+    await expect(description?.textContent).not.toBe('');
+    await expect(reflected.ariaDescribedByElements).toEqual([description]);
+  }
+}
+
 function tokenResponse(scope: string) {
   return HttpResponse.json({
     access_token: 'notes-story-token',
@@ -528,7 +559,9 @@ export const EditsSavedNote: Story = {
     const { overlays, composer: drawer } = await openComposer(root, 'John 1:2');
     const row = within(drawer.getByRole('article', { name: /John 1:1-2,4$/ }));
     await userEvent.click(row.getByRole('button', { name: /^You added a note on John 1:1-2,4$/ }));
-    const composer = within(await overlays.findByRole('dialog', { name: 'John 1:1-2,4' }));
+    const composerDialog = await overlays.findByRole('dialog', { name: 'John 1:1-2,4' });
+    await verifyNoteDialogName(root, composerDialog, 'John 1:1-2,4');
+    const composer = within(composerDialog);
     const editor = composer.getByRole<HTMLTextAreaElement>('textbox');
     const save = composer.getByRole('button', { name: 'Save' });
     await expect(editor).toHaveValue(rangeNote.content);
@@ -555,7 +588,9 @@ export const EditsSavedNote: Story = {
     await fillEditor(editor, rangeNote.content);
     await expect(save).toBeEnabled();
     await userEvent.click(composer.getByRole('button', { name: 'Cancel' }));
-    const discard = within(await overlays.findByRole('dialog', { name: 'Discard note?' }));
+    const discardDialog = await overlays.findByRole('dialog', { name: 'Discard note?' });
+    await verifyNoteDialogName(root, discardDialog, 'Discard note?', true);
+    const discard = within(discardDialog);
     await userEvent.click(discard.getByRole('button', { name: 'Cancel' }));
     await fillEditor(editor, 'Updated note text');
     await userEvent.click(composer.getByRole('switch'));
@@ -632,17 +667,17 @@ export const ConfirmsSavedNoteActions: Story = {
     await fillEditor(editor, 'Keep my draft');
     const editRange = drawer.getByRole('button', { name: /^You added a note on John 1:1-2,4$/ });
     await userEvent.click(editRange);
-    const replace = within(
-      await overlays.findByRole('dialog', { name: 'Replace unsaved changes?' }),
-    );
+    const replaceDialog = await overlays.findByRole('dialog', { name: 'Replace unsaved changes?' });
+    await verifyNoteDialogName(root, replaceDialog, 'Replace unsaved changes?', true);
+    const replace = within(replaceDialog);
     await userEvent.click(replace.getByRole('button', { name: 'Cancel' }));
     await expect(editor).toHaveValue('Keep my draft');
     const single = within(drawer.getByRole('article', { name: /John 1:2$/ }));
     const deleteAction = single.getByRole('button', { name: /^Delete\b/ });
     await userEvent.click(deleteAction);
-    const confirmDelete = within(
-      await overlays.findByRole('dialog', { name: 'Delete saved note?' }),
-    );
+    const deleteDialog = await overlays.findByRole('dialog', { name: 'Delete saved note?' });
+    await verifyNoteDialogName(root, deleteDialog, 'Delete saved note?', true);
+    const confirmDelete = within(deleteDialog);
     await expect(deletes).toEqual([]);
     await waitFor(() =>
       expect(root.activeElement).toBe(confirmDelete.getByRole('button', { name: 'Cancel' })),
