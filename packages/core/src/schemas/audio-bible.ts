@@ -2,6 +2,7 @@ import * as z from 'zod/mini';
 import { object } from './object';
 import { BibleBookSchema } from './book';
 import { BibleVersionIdSchema } from './version';
+import { parseSearchLanguageRange } from './language-range';
 
 /** One Audio Bible recording, as listed by the catalog or fetched by id. */
 export const AudioBibleSchema = object({
@@ -125,6 +126,25 @@ export const GetAudioBiblesOptionsSchema = object({
    * first, then undramatized before dramatized. Send the same value on every page.
    */
   bible_id: z.optional(BibleVersionIdSchema),
+  /**
+   * Ordered language ranges matched against each recording's `language_tag`,
+   * sent as `language_ranges[]`. The page holds the recordings of the first
+   * range that has any; `en` also matches regional tags such as `en-GB`.
+   * Combines with `bible_id`: both apply. Normalized like search (`EN` → `en`,
+   * `en_US` → `en-us`). Send the same ranges on every page.
+   */
+  language_ranges: z.optional(
+    z.readonly(
+      z
+        .array(
+          z.pipe(
+            z.string(),
+            z.transform((range) => parseSearchLanguageRange(range)),
+          ),
+        )
+        .check(z.minLength(1, 'Pass at least one language range, or omit language_ranges')),
+    ),
+  ),
   /** Results per page, from 1 to 99. The API default is 25. May change between pages. */
   page_size: z.optional(
     z.int({ error: PAGE_SIZE_ERROR }).check(z.gte(1, PAGE_SIZE_ERROR), z.lte(99, PAGE_SIZE_ERROR)),
@@ -132,7 +152,7 @@ export const GetAudioBiblesOptionsSchema = object({
   /**
    * `next_page_token` from the previous page, passed unchanged. `null` and
    * omission both request the first page. A token sent with a different
-   * `bible_id` than it was issued with fails with status 400.
+   * `bible_id` or `language_ranges` than it was issued with fails with status 400.
    */
   page_token: z.optional(
     z.nullable(z.string().check(z.minLength(1, 'Page token must be a non-empty string'))),

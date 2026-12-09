@@ -104,11 +104,43 @@ describe('AudioBiblesClient.getAudioBibles', () => {
     });
   });
 
+  it('sends ordered, normalized language_ranges[] with bible_id on every page', async () => {
+    const requests: URL[] = [];
+    server.use(
+      http.get(base, ({ request }) => {
+        const url = new URL(request.url);
+        requests.push(url);
+        return HttpResponse.json({
+          data: [recording('a', 'First')],
+          next_page_token: url.searchParams.has('page_token') ? null : 'tok-2',
+          total_size: 2,
+        });
+      }),
+    );
+    const client = createClient();
+    const options = { bible_id: 111, language_ranges: [' XX ', 'en_US', 'es'] };
+
+    const first = await client.getAudioBibles(options);
+    await client.getAudioBibles({ ...options, page_token: first.next_page_token });
+
+    for (const url of requests) {
+      expect(url.searchParams.getAll('language_ranges[]')).toEqual(['xx', 'en-us', 'es']);
+      expect(url.searchParams.get('bible_id')).toBe('111');
+    }
+    expect(requests[1]?.searchParams.get('page_token')).toBe('tok-2');
+  });
+
   it('rejects invalid options before any request', async () => {
     const client = createClient();
     await expect(client.getAudioBibles({ page_size: 100 })).rejects.toThrow('1 to 99');
     await expect(client.getAudioBibles({ bible_id: 0 })).rejects.toThrow();
     await expect(client.getAudioBibles({ page_token: '' })).rejects.toThrow();
+    await expect(client.getAudioBibles({ language_ranges: [] })).rejects.toThrow(
+      'at least one language range',
+    );
+    await expect(client.getAudioBibles({ language_ranges: ['!!'] })).rejects.toThrow(
+      'Basic Language Range',
+    );
   });
 
   it('keeps a 400 for a mismatched token distinct from an empty catalog', async () => {

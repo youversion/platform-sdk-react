@@ -7,12 +7,14 @@ A type-safe TypeScript SDK for accessing the YouVersion Platform APIs. Get Bible
 ## When to use this package
 
 Use `@youversion/platform-core` when you need:
+
 - ✅ Direct access to YouVersion Platform APIs
 - ✅ Server-side/Node.js Bible data fetching
 - ✅ Full control over API calls and data handling
 - ✅ Minimal dependencies (works anywhere JavaScript runs)
 
 **Use other packages instead if:**
+
 - ❌ Building React components → Use [@youversion/platform-react-hooks](../hooks/README.md) for hooks with state management
 - ❌ Need ready-made UI → Use [@youversion/platform-react-ui](../ui/README.md) for production-ready components
 
@@ -108,7 +110,8 @@ creating, updating, or deleting a colored note attached to a passage.
 `AudioBiblesClient` reads the beta Audio Bibles API at `/v1-beta/audio-bibles`.
 It works signed out. When a user is signed in, their token goes along for
 request telemetry only; the server decides what the app may play. Pass recording
-ids and page tokens back unchanged, and keep `bible_id` the same on every page.
+ids and page tokens back unchanged, and keep `bible_id` and `language_ranges` the
+same on every page.
 An id can differ between listings, so do not store it as a stable key.
 
 ```ts
@@ -116,7 +119,7 @@ import { ApiClient, AudioBiblesClient } from '@youversion/platform-core';
 
 const audio = new AudioBiblesClient(new ApiClient({ appKey: 'YOUR_APP_KEY' }));
 
-const page = await audio.getAudioBibles({ bible_id: 111, page_size: 10 });
+const page = await audio.getAudioBibles({ language_ranges: ['en'], page_size: 10 });
 const [recording] = page.data; // An empty page means no recording matches.
 if (recording) {
   const chapter = await audio.getChapter(recording.id, 'JHN', '3');
@@ -307,11 +310,12 @@ your page. On a server, HTML transformation requires the optional `jsdom` peer
 dependency.
 
 ## Documentation and API Reference
-* [developers.youversion.com/sdks/typescript](https://developers.youversion.com/sdks/typescript)
+
+- [developers.youversion.com/sdks/typescript](https://developers.youversion.com/sdks/typescript)
 
 ## License
 
-This SDK is licensed under [Apache 2.0](./LICENSE). 
+This SDK is licensed under [Apache 2.0](./LICENSE).
 
-Licensing information for the Bible versions is available 
+Licensing information for the Bible versions is available
 at the [YouVersion Platform](https://platform.youversion.com/) site.

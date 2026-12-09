@@ -29,6 +29,7 @@ const ChapterCollectionSchema = object({ data: z.array(BibleChapterSchema) });
 
 type AudioBiblesQuery = {
   bible_id?: number;
+  'language_ranges[]'?: string[];
   page_size?: number;
   page_token?: string;
 };
@@ -66,8 +67,9 @@ export class AudioBiblesClient {
 
   /**
    * Lists recordings the app can play, in catalog order, or in rank order
-   * when `bible_id` is set. Keep `bible_id` unchanged across pages.
-   * @param options Bible version filter and pagination.
+   * when `bible_id` is set. Keep `bible_id` and `language_ranges` unchanged
+   * across pages.
+   * @param options Bible version and language filters, and pagination.
    * @param lat Optional access token, sent for telemetry only.
    * @returns One page in server order. `next_page_token` is `null` on the last
    *   page. An empty page with no `total_size` means HTTP 204.
@@ -79,6 +81,9 @@ export class AudioBiblesClient {
     const parsed = GetAudioBiblesOptionsSchema.parse(options);
     const query: AudioBiblesQuery = {};
     if (parsed.bible_id !== undefined) query.bible_id = parsed.bible_id;
+    if (parsed.language_ranges !== undefined) {
+      query['language_ranges[]'] = [...parsed.language_ranges];
+    }
     if (parsed.page_size !== undefined) query.page_size = parsed.page_size;
     if (parsed.page_token != null) query.page_token = parsed.page_token;
 
