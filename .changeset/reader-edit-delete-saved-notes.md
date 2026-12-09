@@ -1,4 +1,5 @@
 ---
+'@youversion/platform-core': patch
 '@youversion/platform-react-ui': minor
 '@youversion/platform-react-hooks': minor
 ---
@@ -22,3 +23,7 @@ Export `useDeleteNote` from the supported hooks entry. Successful deletions refr
 matching chapter Notes and highlights. With the matching stored write token and
 provider cache, a DELETE 404 also resolves and refreshes because the note is
 already absent for the account. Transport and server failures stay retryable.
+
+If replaying a note create returns 404 after the note was deleted, keep the draft
+and use a fresh request ID on the next Save. Core's HTTP status helper can filter
+by request method so a failed lookup cannot reset a pending create.

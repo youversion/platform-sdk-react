@@ -161,6 +161,8 @@ describe('ApiClient contracts', () => {
         const error = await client.get(path).catch((cause: unknown) => cause);
         expect(error).toBeInstanceOf(Error);
         expect(getHttpStatus(error)).toBe(status);
+        expect(getHttpStatus(error, { method: 'GET' })).toBe(status);
+        expect(getHttpStatus(error, { method: 'POST' })).toBeUndefined();
         expect(error).toHaveProperty('message', expect.not.stringContaining(detail));
       }
     } finally {

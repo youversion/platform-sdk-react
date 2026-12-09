@@ -564,6 +564,60 @@ export const SavesDraftAfterDeletingRecoveredNote: Story = {
   }),
 };
 
+export const SavesDraftAfterCreateReplayReturnsNotFound: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: writableSession,
+  play: withWritableSession(async ({ canvasElement }) => {
+    const creates: NoteRequest[] = [];
+    let stored: NoteRequest | undefined;
+    let deletedRequestId: string | undefined;
+    getWorker().use(
+      http.post<never, NoteRequest>('*/v1/notes', async ({ request }) => {
+        const body = await request.json();
+        creates.push(body);
+        if (body.request_id === deletedRequestId) return new HttpResponse(null, { status: 404 });
+        stored = body;
+        return creates.length === 1 ? HttpResponse.error() : noteResponse(body);
+      }),
+    );
+
+    const root = await waitForShadowRoot(canvasElement);
+    await selectVerses(root, [2]);
+    const { overlays, composer } = await openComposer(root, 'John 1:2');
+    const editor = composer.getByRole<HTMLTextAreaElement>('textbox');
+    const save = composer.getByRole('button', { name: 'Save' });
+    await fillEditor(editor, 'Original thought');
+    await userEvent.click(save);
+    await waitFor(() => expect(composer.getByRole('alert')).toBeVisible());
+    await expect(stored).toEqual(creates[0]);
+    // Another client deletes the note while this Reader still has the failed draft.
+    deletedRequestId = stored?.request_id;
+    await expect(deletedRequestId).toBeTruthy();
+    stored = undefined;
+
+    await fillEditor(editor, 'Latest thought');
+    await userEvent.click(save);
+    await waitFor(() => expect(creates).toEqual([creates[0], creates[0]]));
+    const resumed = await waitFor(async () => {
+      const dialog = within(overlays.getByRole('dialog', { name: 'John 1:2' }));
+      await expect(dialog.getByRole('alert')).toBeVisible();
+      return dialog;
+    });
+    await expect(resumed.getByRole('textbox')).toHaveValue('Latest thought');
+
+    await userEvent.click(resumed.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(creates).toHaveLength(3));
+    await expect(creates[2]?.request_id).not.toBe(deletedRequestId);
+    await expect(stored).toEqual({
+      ...creates[0],
+      request_id: creates[2]?.request_id,
+      content: 'Latest thought',
+    });
+    await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+  }),
+};
+
 const yellow = { bible_id: 111, passage_id: 'JHN.1.1', color: 'ffec5b' };
 const green = { ...yellow, color: 'b4ffc1' };
 const highlightPage = (highlight: typeof yellow) =>

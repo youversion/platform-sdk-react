@@ -23,6 +23,7 @@ export type ApiResponse<T> = Readonly<{
 
 const HttpStatusCarrierSchema = object({
   status: z.number(),
+  method: z.optional(z.unknown()),
 });
 
 const ErrorBodySchema = object({
@@ -35,10 +36,13 @@ const ErrorBodySchema = object({
  * or undefined when the error did not come from an HTTP response (network
  * failure, timeout, validation error). This is the supported way to branch on
  * status codes; the error's internal shape is not part of the public API.
+ * Pass a method to distinguish the write from any reads that precede it.
  */
-export function getHttpStatus(cause: unknown): number | undefined {
+export function getHttpStatus(cause: unknown, options?: { method: string }): number | undefined {
   const parsed = HttpStatusCarrierSchema.safeParse(cause);
-  return parsed.success ? parsed.data.status : undefined;
+  return parsed.success && (options?.method === undefined || parsed.data.method === options.method)
+    ? parsed.data.status
+    : undefined;
 }
 
 /**
@@ -160,6 +164,7 @@ export class ApiClient {
         const error = Object.assign(new Error(errorMessage), {
           status: response.status,
           statusText: response.statusText,
+          method: options.method ?? 'GET',
         });
         throw error;
       }

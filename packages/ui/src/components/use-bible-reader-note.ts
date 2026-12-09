@@ -795,9 +795,14 @@ export function useBibleReaderNote({
         const status = getHttpStatus(error);
         const deniedToken = status === 401 || status === 403 ? (patchToken ?? token) : undefined;
         const rejected = status !== undefined && NOTE_REJECTION_STATUSES.includes(status);
+        // Replaying a create for a deleted note returns 404. A failed Bible version
+        // lookup or follow-up PATCH does not tell us whether the create took effect.
+        const missingCreate =
+          !original && !!recovery && !savedNote && getHttpStatus(error, { method: 'POST' }) === 404;
         // Definitive validation rejections permit corrected fields under the same request ID.
         const invalidSubmission = status === 400 || status === 413 || status === 422;
-        const keepSubmission = !rejected || (recovery !== undefined && !invalidSubmission);
+        const keepSubmission =
+          !rejected || (recovery !== undefined && !invalidSubmission && !missingCreate);
         // A lost update may already have changed the note. Retry the desired
         // fields against this ID, even if the user restored the create values.
         if (savedNote && patchToken && !rejected) {
@@ -811,6 +816,7 @@ export function useBibleReaderNote({
           phase: 'compose',
           draft: {
             ...draft,
+            requestId: missingCreate ? crypto.randomUUID() : requestId,
             uncertainUpdate: !rejected && attemptedUpdate ? attemptedUpdate : draft.uncertainUpdate,
             recovery:
               !original && (savedNote || keepSubmission) ? { submitted, savedNote } : undefined,
