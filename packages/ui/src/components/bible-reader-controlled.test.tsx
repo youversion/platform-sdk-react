@@ -293,9 +293,10 @@ const APPLY_LABEL = /^(Add \w+|Apply) highlight$/;
 const REMOVE_LABEL = /^(Remove \w+|Clear) highlight$/;
 
 it('keeps swatches in place and returns focus after clearing selected highlights', async () => {
+  const secondaryColor = HIGHLIGHT_COLORS[2];
   const highlights: Highlight[] = [
     { version_id: 111, passage_id: 'JHN.1.1', color: YELLOW },
-    { version_id: 111, passage_id: 'JHN.1.2', color: GREEN },
+    { version_id: 111, passage_id: 'JHN.1.2', color: secondaryColor },
   ];
   const onHighlightRemove = vi.fn();
   const { container, rerender } = renderReader({ highlights, onHighlightRemove });
@@ -321,11 +322,11 @@ it('keeps swatches in place and returns focus after clearing selected highlights
 
   expectSwatches([YELLOW]);
   selectVerse(container, 2);
-  expectSwatches([YELLOW, GREEN]);
+  expectSwatches([YELLOW, secondaryColor]);
   selectVerse(container, 1);
-  expectSwatches([GREEN]);
+  expectSwatches([secondaryColor]);
   selectVerse(container, 3);
-  expectSwatches([GREEN]);
+  expectSwatches([secondaryColor]);
   selectVerse(container, 1);
   const yellow = screen.getByRole('button', { name: 'Remove yellow highlight' });
   yellow.focus();
@@ -339,7 +340,7 @@ it('keeps swatches in place and returns focus after clearing selected highlights
   );
   expect(screen.getByRole('button', { name: 'Add yellow highlight' })).toBe(yellow);
   expect(document.activeElement).toBe(yellow);
-  expectSwatches([GREEN]);
+  expectSwatches([secondaryColor]);
 });
 
 function getApplyButtons() {

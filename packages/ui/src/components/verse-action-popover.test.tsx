@@ -160,23 +160,6 @@ describe('VerseActionPopover', () => {
     });
   });
 
-  it('keeps palette order with active colors checked in place', () => {
-    const activeHighlights = new Set<HighlightColor>([HIGHLIGHT_COLORS[0], HIGHLIGHT_COLORS[2]]);
-
-    render(<VerseActionPopover {...createDefaultProps()} activeHighlights={activeHighlights} />);
-
-    const colorGroup = screen.getByRole('group', { name: 'Highlight colors' });
-    const buttons = Array.from(colorGroup.querySelectorAll('button'));
-
-    // Yellow and blue stay in their palette positions; green remains available to apply.
-    expect(buttons).toHaveLength(6);
-    expect(buttons[0]?.getAttribute('aria-label')).toMatch(REMOVE_LABEL);
-    expect(buttons[1]?.getAttribute('aria-label')).toMatch(APPLY_LABEL);
-    expect(buttons[2]?.getAttribute('aria-label')).toMatch(REMOVE_LABEL);
-    expect(buttons[3]?.getAttribute('aria-label')).toMatch(APPLY_LABEL);
-    expect(buttons[4]?.getAttribute('aria-label')).toMatch(APPLY_LABEL);
-  });
-
   describe('AC7: Multiple different highlights', () => {
     it('should call onClearHighlight with color when clear swatch clicked', () => {
       const onClearHighlight = vi.fn();

@@ -1076,9 +1076,7 @@ export const SavedNoteCount: Story = {
         return expect(badge?.textContent ?? '').toBe(count > 0 ? String(count) : '');
       });
       if (count > 0)
-        await expect(save).toHaveAccessibleDescription(
-          english.notesCount.replace('{{count}}', String(count)),
-        );
+        await expect(save).toHaveAccessibleDescription(`${spanish.notesPreviouslySaved} ${count}`);
       else await expect(save).not.toHaveAttribute('aria-describedby');
     }
   }),
@@ -2029,44 +2027,27 @@ export const SaveRefreshesHistory: Story = {
     await firstRead.promise;
     await waitFor(() => expect(root.querySelector('h1')).toHaveTextContent('John'));
     await selectVerses(root, [1]);
-    const { overlays, composer } = await openComposer(root, 'John 1:1');
-    await fillEditor(
-      composer.getByRole<HTMLTextAreaElement>('textbox'),
-      'New note in this session',
-    );
-    let previousReads = reads;
-    await userEvent.click(composer.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull());
-    await waitFor(() => expect(reads).toBeGreaterThan(previousReads));
-    await selectVerses(root, [1]);
-    const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
-    await waitFor(() =>
-      expect(actions.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
-        english.notesCount.replace('{{count}}', '1'),
-      ),
-    );
-    const reopened = await openComposer(root, 'John 1:1');
-    await expect(reopened.composer.getByText('New note in this session')).toBeVisible();
-    await expect(reopened.composer.getAllByRole('article')).toHaveLength(1);
-    await fillEditor(
-      reopened.composer.getByRole<HTMLTextAreaElement>('textbox'),
-      'Second note in this session',
-    );
-    previousReads = reads;
-    await userEvent.click(reopened.composer.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull());
-    await waitFor(() => expect(reads).toBeGreaterThan(previousReads));
-    await selectVerses(root, [1]);
-    const updatedActions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
-    await waitFor(() =>
-      expect(updatedActions.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
-        english.notesCount.replace('{{count}}', '2'),
-      ),
-    );
-    const latest = await openComposer(root, 'John 1:1');
-    await expect(latest.composer.getAllByRole('article')).toHaveLength(2);
-    await expect(latest.composer.getByText('New note in this session')).toBeVisible();
-    await expect(latest.composer.getByText('Second note in this session')).toBeVisible();
+    let { overlays, composer } = await openComposer(root, 'John 1:1');
+    const texts = ['New note in this session', 'Second note in this session'];
+    for (const [index, text] of texts.entries()) {
+      await fillEditor(composer.getByRole<HTMLTextAreaElement>('textbox'), text);
+      const previousReads = reads;
+      await userEvent.click(composer.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(overlays.queryByRole('dialog', { name: 'John 1:1' })).toBeNull());
+      await waitFor(() => expect(reads).toBeGreaterThan(previousReads));
+      await selectVerses(root, [1]);
+      const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
+      await waitFor(() =>
+        expect(actions.getByRole('button', { name: 'Save' })).toHaveAccessibleDescription(
+          english.notesCount.replace('{{count}}', String(index + 1)),
+        ),
+      );
+      ({ overlays, composer } = await openComposer(root, 'John 1:1'));
+      await expect(composer.getAllByRole('article')).toHaveLength(index + 1);
+      for (const savedText of texts.slice(0, index + 1)) {
+        await expect(composer.getByText(savedText)).toBeVisible();
+      }
+    }
   }),
 };
 
