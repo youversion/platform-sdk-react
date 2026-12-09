@@ -5,13 +5,26 @@ import {
 } from '@youversion/platform-core';
 import type { QueryClient } from '@tanstack/react-query';
 
+/** Keep the Notes marker and account independent of the provider key base's length. */
+export function chapterNotesKey(
+  keyBase: readonly unknown[],
+  account: string | null,
+): readonly unknown[] {
+  return ['chapterNotes', account, ...keyBase];
+}
+
+function readChapterNotesAccount(key: readonly unknown[]): string | null | undefined {
+  if (key[0] !== 'chapterNotes') return undefined;
+  // SAFETY: chapterNotesKey owns the marker and account prefix of this private tuple.
+  return key[1] as string | null;
+}
+
 /** Evict private Notes on access loss, including while no Notes reader is mounted. */
 export function subscribeToChapterNotesRevocation(client: QueryClient): () => void {
   function removeRevokedNotes(change?: AuthSessionChange): void {
     for (const query of client.getQueryCache().getAll()) {
-      if (query.queryKey[5] !== 'chapterNotes') continue;
-      // SAFETY: useChapterNotes owns this private tuple and account segment.
-      const account = query.queryKey[6] as string | null;
+      const account = readChapterNotesAccount(query.queryKey);
+      if (account === undefined) continue;
       const canRead = YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes');
       if (canRead && change?.notesAccessLostFor !== account && change?.notesAccessLostFor !== null)
         continue;
@@ -31,7 +44,7 @@ export function subscribeToChapterNotesRevocation(client: QueryClient): () => vo
     if (
       event.type !== 'updated' ||
       event.action.type !== 'error' ||
-      event.query.queryKey[5] !== 'chapterNotes'
+      readChapterNotesAccount(event.query.queryKey) === undefined
     )
       return;
     const status = getHttpStatus(event.action.error);

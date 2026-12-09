@@ -12,6 +12,7 @@ import { YouVersionAuthContext } from './context/YouVersionAuthContext';
 import { useApiClient } from './internal/useApiClient';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
 import { useUserScope } from './internal/useUserScope';
+import { chapterNotesKey } from './internal/chapterNotesCache';
 import { useApiData, type UseApiDataOptions } from './useApiData';
 import { useHookOverride } from './useHookOverride';
 import type { UseNamedQueryResult } from './useQueryResult';
@@ -46,7 +47,7 @@ export function useChapterNotes(
   const client = useMemo(() => new NotesClient(apiClient), [apiClient]);
   const chapter = parseUsfmReference(passage_id);
   const revision = auth?.accountRevision ?? 0;
-  const chapterKey = [...keyBase, 'chapterNotes', scope, revision, version_id, passage_id];
+  const chapterKey = [...chapterNotesKey(keyBase, scope), revision, version_id, passage_id];
   const enabled =
     !override &&
     canReadNotes &&

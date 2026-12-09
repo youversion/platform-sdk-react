@@ -6,6 +6,7 @@ import { QueryClientContext } from './QueryClientContext';
 import { useUserScope } from './useUserScope';
 import { useQueryKeyBase } from './useQueryKeyBase';
 import { refreshQueries } from './refreshQueries';
+import { chapterNotesKey } from './chapterNotesCache';
 
 /** Capture the provider and account whose reads a successful write should refresh. */
 export function useRefreshAfterNoteMutation(): (accessToken: string) => (() => void) | undefined {
@@ -23,7 +24,11 @@ export function useRefreshAfterNoteMutation(): (accessToken: string) => (() => v
       }
       return () => {
         for (const resource of ['chapterNotes', 'highlights']) {
-          void refreshQueries(queryClient, { queryKey: [...keyBase, resource, account] }, true);
+          const queryKey =
+            resource === 'chapterNotes'
+              ? chapterNotesKey(keyBase, account)
+              : [...keyBase, resource, account];
+          void refreshQueries(queryClient, { queryKey }, true);
         }
       };
     },
