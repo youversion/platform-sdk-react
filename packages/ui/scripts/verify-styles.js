@@ -17,7 +17,6 @@ const errors = [];
 const packageJson = JSON.parse(readFileSync(resolve(uiRoot, 'package.json'), 'utf8'));
 const publicCssExport = packageJson.exports?.['./styles.css'];
 const forbiddenRuntimeImport = /@import\b/i;
-const webkitAppearanceReset = /-webkit-appearance\s*:\s*revert-layer\b/;
 const publicStylesPrefix = `${PUBLIC_FONT_LAYER_ORDER}\n${GOOGLE_FONTS_IMPORT}`;
 
 const runtimeFontsSource = readFileSync(resolve(uiRoot, 'src/lib/yv-fonts.tsx'), 'utf8');
@@ -56,7 +55,7 @@ if (!chromeCss.trim()) {
       'dist/chrome.css missing unlayered A2 revert-layer rule (Provider-only host isolation)',
     );
   }
-  if (!webkitAppearanceReset.test(unlayeredChrome)) {
+  if (!unlayeredChrome.includes('-webkit-appearance:revert-layer')) {
     errors.push('dist/chrome.css missing -webkit-appearance:revert-layer on the unlayered A2 rule');
   }
 }
@@ -77,7 +76,7 @@ if (!css.trim()) {
       'dist/tailwind.css missing unlayered A2 revert-layer rule (must not live inside @layer)',
     );
   }
-  if (!webkitAppearanceReset.test(unlayered)) {
+  if (!unlayered.includes('-webkit-appearance:revert-layer')) {
     errors.push(
       'dist/tailwind.css missing -webkit-appearance:revert-layer on the unlayered A2 rule',
     );
@@ -162,7 +161,7 @@ if (!publicCss.trim()) {
   if (!unlayeredPublic.includes('revert-layer')) {
     errors.push('dist/styles.css missing unlayered A2 revert-layer rule');
   }
-  if (!webkitAppearanceReset.test(unlayeredPublic)) {
+  if (!unlayeredPublic.includes('-webkit-appearance:revert-layer')) {
     errors.push('dist/styles.css missing -webkit-appearance:revert-layer on the unlayered A2 rule');
   }
 }
@@ -209,7 +208,7 @@ if (existsSync(dist)) {
   if (!js.includes('revert-layer')) {
     errors.push('dist/index.js missing A2 revert-layer isolation rule');
   }
-  if (!webkitAppearanceReset.test(js)) {
+  if (!js.includes('-webkit-appearance:revert-layer')) {
     errors.push('dist/index.js missing -webkit-appearance:revert-layer on the A2 rule');
   }
 }

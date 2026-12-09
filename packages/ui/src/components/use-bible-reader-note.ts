@@ -91,7 +91,7 @@ const NOTE_REJECTION_STATUSES = [400, 401, 403, 404, 412, 413, 422, 429];
 type NoteSelection = z.infer<typeof selectionSchema>;
 export type NoteDraft = z.infer<typeof draftSchema>;
 export type NoteDraftFields = Pick<NoteDraft, 'text' | 'visibility' | 'color'>;
-export type DeleteNoteOutcome = 'deleted' | 'failed' | 'authorize';
+export type DeleteNoteOutcome = 'dismiss' | 'failed';
 
 export function hasNoteDraftChanges(draft: NoteDraft): boolean {
   if (draft.original) {
@@ -318,6 +318,12 @@ export function useBibleReaderNote({
     setFlow(next);
   }
 
+  function invalidateDraft(draft: NoteDraft) {
+    draftAuthorizationState.current = null;
+    show(null);
+    latest.current.onInvalidated(draft.sourceSelection ?? draft.selection);
+  }
+
   function restoreAfterAuthorization(active: Flow, failed = false) {
     if (active.editing) {
       show({ ...active, phase: 'compose', failed: failed || active.failed });
@@ -347,9 +353,7 @@ export function useBibleReaderNote({
     if (retained && isInvalidated(retained)) retainedDraft.current = null;
     const invalidated = active ? active.draft : retained;
     if (invalidated && isInvalidated(invalidated)) {
-      draftAuthorizationState.current = null;
-      show(null);
-      latest.current.onInvalidated(invalidated.sourceSelection ?? invalidated.selection);
+      invalidateDraft(invalidated);
       return;
     }
     if (!canAuthorize && active?.phase === 'authorize') restoreAfterAuthorization(active);
@@ -418,9 +422,7 @@ export function useBibleReaderNote({
         (config.storedUserInfo?.id || null) !== ownerId ||
         !matchesDraftOwner(ownerId, latest.current.account, state)
       ) {
-        draftAuthorizationState.current = null;
-        show(null);
-        latest.current.onInvalidated(active.draft.selection);
+        invalidateDraft(active.draft);
       } else if (handoff && latest.current.canAuthorize) {
         restoreAfterAuthorization(active);
       } else {
@@ -619,13 +621,13 @@ export function useBibleReaderNote({
       // OAuth can remount the Reader. Restore the composer, then require a fresh confirmation.
       show({ ...pending, phase: 'authorize', editing: true });
       void authorize();
-      return 'authorize';
+      return 'dismiss';
     }
     if (!token) return requestAuthorization();
     deleting.current = true;
     try {
       await deleteNote(note.id, token);
-      if (!isSameAccount()) return 'deleted';
+      if (!isSameAccount()) return 'dismiss';
 
       // A confirmed create can be deleted before its draft's follow-up update succeeds.
       const retained = restartDeletedNoteDraft(retainedDraft.current, note.id, account);
@@ -645,7 +647,7 @@ export function useBibleReaderNote({
           draft: { ...draft, ...fields, original: undefined, uncertainUpdate: undefined },
         });
       }
-      return 'deleted';
+      return 'dismiss';
     } catch (error) {
       const status = getHttpStatus(error);
       return status === 401 || status === 403 ? requestAuthorization() : 'failed';

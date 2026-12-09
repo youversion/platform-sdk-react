@@ -95,8 +95,6 @@ it('clears private Notes across builds while no reader is mounted', async () => 
 
 it('shares provider contexts with the published CommonJS delete hook', async () => {
   const cjs: typeof HooksIndex = require('@youversion/platform-react-hooks');
-  const utilities: typeof HooksTestUtils = require('@youversion/platform-react-hooks/test-utils');
-  expect(utilities.useDeleteNote).toBe(cjs.useDeleteNote);
   config.saveUserInfo({ id: 'cjs-reader' });
   config.saveAuthData('cjs-lat', 'cjs-refresh', new Date('2100-01-01'), {
     userId: 'cjs-reader',

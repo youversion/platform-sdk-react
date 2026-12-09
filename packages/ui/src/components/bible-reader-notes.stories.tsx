@@ -694,6 +694,26 @@ export const EditsSavedNote: Story = {
   }),
 };
 
+const savedRangeNoteSession = {
+  msw: {
+    handlers: [
+      http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote] })),
+      ...writableSession.msw.handlers,
+    ],
+  },
+};
+
+async function editRangeNoteFromVerseTwo(root: ShadowRoot) {
+  await selectVerses(root, [2]);
+  const { overlays, composer } = await openComposer(root, 'John 1:2');
+  const row = within(await composer.findByRole('article', { name: /John 1:1-2,4$/ }));
+  await userEvent.click(row.getByRole('button', { name: /^You added a note on John 1:1-2,4$/ }));
+  const editor = within(await overlays.findByRole('dialog', { name: 'John 1:1-2,4' }));
+  await expect(editor.getByRole('textbox')).toHaveValue(rangeNote.content);
+  await expect(await readerVerse(root, 2)).toHaveClass('yv-v-selected');
+  return { overlays, editor };
+}
+
 export const SignOutClearsSavedNoteSourceSelection: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
@@ -711,25 +731,11 @@ export const SignOutClearsSavedNoteSourceSelection: Story = {
       </div>
     );
   },
-  parameters: {
-    msw: {
-      handlers: [
-        http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote] })),
-        ...writableSession.msw.handlers,
-      ],
-    },
-  },
+  parameters: savedRangeNoteSession,
   play: withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
     const signOut = within(canvasElement).getByRole('button', { name: 'Sign out' });
-    const sourceVerse = await readerVerse(root, 2);
-    await userEvent.click(sourceVerse);
-    const { overlays, composer } = await openComposer(root, 'John 1:2');
-    const row = within(await composer.findByRole('article', { name: /John 1:1-2,4$/ }));
-    await userEvent.click(row.getByRole('button', { name: /^You added a note on John 1:1-2,4$/ }));
-    const editor = within(await overlays.findByRole('dialog', { name: 'John 1:1-2,4' }));
-    await expect(editor.getByRole('textbox')).toHaveValue(rangeNote.content);
-    await expect(sourceVerse).toHaveClass('yv-v-selected');
+    const { overlays } = await editRangeNoteFromVerseTwo(root);
 
     // Keep the modal open while triggering the app's sign-out action.
     await expect(signOut).toBeEnabled();
@@ -738,6 +744,37 @@ export const SignOutClearsSavedNoteSourceSelection: Story = {
       await expect(await readerVerse(root, 2)).not.toHaveClass('yv-v-selected');
       await expect(overlays.queryByRole('dialog')).toBeNull();
     });
+  }),
+};
+
+export const BrowserBackClearsInvalidatedSavedNoteSelection: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: savedRangeNoteSession,
+  play: withWritableSession(async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const { overlays, editor } = await editRangeNoteFromVerseTwo(root);
+    getWorker().use(http.post('*/auth/token', () => tokenResponse('profile read_notes')));
+    await YouVersionAPIUsers.refreshTokens();
+
+    const signIn = stayOnAuthorizationHandoff();
+    try {
+      await fillEditor(editor.getByRole<HTMLTextAreaElement>('textbox'), 'Changed saved note');
+      await userEvent.click(editor.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+      await expect(await readerVerse(root, 2)).toHaveClass('yv-v-selected');
+
+      // The restored page can see the cleared session before receiving a storage event.
+      YouVersionAPIUsers.signOut();
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      await waitFor(async () => {
+        await expect(await readerVerse(root, 2)).not.toHaveClass('yv-v-selected');
+        await expect(overlays.queryByRole('dialog')).toBeNull();
+      });
+    } finally {
+      signIn.mockRestore();
+    }
   }),
 };
 
