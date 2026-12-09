@@ -144,7 +144,7 @@ it.each(['create', 'update', 'delete'] as const)(
   },
 );
 
-it('confirms an initial DELETE 404 only with the matching write token', async () => {
+it('accepts an initial DELETE 404 only with the matching write token', async () => {
   const { Wrapper } = notesSession();
   const missing = Object.assign(new Error('Note missing'), { status: 404 });
   const deletion = vi.spyOn(NotesClient.prototype, 'deleteNote').mockRejectedValue(missing);
@@ -153,29 +153,23 @@ it('confirms an initial DELETE 404 only with the matching write token', async ()
 
   await expect(result.current('private-note', 'notes-token')).resolves.toBeUndefined();
   expect(deletion).toHaveBeenCalledExactlyOnceWith('private-note', 'notes-token');
-  expect(confirmation).toHaveBeenCalledExactlyOnceWith('private-note', 'notes-token');
 
   await expect(result.current('private-note', 'other-token')).rejects.toBe(missing);
   expect(deletion).toHaveBeenLastCalledWith('private-note', 'other-token');
-  expect(confirmation).toHaveBeenCalledTimes(1);
+  expect(confirmation).not.toHaveBeenCalled();
 });
 
-// Browser delete journeys do not simulate a committed DELETE whose response and confirmation GET are both lost.
-it('confirms a missing note on retry after losing the DELETE response and its confirmation read', async () => {
+it('refreshes notes and highlights when a DELETE retry returns 404 after a lost response', async () => {
   const { Wrapper } = notesSession();
   let exists = true;
   const lostResponse = new Error('DELETE response lost');
-  const lostRead = new Error('Confirmation read lost');
   const missing = Object.assign(new Error('Note missing'), { status: 404 });
   const deletion = vi.spyOn(NotesClient.prototype, 'deleteNote').mockImplementation(async () => {
     if (!exists) throw missing;
     exists = false;
     throw lostResponse;
   });
-  const confirmation = vi
-    .spyOn(NotesClient.prototype, 'getNote')
-    .mockRejectedValueOnce(lostRead)
-    .mockRejectedValue(missing);
+  const confirmation = vi.spyOn(NotesClient.prototype, 'getNote').mockRejectedValue(missing);
   const readNotes = vi.spyOn(NotesClient.prototype, 'getNotes').mockImplementation(async () => ({
     data: exists ? privatePage.data : [],
     next_page_token: null,
@@ -198,7 +192,6 @@ it('confirms a missing note on retry after losing the DELETE response and its co
   await act(async () => {
     await expect(result.current.delete('private-note', 'notes-token')).rejects.toBe(lostResponse);
   });
-  expect(confirmation).toHaveBeenCalledExactlyOnceWith('private-note', 'notes-token');
   expect(result.current.notes.notes).toEqual(privatePage.data);
   expect(readNotes).toHaveBeenCalledTimes(1);
   expect(readHighlights).toHaveBeenCalledTimes(1);
@@ -210,23 +203,15 @@ it('confirms a missing note on retry after losing the DELETE response and its co
   await waitFor(() => expect(readHighlights).toHaveBeenCalledTimes(2));
   expect(readNotes).toHaveBeenCalledTimes(2);
   expect(deletion).toHaveBeenCalledTimes(2);
-  expect(confirmation).toHaveBeenCalledTimes(2);
-  expect(confirmation).toHaveBeenLastCalledWith('private-note', 'notes-token');
-
-  // A DELETE 404 alone is not confirmation if the exact-note read still finds it.
-  confirmation.mockResolvedValueOnce(privatePage.data[0]!);
-  await act(async () => {
-    await expect(result.current.delete('private-note', 'notes-token')).rejects.toBe(missing);
-  });
-  expect(readNotes).toHaveBeenCalledTimes(2);
-  expect(readHighlights).toHaveBeenCalledTimes(2);
 
   const forbidden = Object.assign(new Error('Notes access denied'), { status: 403 });
   deletion.mockRejectedValueOnce(forbidden);
   await act(async () => {
     await expect(result.current.delete('private-note', 'notes-token')).rejects.toBe(forbidden);
   });
-  expect(confirmation).toHaveBeenCalledTimes(3);
+  expect(confirmation).not.toHaveBeenCalled();
+  expect(readNotes).toHaveBeenCalledTimes(2);
+  expect(readHighlights).toHaveBeenCalledTimes(2);
 });
 
 it.each([401, 403])('discards a %s snapshot until an explicit fresh read', async (status) => {

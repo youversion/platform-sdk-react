@@ -15,9 +15,10 @@ Readers with host-controlled highlights continue to emit highlight intents.
 Clear the initiating verse selection when signing out while editing a saved note
 that covers a wider passage.
 
+With built-in sign-in, readers with `read_notes` can use Edit and Delete to
+request `write_notes` before saving or deleting a note.
+
 Export `useDeleteNote` from the supported hooks entry. Successful deletions refresh
 matching chapter Notes and highlights. With the matching stored write token and
-provider cache, a DELETE error without an HTTP status, or a 5xx or 404 response,
-triggers an exact-note read using the same token. The read requires `read_notes`.
-If it returns 404, the deletion resolves and refreshes the cache, including when
-the first DELETE returns 404. The extra read can take another request timeout.
+provider cache, a DELETE 404 also resolves and refreshes because the note is
+already absent for the account. Transport and server failures stay retryable.

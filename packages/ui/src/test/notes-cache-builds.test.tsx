@@ -93,7 +93,7 @@ it('clears private Notes across builds while no reader is mounted', async () => 
   await view.findByText('Newly authorized Notes');
 });
 
-it('shares provider contexts with the published CommonJS delete hook', async () => {
+it('refreshes chapter notes after a delete through the CommonJS entry', async () => {
   const cjs: typeof HooksIndex = require('@youversion/platform-react-hooks');
   config.saveUserInfo({ id: 'cjs-reader' });
   config.saveAuthData('cjs-lat', 'cjs-refresh', new Date('2100-01-01'), {

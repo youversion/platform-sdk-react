@@ -9,10 +9,8 @@ import { useRefreshAfterNoteMutation } from './internal/useRefreshAfterNoteMutat
  * Deletes a note using the caller's captured access token.
  * With a provider query client and a token matching the identified account's
  * stored `write_notes` grant, a confirmed deletion refreshes chapter notes and highlights.
- * In that context, a transport failure, 5xx, or 404 response triggers one more
- * request using the same token. The exact-note GET requires `read_notes`. A 404 confirms
- * deletion and resolves the promise. Otherwise the original DELETE error is
- * thrown. The extra GET can add another request timeout.
+ * In that context, a DELETE 404 also resolves because the note is already
+ * absent for the account. Other errors propagate to the caller.
  */
 export function useDeleteNote(): (id: string, accessToken: string) => Promise<void> {
   const apiClient = useApiClient();
@@ -25,14 +23,7 @@ export function useDeleteNote(): (id: string, accessToken: string) => Promise<vo
       try {
         await client.deleteNote(id, accessToken);
       } catch (error) {
-        const status = getHttpStatus(error);
-        if (!refresh || (status !== undefined && status !== 404 && status < 500)) throw error;
-        // Confirm ambiguous failures and retries that find the note already missing.
-        const missing = await client.getNote(id, accessToken).then(
-          () => false,
-          (readError) => getHttpStatus(readError) === 404,
-        );
-        if (!missing) throw error;
+        if (!refresh || getHttpStatus(error) !== 404) throw error;
       }
       refresh?.();
     },

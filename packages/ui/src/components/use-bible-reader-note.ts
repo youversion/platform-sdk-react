@@ -77,7 +77,8 @@ const draftSchema = z.object({
 });
 
 const handoffSchema = z.object({
-  draft: draftSchema,
+  draft: z.optional(draftSchema),
+  editDraft: z.optional(draftSchema),
   retainedDraft: z.optional(draftSchema),
   readerKey: z.string(),
   callbackReaderKey: z.optional(z.string()),
@@ -199,16 +200,18 @@ function consumeNoteHandoff(
   try {
     const parsed = handoffSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) return null;
-    const handoff = parsed.data;
+    const { draft: createDraft, editDraft, ...handoff } = parsed.data;
+    const draft = editDraft ?? createDraft;
+    if (!draft || (createDraft && editDraft) || !!draft.original !== !!editDraft) return null;
     if (
       handoff.readerKey !== readerKey &&
       (handoff.callbackReaderKey !== readerKey || handoff.state !== callbackState)
     )
       return null;
-    if (match && (handoff.state !== match.state || handoff.draft.requestId !== match.requestId))
+    if (match && (handoff.state !== match.state || draft.requestId !== match.requestId))
       return null;
     removeStorageItem(storage, HANDOFF_KEY);
-    return handoff.expiresAt > Date.now() ? handoff : null;
+    return handoff.expiresAt > Date.now() ? { ...handoff, draft } : null;
   } catch {
     return null;
   }
@@ -558,7 +561,10 @@ export function useBibleReaderNote({
           getSessionStorage(),
           HANDOFF_KEY,
           JSON.stringify({
-            draft: redirect.draft,
+            // Older SDKs require `draft` and would restore an edit there as a new note.
+            ...(redirect.draft.original
+              ? { editDraft: redirect.draft }
+              : { draft: redirect.draft }),
             retainedDraft: retained?.ownerId === redirect.draft.ownerId ? retained : undefined,
             readerKey,
             callbackReaderKey,

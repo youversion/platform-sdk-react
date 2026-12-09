@@ -529,7 +529,8 @@ export const SavesDraftAfterDeletingRecoveredNote: Story = {
     await userEvent.click(composer.getByRole('button', { name: 'green' }));
     await userEvent.click(save);
     await expect(await composer.findByRole('alert')).toBeVisible();
-    await expect(creates).toEqual([creates[0], creates[0]]);
+    await expect(creates).toHaveLength(2);
+    await expect(creates[1]).toEqual(creates[0]);
     await expect(updates).toEqual(['note-1']);
     const row = within(await composer.findByRole('article', { name: /John 1:2$/ }));
     await expect(row.getByText('Original thought')).toBeVisible();
@@ -838,7 +839,7 @@ export const BrowserBackClearsInvalidatedSavedNoteSelection: Story = {
   }),
 };
 
-export const ConfirmsSavedNoteActions: Story = {
+export const RetriesDeleteAndKeepsDrafts: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
   parameters: {
@@ -864,11 +865,9 @@ export const ConfirmsSavedNoteActions: Story = {
       ),
       http.delete('*/v1/notes/single', ({ request }) => {
         deletes.push(request.headers.get('authorization') ?? '');
-        deleted = deletes.length === 2;
+        if (deleted) return new HttpResponse(null, { status: 404 });
+        deleted = true;
         return HttpResponse.error();
-      }),
-      http.get('*/v1/notes/single', () => {
-        return deleted ? new HttpResponse(null, { status: 404 }) : HttpResponse.json(singleNote);
       }),
       http.delete('*/v1/notes/range', () => {
         rangeDeleted = true;
@@ -3269,10 +3268,15 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
   render: () => <ReloadableReader />,
   play: withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
+    const creates: NoteRequest[] = [];
     let deletes = 0;
     getWorker().use(
       http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote] })),
-      http.post('*/v1/notes', () => HttpResponse.error()),
+      http.post<never, NoteRequest>('*/v1/notes', async ({ request }) => {
+        const draft = await request.json();
+        creates.push(draft);
+        return creates.length === 1 ? HttpResponse.error() : noteResponse(draft);
+      }),
       http.delete('*/v1/notes/range', () => {
         deletes += 1;
         return new HttpResponse(null, { status: 204 });
@@ -3296,7 +3300,6 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
     await expect(notesDialog.queryByRole('textbox')).toBeNull();
     await userEvent.click(notesDialog.getByRole('button', { name: /^Delete\b/ }));
     const confirmationDialog = await overlays.findByRole('dialog', { name: 'Delete saved note?' });
-    await expect(confirmationDialog).not.toHaveAttribute('aria-describedby');
     const confirm = within(confirmationDialog);
     await waitFor(() =>
       expect(root.activeElement).toBe(confirm.getByRole('button', { name: 'Cancel' })),
@@ -3305,6 +3308,11 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
     try {
       await userEvent.click(confirm.getByRole('button', { name: 'Delete' }));
       await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+      const handoff: unknown = JSON.parse(
+        sessionStorage.getItem('youversion-platform:pending-note') ?? 'null',
+      );
+      await expect(handoff).toMatchObject({ editDraft: { original: { id: rangeNote.id } } });
+      await expect(handoff).not.toHaveProperty('draft');
       getWorker().use(
         http.post('*/auth/token', () => tokenResponse('profile read_notes write_notes')),
       );
@@ -3320,6 +3328,11 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
       await selectVerses(remountedRoot, [1, 4]);
       const { composer: reopened } = await openComposer(remountedRoot, 'John 1:1, John 1:4');
       await expect(reopened.getByRole('button', { name: 'Save' })).toBeEnabled();
+      await userEvent.click(reopened.getByRole('switch'));
+      await userEvent.click(reopened.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(remountedOverlays.queryByRole('dialog')).toBeNull());
+      await expect(creates).toHaveLength(2);
+      await expect(creates[1]).toEqual(creates[0]);
     } finally {
       signIn.mockRestore();
     }
