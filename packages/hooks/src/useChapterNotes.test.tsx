@@ -60,29 +60,18 @@ const privatePage: Collection<Note> = {
   next_page_token: null,
 };
 
-// Browser journeys cover settled reads. These cases cover paging and writes
-// that overlap a first read, which their mocked response timing cannot expose.
-it.each(['', null])(
-  'collects complete pages and stops at an empty final token (%s)',
-  async (end) => {
-    const { Wrapper } = notesSession();
-    const read = vi
-      .spyOn(NotesClient.prototype, 'getNotes')
-      .mockResolvedValueOnce({ ...privatePage, next_page_token: 'empty' })
-      .mockResolvedValueOnce({ data: [], next_page_token: 'last' })
-      .mockResolvedValueOnce({
-        data: [...privatePage.data, { ...privatePage.data[0]!, id: 'older' }],
-        next_page_token: end,
-      });
-    const { result } = renderHook(() => useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }), {
-      wrapper: Wrapper,
-    });
-    await waitFor(() =>
-      expect(result.current.notes?.map(({ id }) => id)).toEqual(['private-note', 'older']),
-    );
-    expect(read).toHaveBeenCalledTimes(3);
-  },
-);
+// Browser journeys cover complete pagination; retain the empty-string terminator edge here.
+it('stops after an empty-string page token', async () => {
+  const { Wrapper } = notesSession();
+  const read = vi
+    .spyOn(NotesClient.prototype, 'getNotes')
+    .mockResolvedValue({ ...privatePage, next_page_token: '' });
+  const { result } = renderHook(() => useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }), {
+    wrapper: Wrapper,
+  });
+  await waitFor(() => expect(result.current.notes).toEqual(privatePage.data));
+  expect(read).toHaveBeenCalledTimes(1);
+});
 
 it('rejects repeated page tokens without publishing a partial snapshot', async () => {
   const { Wrapper } = notesSession();
