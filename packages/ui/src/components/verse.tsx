@@ -125,7 +125,7 @@ function FootnoteContentImplementation({
                 <bdi dir="auto">{verseReference}</bdi>
               </div>
               <div
-                className="yv:mb-3 yv:font-serif yv:*:font-serif"
+                className="yv:mb-3 yv:font-serif yv:*:font-serif yv:[&_.wj]:text-(--yv-wj)"
                 style={{ fontSize: fontSize ? `${fontSize}px` : '1.25rem' }}
                 // Caller must pass sanitized HTML; see FootnoteContentProps.
                 dangerouslySetInnerHTML={{ __html: verseHtml }}
