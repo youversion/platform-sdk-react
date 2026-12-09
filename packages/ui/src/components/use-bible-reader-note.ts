@@ -124,6 +124,11 @@ function hasPendingCreate(draft: NoteDraft): boolean {
   return !draft.original && (draft.recovery !== undefined || hasNoteDraftChanges(draft));
 }
 
+function restartDeletedNoteDraft(draft: NoteDraft | null, noteId: string, account: string) {
+  if (draft?.ownerId !== account || draft.recovery?.savedNote?.id !== noteId) return undefined;
+  return { ...draft, requestId: crypto.randomUUID(), recovery: undefined };
+}
+
 type Flow = {
   draft: NoteDraft;
   phase: 'authorize' | 'redirect' | 'compose' | 'save';
@@ -603,10 +608,9 @@ export function useBibleReaderNote({
     }
     const token = writerToken(account);
     const revision = accountRevision;
-    const isCurrent = () =>
-      currentFlow.current === active &&
-      lastAccountRevision.current === revision &&
-      latest.current.account === account;
+    const isSameAccount = () =>
+      lastAccountRevision.current === revision && latest.current.account === account;
+    const isCurrent = () => currentFlow.current === active && isSameAccount();
     function requestAuthorization(): DeleteNoteOutcome {
       if (!latest.current.canAuthorize || !isCurrent()) return 'failed';
       if (!active) edit(note, selection, source);
@@ -621,7 +625,17 @@ export function useBibleReaderNote({
     deleting.current = true;
     try {
       await deleteNote(note.id, token);
-      if (isCurrent() && active?.draft.original?.id === note.id) {
+      if (!isSameAccount()) return 'deleted';
+
+      // A confirmed create can be deleted before its draft's follow-up update succeeds.
+      const retained = restartDeletedNoteDraft(retainedDraft.current, note.id, account);
+      if (retained) retainedDraft.current = retained;
+      const current = currentFlow.current;
+      const restarted =
+        current?.phase === 'compose' && restartDeletedNoteDraft(current.draft, note.id, account);
+      if (restarted) {
+        show({ phase: 'compose', draft: restarted });
+      } else if (current === active && active?.draft.original?.id === note.id) {
         const draft = active.draft;
         const fields: NoteDraftFields = hasNoteDraftChanges(draft)
           ? { text: draft.text, visibility: draft.visibility, color: draft.color }

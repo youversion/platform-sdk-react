@@ -485,6 +485,83 @@ export const EditAndRetry: Story = {
   }),
 };
 
+export const SavesDraftAfterDeletingRecoveredNote: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: writableSession,
+  play: withWritableSession(async ({ canvasElement }) => {
+    const creates: NoteRequest[] = [];
+    const updates: string[] = [];
+    let stored: (NoteRequest & { id: string }) | undefined;
+    getWorker().use(
+      http.get('*/v1/notes', () => HttpResponse.json({ data: stored ? [stored] : [] })),
+      http.post<never, NoteRequest>('*/v1/notes', async ({ request }) => {
+        const body = await request.json();
+        creates.push(body);
+        if (stored?.request_id === body.request_id)
+          return HttpResponse.json(stored, { status: 201 });
+        stored = { ...body, id: `note-${creates.length}` };
+        return creates.length === 1
+          ? HttpResponse.error()
+          : HttpResponse.json(stored, { status: 201 });
+      }),
+      http.patch<{ id: string }>('*/v1/notes/:id', ({ params }) => {
+        updates.push(params.id);
+        return new HttpResponse(null, { status: stored?.id === params.id ? 500 : 404 });
+      }),
+      http.delete<{ id: string }>('*/v1/notes/:id', ({ params }) => {
+        if (stored?.id !== params.id) return new HttpResponse(null, { status: 404 });
+        stored = undefined;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const root = await waitForShadowRoot(canvasElement);
+    await selectVerses(root, [2]);
+    const { overlays, composer } = await openComposer(root, 'John 1:2');
+    const editor = composer.getByRole<HTMLTextAreaElement>('textbox');
+    const save = composer.getByRole('button', { name: 'Save' });
+    await fillEditor(editor, 'Original thought');
+    await userEvent.click(save);
+    await expect(await composer.findByRole('alert')).toBeVisible();
+
+    await fillEditor(editor, 'Keep this revision');
+    await userEvent.click(composer.getByRole('switch', { name: 'Visibility' }));
+    await userEvent.click(composer.getByRole('button', { name: 'green' }));
+    await userEvent.click(save);
+    await expect(await composer.findByRole('alert')).toBeVisible();
+    await expect(creates).toEqual([creates[0], creates[0]]);
+    await expect(updates).toEqual(['note-1']);
+    const row = within(await composer.findByRole('article', { name: /John 1:2$/ }));
+    await expect(row.getByText('Original thought')).toBeVisible();
+    await userEvent.click(row.getByRole('button', { name: /^Delete\b/ }));
+    const confirmation = within(
+      await overlays.findByRole('dialog', { name: 'Delete saved note?' }),
+    );
+    await userEvent.click(confirmation.getByRole('button', { name: 'Delete' }));
+
+    const resumed = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+    await waitFor(() => expect(resumed.queryByText('Original thought')).toBeNull());
+    await expect(resumed.getByRole('textbox')).toHaveValue('Keep this revision');
+    await expect(resumed.getByRole('switch', { name: 'Visibility' })).toBeChecked();
+    await expect(resumed.getByRole('button', { name: 'green' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await userEvent.click(resumed.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(creates).toHaveLength(3));
+    await expect(creates[2]).toMatchObject({
+      content: 'Keep this revision',
+      status: 'public',
+      color: 'b4ffc1',
+      passage: { bible_id: 111, passage_id: 'JHN.1.2' },
+    });
+    await expect(creates[2]?.request_id).not.toBe(creates[0]?.request_id);
+    await expect(updates).toEqual(['note-1']);
+    await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+  }),
+};
+
 const yellow = { bible_id: 111, passage_id: 'JHN.1.1', color: 'ffec5b' };
 const green = { ...yellow, color: 'b4ffc1' };
 const highlightPage = (highlight: typeof yellow) =>
