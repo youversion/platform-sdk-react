@@ -137,6 +137,12 @@ type Flow = {
   deniedToken?: string;
 };
 
+type OpenNoteOptions = {
+  source: 'save' | 'history';
+  initialColor?: NoteDraftFields['color'];
+  initialColors?: string[];
+};
+
 type UseBibleReaderNoteResult = {
   flow: Flow | null;
   available: boolean;
@@ -144,11 +150,7 @@ type UseBibleReaderNoteResult = {
   authorizationFailed: boolean;
   restoredSelection: NoteSelection | null;
   clearRestoredSelection: () => void;
-  open: (
-    selection: NoteSelection,
-    initialColor?: NoteDraftFields['color'],
-    initialColors?: string[],
-  ) => void;
+  open: (selection: NoteSelection, options: OpenNoteOptions) => void;
   edit: (note: Note, selection: NoteSelection, sourceSelection: NoteSelection) => void;
   remove: (
     note: Note,
@@ -436,8 +438,7 @@ export function useBibleReaderNote({
 
   function open(
     selection: NoteSelection,
-    initialColor: NoteDraftFields['color'] = null,
-    initialColors: string[] = initialColor ? [initialColor] : [],
+    { source, initialColor = null, initialColors = [] }: OpenNoteOptions,
   ) {
     if (authLoading || currentFlow.current || selection.verses.length === 0) return;
     const token = writerToken(account);
@@ -460,8 +461,8 @@ export function useBibleReaderNote({
       setAuthorizationFailed(true);
       return;
     }
-    if (reusableDraft) retainedDraft.current = null;
-    else if (!retained) draftAuthorizationState.current = null;
+    if (reusableDraft || source === 'save') retainedDraft.current = null;
+    if (!reusableDraft && !retainedDraft.current) draftAuthorizationState.current = null;
     setAuthorizationFailed(false);
     const draft = reusableDraft
       ? { ...retained, ownerId: retained.ownerId ?? account }
@@ -659,7 +660,14 @@ export function useBibleReaderNote({
   function dismiss(intent: 'cancel' | 'discard') {
     const active = currentFlow.current;
     if (active?.phase !== 'compose') return;
-    if (intent === 'cancel' && hasPendingCreate(active.draft)) retainedDraft.current = active.draft;
+    // A pristine create still ties its verse selection to the signed-in account.
+    if (
+      intent === 'cancel' &&
+      !active.draft.original &&
+      (!retainedDraft.current || hasPendingCreate(active.draft))
+    ) {
+      retainedDraft.current = active.draft;
+    }
     if (!retainedDraft.current) draftAuthorizationState.current = null;
     show(null);
   }

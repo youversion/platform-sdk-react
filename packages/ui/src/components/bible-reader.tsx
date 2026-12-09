@@ -935,10 +935,13 @@ function Content() {
     };
   }
 
-  function openNoteComposer(selection: NoteDraft['selection']) {
+  function openNoteComposer(selection: NoteDraft['selection'], source: 'save' | 'history') {
     const colors = selectionColors(selection.verses);
-    if (isHighlightsControlled) notes.open(selection);
-    else notes.open(selection, colors.uniformColor, colors.colors);
+    notes.open(selection, {
+      source,
+      initialColor: isHighlightsControlled ? null : colors.uniformColor,
+      initialColors: isHighlightsControlled ? [] : colors.colors,
+    });
   }
 
   function handleSaveNote(restoreFocusTarget: HTMLElement | null) {
@@ -951,7 +954,7 @@ function Content() {
           return `${bookData?.title ?? book} ${chapter}:${range}`;
         })
         .join(', ');
-      openNoteComposer({ ...selection, reference });
+      openNoteComposer({ ...selection, reference }, 'save');
     }
   }
 
@@ -967,7 +970,7 @@ function Content() {
     closeAndClearSelection();
     if (notes.canCompose) {
       noteRestoreFocusTargetRef.current = focusTarget;
-      openNoteComposer(buildVerseSelection([verse]));
+      openNoteComposer(buildVerseSelection([verse]), 'history');
     } else {
       setViewedNoteVerse({ scope: noteScope, verse, focusTarget });
     }
