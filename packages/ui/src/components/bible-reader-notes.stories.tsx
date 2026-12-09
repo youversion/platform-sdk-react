@@ -877,9 +877,7 @@ export const SavedNoteCount: Story = {
         return expect(badge?.textContent ?? '').toBe(count > 0 ? String(count) : '');
       });
       if (count > 0)
-        await expect(save).toHaveAccessibleDescription(
-          english.notesCount.replace('{{count}}', String(count)),
-        );
+        await expect(save).toHaveAccessibleDescription(`${spanish.notesPreviouslySaved} ${count}`);
       else await expect(save).not.toHaveAttribute('aria-describedby');
     }
   }),

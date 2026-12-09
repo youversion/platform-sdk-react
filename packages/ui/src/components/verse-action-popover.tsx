@@ -657,6 +657,8 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                               {t('notesCount', {
                                 count: view.savedNoteCount,
                                 replace: { count: savedNoteCountLabel },
+                                fallbackLng: false,
+                                defaultValue: `${t('notesPreviouslySaved')} ${savedNoteCountLabel}`,
                               })}
                             </bdi>
                           ) : undefined
