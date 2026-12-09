@@ -275,7 +275,7 @@ export function BibleReaderSavedNotes({
   );
 }
 
-export function BibleReaderSavedNotesDrawer({
+export function BibleReaderSavedNotesDialog({
   reference,
   theme,
   restoreFocusTarget,
@@ -308,7 +308,7 @@ export function BibleReaderSavedNotesDrawer({
         scrollable
         theme={theme}
         restoreFocusTarget={restoreFocusTarget}
-        aria-describedby={confirming ? prompt.descriptionId : undefined}
+        aria-describedby={undefined}
         className="yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:overflow-y-auto yv:rounded-[16px] yv:bg-background yv:p-0"
       >
         <div className="yv:flex yv:items-center yv:justify-between yv:gap-3 yv:p-4 yv:sm:p-6">
@@ -337,7 +337,6 @@ export function BibleReaderSavedNotesDrawer({
           <div className="yv:[padding-inline:1rem] yv:[padding-block-end:1rem] yv:sm:[padding-inline:1.5rem]">
             <NoteConfirmationActions
               kind="delete"
-              descriptionId={prompt.descriptionId}
               cancelRef={prompt.cancelRef}
               status={prompt.status}
               onCancel={prompt.cancel}

@@ -144,6 +144,22 @@ it.each(['create', 'update', 'delete'] as const)(
   },
 );
 
+it('confirms an initial DELETE 404 only with the matching write token', async () => {
+  const { Wrapper } = notesSession();
+  const missing = Object.assign(new Error('Note missing'), { status: 404 });
+  const deletion = vi.spyOn(NotesClient.prototype, 'deleteNote').mockRejectedValue(missing);
+  const confirmation = vi.spyOn(NotesClient.prototype, 'getNote').mockRejectedValue(missing);
+  const { result } = renderHook(() => useDeleteNote(), { wrapper: Wrapper });
+
+  await expect(result.current('private-note', 'notes-token')).resolves.toBeUndefined();
+  expect(deletion).toHaveBeenCalledExactlyOnceWith('private-note', 'notes-token');
+  expect(confirmation).toHaveBeenCalledExactlyOnceWith('private-note', 'notes-token');
+
+  await expect(result.current('private-note', 'other-token')).rejects.toBe(missing);
+  expect(deletion).toHaveBeenLastCalledWith('private-note', 'other-token');
+  expect(confirmation).toHaveBeenCalledTimes(1);
+});
+
 // Browser delete journeys do not simulate a committed DELETE whose response and confirmation GET are both lost.
 it('confirms a missing note on retry after losing the DELETE response and its confirmation read', async () => {
   const { Wrapper } = notesSession();

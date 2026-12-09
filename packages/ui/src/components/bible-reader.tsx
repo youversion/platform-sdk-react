@@ -44,7 +44,7 @@ import { useBibleReaderHighlights } from './use-bible-reader-highlights';
 import { scopesEqual } from './bible-reader-highlights-machine';
 import { useBibleReaderNote, type NoteDraft } from './use-bible-reader-note';
 import { BibleReaderNotesComposer } from './bible-reader-notes-composer';
-import { BibleReaderSavedNotesDrawer } from './bible-reader-saved-notes';
+import { BibleReaderSavedNotesDialog } from './bible-reader-saved-notes';
 import {
   getIndicatorVerse,
   useBibleNoteIndicators,
@@ -1401,7 +1401,7 @@ function Content() {
           )}
 
           {viewedNoteVerse && viewedNotes.length > 0 && !notes.flow && (
-            <BibleReaderSavedNotesDrawer
+            <BibleReaderSavedNotesDialog
               reference={buildVerseSelection([viewedNoteVerse.verse]).reference}
               notes={viewedNotes}
               bookName={bookData?.title ?? book}

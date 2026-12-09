@@ -137,7 +137,7 @@ export function NoteConfirmationActions({
   onConfirm,
 }: {
   kind: Confirmation['kind'];
-  descriptionId: string;
+  descriptionId?: string;
   cancelRef: RefObject<HTMLButtonElement | null>;
   status: ConfirmationStatus;
   onCancel: () => void;
@@ -147,9 +147,11 @@ export function NoteConfirmationActions({
   const copy = confirmationCopy(t, kind);
   return (
     <div className="yv:flex yv:flex-col yv:gap-4" aria-busy={status === 'pending'}>
-      <DialogDescription id={descriptionId} className="yv:text-sm yv:text-muted-foreground">
-        {copy.message}
-      </DialogDescription>
+      {descriptionId && (
+        <DialogDescription id={descriptionId} className="yv:text-sm yv:text-muted-foreground">
+          {copy.message}
+        </DialogDescription>
+      )}
       {status === 'failed' && (
         <p role="alert" className="yv:text-sm yv:text-destructive">
           {t('generic.requestErrorBody')}
