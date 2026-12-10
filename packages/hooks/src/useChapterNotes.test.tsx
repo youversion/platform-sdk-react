@@ -13,12 +13,12 @@ import type { ReactNode } from 'react';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { YouVersionAuthContext, YouVersionContext } from './context';
 import type { YouVersionContextData } from './context/YouVersionContext';
+import { chapterNotesKey } from './internal/chapterNotesCache';
 import { queryClientDefaultOptions, TestQueryClientProvider } from './test-utils';
 import { useChapterNotes } from './useChapterNotes';
 import { useCreateNote } from './useCreateNote';
 import { useUpdateNote } from './useUpdateNote';
-import { useDeleteNote } from './internal/useDeleteNote';
-import { chapterNotesKey } from './internal/chapterNotesCache';
+import { useDeleteNote } from './useDeleteNote';
 import { useHighlights } from './useHighlights';
 import { useUnifiedSearch } from './useUnifiedSearch';
 
@@ -143,6 +143,111 @@ it.each(['create', 'update', 'delete'] as const)(
     expect(client.isFetching()).toBe(0);
   },
 );
+
+it('refreshes Notes after a PATCH 404 but leaves the cache alone after a version lookup 404', async () => {
+  const { Wrapper } = notesSession();
+  const read = vi.spyOn(NotesClient.prototype, 'getNotes').mockResolvedValue(privatePage);
+  const missingVersion = Object.assign(new Error('Bible version missing'), {
+    status: 404,
+    method: 'GET',
+  });
+  const missingNote = Object.assign(new Error('Note missing'), { status: 404, method: 'PATCH' });
+  vi.spyOn(NotesClient.prototype, 'updateNote')
+    .mockRejectedValueOnce(missingVersion)
+    .mockRejectedValueOnce(missingNote);
+  const { result } = renderHook(
+    () => ({
+      chapter: useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }),
+      update: useUpdateNote(),
+    }),
+    { wrapper: Wrapper },
+  );
+  await waitFor(() => expect(result.current.chapter.notes).toEqual(privatePage.data));
+
+  await act(async () => {
+    await expect(
+      result.current.update(
+        'private-note',
+        { passage: { version_id: 112, passage_id: 'JHN.1.1' } },
+        'notes-token',
+      ),
+    ).rejects.toBe(missingVersion);
+  });
+  expect(read).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    await expect(
+      result.current.update('private-note', { content: 'Edited' }, 'notes-token'),
+    ).rejects.toBe(missingNote);
+  });
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+});
+
+it('accepts an initial DELETE 404 only with the matching write token', async () => {
+  const { Wrapper } = notesSession();
+  const missing = Object.assign(new Error('Note missing'), { status: 404 });
+  const deletion = vi.spyOn(NotesClient.prototype, 'deleteNote').mockRejectedValue(missing);
+  const { result } = renderHook(() => useDeleteNote(), { wrapper: Wrapper });
+
+  await expect(result.current('private-note', 'notes-token')).resolves.toBeUndefined();
+  expect(deletion).toHaveBeenCalledExactlyOnceWith('private-note', 'notes-token');
+
+  await expect(result.current('private-note', 'other-token')).rejects.toBe(missing);
+  expect(deletion).toHaveBeenLastCalledWith('private-note', 'other-token');
+});
+
+it('refreshes notes and highlights when a DELETE retry returns 404 after a lost response', async () => {
+  const { Wrapper } = notesSession();
+  let exists = true;
+  const lostResponse = new Error('DELETE response lost');
+  const missing = Object.assign(new Error('Note missing'), { status: 404 });
+  const deletion = vi.spyOn(NotesClient.prototype, 'deleteNote').mockImplementation(async () => {
+    if (!exists) throw missing;
+    exists = false;
+    throw lostResponse;
+  });
+  const readNotes = vi.spyOn(NotesClient.prototype, 'getNotes').mockImplementation(async () => ({
+    data: exists ? privatePage.data : [],
+    next_page_token: null,
+  }));
+  const readHighlights = vi.spyOn(HighlightsClient.prototype, 'getHighlights').mockResolvedValue({
+    data: [],
+    next_page_token: null,
+  });
+  const { result } = renderHook(
+    () => ({
+      notes: useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }),
+      highlights: useHighlights({ version_id: 111, passage_id: 'JHN.1' }),
+      delete: useDeleteNote(),
+    }),
+    { wrapper: Wrapper },
+  );
+  await waitFor(() => expect(result.current.notes.notes).toEqual(privatePage.data));
+  await waitFor(() => expect(result.current.highlights.highlights).not.toBeNull());
+
+  await act(async () => {
+    await expect(result.current.delete('private-note', 'notes-token')).rejects.toBe(lostResponse);
+  });
+  expect(result.current.notes.notes).toEqual(privatePage.data);
+  expect(readNotes).toHaveBeenCalledTimes(1);
+  expect(readHighlights).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    await expect(result.current.delete('private-note', 'notes-token')).resolves.toBeUndefined();
+  });
+  await waitFor(() => expect(result.current.notes.notes).toEqual([]));
+  await waitFor(() => expect(readHighlights).toHaveBeenCalledTimes(2));
+  expect(readNotes).toHaveBeenCalledTimes(2);
+  expect(deletion).toHaveBeenCalledTimes(2);
+
+  const forbidden = Object.assign(new Error('Notes access denied'), { status: 403 });
+  deletion.mockRejectedValueOnce(forbidden);
+  await act(async () => {
+    await expect(result.current.delete('private-note', 'notes-token')).rejects.toBe(forbidden);
+  });
+  expect(readNotes).toHaveBeenCalledTimes(2);
+  expect(readHighlights).toHaveBeenCalledTimes(2);
+});
 
 it.each([401, 403])('discards a %s snapshot until an explicit fresh read', async (status) => {
   const { client, Wrapper } = notesSession();
