@@ -47,16 +47,15 @@ function intersects(cues: Cue[], start: number, end: number): boolean {
 const MAX_CUE_SEARCH_STATES = 4096;
 
 function coverVerses(cues: Cue[], requested: readonly number[], outside: Cue[]): Cue[] | null {
-  const covered = new Set(cues.flatMap(({ verses }) => verses));
-  if (!requested.every((verse) => covered.has(verse))) return null;
-
-  const byFirstVerse = new Map<number, number[]>();
-  cues.forEach(({ verses: [first] }, index) => {
-    if (first === undefined) return;
-    const indices = byFirstVerse.get(first) ?? [];
-    indices.push(index);
-    byFirstVerse.set(first, indices);
+  const byVerse = new Map<number, number[]>();
+  cues.forEach(({ verses }, index) => {
+    for (const verse of verses) {
+      const indices = byVerse.get(verse) ?? [];
+      indices.push(index);
+      byVerse.set(verse, indices);
+    }
   });
+  if (!requested.every((verse) => byVerse.has(verse))) return null;
 
   const failed = new Set<string>();
   function search(remaining: readonly number[], previousIndex: number): Cue[] | null {
@@ -66,9 +65,9 @@ function coverVerses(cues: Cue[], requested: readonly number[], outside: Cue[]):
     if (failed.has(key) || failed.size >= MAX_CUE_SEARCH_STATES) return null;
 
     const previous = cues[previousIndex]?.timing;
-    for (const index of byFirstVerse.get(first) ?? []) {
+    for (const index of byVerse.get(first) ?? []) {
       const cue = cues[index];
-      if (!cue || !cue.verses.every((verse) => remaining.includes(verse))) continue;
+      if (!cue) continue;
       if (previous) {
         if (cue.timing.start_ms < previous.start_ms || cue.timing.end_ms <= previous.end_ms)
           continue;

@@ -1,10 +1,11 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import {
   AudioBiblesClient,
   parseUsfmReference,
   type AudioBible,
+  type AudioBibleChapter,
   type UsfmReference,
 } from '@youversion/platform-core';
 import { resolveAudioBibleClip, type AudioBibleClip } from './internal/audio-bible-clip';
@@ -42,16 +43,21 @@ async function findClip(
   candidates: readonly string[],
   supportsHls: boolean,
 ): Promise<ResolvedAudioBibleClip | null> {
+  let failure: Error | undefined;
   for (const id of candidates) {
+    let chapter: AudioBibleChapter | null;
     try {
-      const chapter = await client.getChapter(id, reference.book, reference.chapter);
-      if (!chapter) continue;
-      const clip = resolveAudioBibleClip(reference, chapter, supportsHls);
-      if (clip) return { ...clip, recordingId: id };
-    } catch {
-      // An unavailable or invalid recording must not rule out the next candidate.
+      chapter = await client.getChapter(id, reference.book, reference.chapter);
+    } catch (error) {
+      failure ??= error instanceof Error ? error : new Error('Audio Bible chapter request failed');
+      continue;
     }
+    if (!chapter) continue;
+    const clip = resolveAudioBibleClip(reference, chapter, supportsHls);
+    if (clip) return { ...clip, recordingId: id };
   }
+  // An incomplete lookup needs the query's error-only reconnect recovery.
+  if (failure) throw failure;
   return null;
 }
 
@@ -94,5 +100,16 @@ export function useAudioBibleClip(
         : Promise.resolve(null),
     { enabled: enabled && candidates.length > 0, keepPreviousData: false },
   );
-  return catalog.data ? clip : { ...catalog, data: null };
+  const { refetch: refetchCatalog } = catalog;
+  const { refetch: refetchClip } = clip;
+  const refetch = useCallback(() => {
+    refetchCatalog();
+    refetchClip();
+  }, [refetchCatalog, refetchClip]);
+  return {
+    data: clip.data,
+    loading: catalog.loading || clip.loading,
+    error: catalog.error ?? clip.error,
+    refetch,
+  };
 }
