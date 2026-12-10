@@ -10,6 +10,14 @@ affected.
 Generated from the per-package changelogs by `scripts/build-root-changelog.mjs` — edit those,
 or the changeset, rather than this file.
 
+## 3.3.1
+
+### Patch Changes
+
+- _(@youversion/platform-react-ui)_ 40520fb: The verse shown above its footnotes now paints the words of Jesus red, as the Swift SDK does: `#94000C` in the light theme and `#E4BFC2` in the dark theme. This applies to the footnote popover and to `FootnoteContent` rendered in your own drawer through `onFootnotePress`. The footnote notes keep the text color.
+
+- _(@youversion/platform-react-ui)_ 3c43498: Sync localization from platform-localization (86791d5): update 1 keys in en.
+
 ## 3.3.0
 
 ### Minor Changes

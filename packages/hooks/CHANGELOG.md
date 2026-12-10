@@ -1,5 +1,11 @@
 # @youversion/platform-react-hooks
 
+## 3.3.1
+
+### Patch Changes
+
+- @youversion/platform-core@3.3.1
+
 ## 3.3.0
 
 ### Minor Changes
