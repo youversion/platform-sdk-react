@@ -99,7 +99,7 @@ export function createBibleCardPlayback(
   function unavailable() {
     if (phase === 'idle') return;
     const error = media.error;
-    const retryable = error !== null && error.code === error.MEDIA_ERR_NETWORK;
+    const retryable = !!error && error.code === error.MEDIA_ERR_NETWORK;
     stop();
     if (!retryable) report('unavailable');
   }
