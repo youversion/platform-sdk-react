@@ -124,7 +124,12 @@ it('skips partial coverage and known out-of-range cues before choosing a recordi
           verseNine,
         ]);
       }
-      return chapter([verseEight, verseNine]);
+      return chapter([
+        verseEight,
+        verseNine,
+        { passage_id: 'GEN.1.8-10', start_ms: 1000, end_ms: 6000 },
+        { passage_id: 'GEN.1.10', start_ms: 5000, end_ms: 6000 },
+      ]);
     }),
   );
   renderCards(<Card reference="GEN.1.8-9" />);

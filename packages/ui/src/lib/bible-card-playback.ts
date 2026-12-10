@@ -84,6 +84,7 @@ export function createBibleCardPlayback(
   }
 
   function mediaPlayed() {
+    if (media.paused) return;
     if (phase === 'paused' && playingInDocument.get(document) === stop) {
       phase = 'playing';
       const event = started ? 'resumed' : 'started';
@@ -97,8 +98,10 @@ export function createBibleCardPlayback(
 
   function unavailable() {
     if (phase === 'idle') return;
+    const error = media.error;
+    const retryable = error !== null && error.code === error.MEDIA_ERR_NETWORK;
     stop();
-    report('unavailable');
+    if (!retryable) report('unavailable');
   }
 
   function toggle() {
@@ -144,7 +147,7 @@ export function createBibleCardPlayback(
 
   media.addEventListener('timeupdate', updatePosition);
   media.addEventListener('pause', mediaPaused);
-  media.addEventListener('play', mediaPlayed);
+  media.addEventListener('playing', mediaPlayed);
   media.addEventListener('ended', complete);
   media.addEventListener('error', unavailable);
   window?.addEventListener('pagehide', stop);
@@ -154,7 +157,7 @@ export function createBibleCardPlayback(
     dispose(): void {
       media.removeEventListener('timeupdate', updatePosition);
       media.removeEventListener('pause', mediaPaused);
-      media.removeEventListener('play', mediaPlayed);
+      media.removeEventListener('playing', mediaPlayed);
       media.removeEventListener('ended', complete);
       media.removeEventListener('error', unavailable);
       window?.removeEventListener('pagehide', stop);

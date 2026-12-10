@@ -100,13 +100,27 @@ export function resolveAudioBibleClip(
   const timings = chapter.timings
     .map((timing) => parseCue(timing, reference, chapter.duration_ms))
     .filter((cue) => cue !== null);
-  const outside = timings.filter(({ verses }) =>
-    verses.some((verse) => !reference.verses.includes(verse)),
+  const requested = new Set(reference.verses);
+  const separateOutside = timings.filter(({ verses }) =>
+    verses.every((verse) => !requested.has(verse)),
+  );
+  const outside = timings.filter(({ timing, verses }) =>
+    verses.some((verse) => {
+      if (requested.has(verse)) return false;
+      // A precise outside cue locates that verse within an overlapping aggregate cue.
+      return !separateOutside.some(
+        (cue) =>
+          cue.timing !== timing &&
+          cue.verses.includes(verse) &&
+          cue.timing.start_ms >= timing.start_ms &&
+          cue.timing.end_ms <= timing.end_ms,
+      );
+    }),
   );
   const startsAtBeginning = reference.verses[0] === 1;
   const cues = timings
     .filter(({ timing, verses }) => {
-      if (verses.some((verse) => !reference.verses.includes(verse))) return false;
+      if (verses.some((verse) => !requested.has(verse))) return false;
       const start = startsAtBeginning && verses[0] === 1 ? 0 : timing.start_ms;
       return !intersects(outside, start, timing.end_ms);
     })

@@ -19,7 +19,7 @@ export type BibleCardAudioOptions = Readonly<{
   progressColor?: string;
   progressTrackColor?: string;
   onStart?: () => void;
-  /** Called when playback pauses, completes, or loses ownership. */
+  /** Called when active playback pauses, completes, or loses ownership. */
   onStop?: () => void;
 }>;
 
