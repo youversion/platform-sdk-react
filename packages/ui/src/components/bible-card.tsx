@@ -1,7 +1,12 @@
 'use client';
 
 import { useRef, type CSSProperties } from 'react';
-import { usePassage, useVersion, useTheme } from '@youversion/platform-react-hooks';
+import {
+  usePassage,
+  useVersion,
+  useTheme,
+  type AudioBibleSelection,
+} from '@youversion/platform-react-hooks';
 import {
   DEFAULT_LICENSE_FREE_BIBLE_VERSION,
   getPassageAttribution,
@@ -14,6 +19,7 @@ import { BibleTextView, type FootnoteData } from './verse';
 import { BibleAppLogoLockup } from './bible-app-logo-lockup';
 import { BibleVersionPicker, type BibleVersionPickerPressData } from './bible-version-picker';
 import { Button } from './ui/button';
+import { BibleCardAudio, type BibleCardAudioOptions } from './bible-card-audio';
 import { useControllableState } from '@radix-ui/react-use-controllable-state';
 import { UNTITLED_SERIF_FONT } from '@/lib/verse-html-utils';
 import { useDelayedLoading } from '@/lib/use-delayed-loading';
@@ -24,6 +30,8 @@ import { useInterfaceDirection } from '@/lib/direction';
 import { useResolvedScriptureDirection } from '@/lib/scripture-direction';
 import { ReuseShadowBoundary, ShadowIsolationBoundary } from '@/lib/shadow-isolation';
 import { useHighlightsControlledLatch } from '@/lib/use-highlights-controlled-latch';
+
+export type { AudioBibleSelection, BibleCardAudioOptions };
 
 type PassageResult = ReturnType<typeof usePassage>;
 type VersionResult = ReturnType<typeof useVersion>;
@@ -36,6 +44,13 @@ export type BibleCardProps = {
   background?: 'light' | 'dark';
   showVersionPicker?: boolean;
   onVersionPickerPress?: (data: BibleVersionPickerPressData) => void;
+  /**
+   * Opt in to Audio Bible playback for the displayed verse or verse range.
+   * Set to false when leaving a host screen that keeps this card mounted.
+   */
+  audio?: boolean | BibleCardAudioOptions;
+  /** Filter or reorder the complete catalog each time the card looks up audio. */
+  audioBibleSelection?: AudioBibleSelection;
   onFootnotePress?: (data: FootnoteData) => void;
   /**
    * When provided (including `[]`), paints these highlights on the card
@@ -199,6 +214,8 @@ function BibleCardImplementation({
   onVersionChange,
   background,
   showVersionPicker = false,
+  audio,
+  audioBibleSelection,
   onVersionPickerPress,
   onFootnotePress,
   highlights,
@@ -237,6 +254,17 @@ function BibleCardImplementation({
 
   const providerTheme = useTheme();
   const theme = background || providerTheme;
+
+  const versionPicker = showVersionPicker ? (
+    <ReuseShadowBoundary>
+      <BibleCardVersionPicker
+        versionId={versionNum}
+        onVersionChange={setVersionNum}
+        theme={theme}
+        onVersionPickerPress={onVersionPickerPress}
+      />
+    </ReuseShadowBoundary>
+  ) : null;
 
   const isRefetching = passageLoading && passage !== null;
   const showSpinner = useDelayedLoading(isRefetching);
@@ -290,16 +318,19 @@ function BibleCardImplementation({
             The picker stays available during an error. A 404 means the passage
             is not in the selected version, so switching versions is the fix.
           */}
-          {showVersionPicker ? (
-            <ReuseShadowBoundary>
-              <BibleCardVersionPicker
-                versionId={versionNum}
-                onVersionChange={setVersionNum}
+          {audio && passage && !passageLoading && !passageError ? (
+            <div className="yv:ms-auto yv:flex yv:items-center yv:gap-2 yv:empty:hidden">
+              <BibleCardAudio
+                reference={{ passageId: reference, versionId: versionNum }}
+                options={audio === true ? {} : audio}
+                selection={audioBibleSelection}
                 theme={theme}
-                onVersionPickerPress={onVersionPickerPress}
               />
-            </ReuseShadowBoundary>
-          ) : null}
+              {versionPicker}
+            </div>
+          ) : (
+            versionPicker
+          )}
         </div>
 
         <AnimatedHeight>

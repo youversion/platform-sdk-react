@@ -1,0 +1,96 @@
+'use client';
+
+import { useMemo } from 'react';
+import {
+  AudioBiblesClient,
+  parseUsfmReference,
+  type AudioBible,
+  type UsfmReference,
+} from '@youversion/platform-core';
+import { resolveAudioBibleClip, type AudioBibleClip } from './internal/audio-bible-clip';
+import { useApiClient } from './internal/useApiClient';
+import { useQueryKeyBase } from './internal/useQueryKeyBase';
+import { useApiData } from './useApiData';
+
+export type AudioBibleReference = Readonly<{ passageId: string; versionId: number }>;
+
+/** Return a subset of the catalog in playback preference order. The catalog is in server order. */
+export type AudioBibleSelection = (
+  reference: AudioBibleReference,
+  recordings: readonly AudioBible[],
+) => readonly AudioBible[];
+
+async function loadCatalog(client: AudioBiblesClient, versionId: number): Promise<AudioBible[]> {
+  const recordings: AudioBible[] = [];
+  const seen = new Set<string>();
+  let token: string | null = null;
+  do {
+    const page = await client.getAudioBibles({ bible_id: versionId, page_token: token });
+    recordings.push(...page.data);
+    token = page.next_page_token ?? null;
+    if (token && seen.has(token)) throw new Error('Repeated Audio Bible catalog page token');
+    if (token) seen.add(token);
+  } while (token);
+  return recordings;
+}
+
+async function findClip(
+  client: AudioBiblesClient,
+  reference: UsfmReference,
+  candidates: readonly string[],
+  supportsHls: boolean,
+): Promise<AudioBibleClip | null> {
+  for (const id of candidates) {
+    try {
+      const chapter = await client.getChapter(id, reference.book, reference.chapter);
+      if (!chapter) continue;
+      const clip = resolveAudioBibleClip(reference, chapter, supportsHls);
+      if (clip) return clip;
+    } catch {
+      // An unavailable or invalid recording must not rule out the next candidate.
+    }
+  }
+  return null;
+}
+
+function selectCandidates(
+  catalog: readonly AudioBible[] | null,
+  passageId: string,
+  versionId: number,
+  select: AudioBibleSelection | undefined,
+): string[] {
+  if (!catalog) return [];
+  const allowed = new Set(catalog.map(({ id }) => id));
+  const selected = select ? select({ passageId, versionId }, catalog) : catalog;
+  return [...new Set(selected.map(({ id }) => id).filter((id) => allowed.has(id)))];
+}
+
+/** Resolves a playable clip for a verse or verse range using the app's Audio Bible catalog. */
+export function useAudioBibleClip(
+  { passageId, versionId }: AudioBibleReference,
+  options: { enabled: boolean; supportsHls: boolean; select?: AudioBibleSelection },
+): AudioBibleClip | null {
+  const apiClient = useApiClient();
+  const client = useMemo(() => new AudioBiblesClient(apiClient), [apiClient]);
+  const keyBase = useQueryKeyBase();
+  const reference = parseUsfmReference(passageId);
+  const enabled = options.enabled && !!reference?.verses.length;
+  const { data: catalog } = useApiData(
+    [...keyBase, 'audioBibleCatalog', versionId],
+    () => loadCatalog(client, versionId),
+    { enabled, keepPreviousData: false },
+  );
+  const candidates = useMemo(
+    () => selectCandidates(catalog, passageId, versionId, options.select),
+    [catalog, passageId, versionId, options.select],
+  );
+  const { data: clip } = useApiData(
+    [...keyBase, 'audioBibleClip', versionId, passageId, options.supportsHls, ...candidates],
+    () =>
+      reference
+        ? findClip(client, reference, candidates, options.supportsHls)
+        : Promise.resolve(null),
+    { enabled: enabled && candidates.length > 0, keepPreviousData: false },
+  );
+  return clip;
+}
