@@ -58,6 +58,7 @@ const draftSchema = z.object({
     z.object({ text: z.boolean(), visibility: z.boolean(), color: z.boolean() }),
   ),
   sourceSelection: z.optional(selectionSchema),
+  backToComposer: z.optional(z.boolean()),
   // Preserve the initial color through draft recovery so it is not an edit.
   initialColor: z.optional(z.nullable(NoteColorSchema)),
   initialColors: z.optional(z.array(NoteColorSchema)),
@@ -138,16 +139,37 @@ function restartDeletedNoteDraft(draft: NoteDraft | null, noteId: string, accoun
 type Flow = {
   draft: NoteDraft;
   phase: 'authorize' | 'redirect' | 'compose' | 'save';
+  returnView?: NoteReturnView;
   failed?: boolean;
   editing?: boolean;
   deniedToken?: string;
 };
 
-type OpenNoteOptions = {
-  source: 'save' | 'history';
+export type NoteReturnView = { noteId: string; view: 'composer' | 'history' };
+
+type NoteInitialColors = {
   initialColor?: NoteDraftFields['color'];
   initialColors?: string[];
 };
+
+type OpenNoteOptions = NoteInitialColors & { source: 'save' | 'history' };
+
+function createPristineDraft(
+  selection: NoteSelection,
+  ownerId: NoteDraft['ownerId'],
+  { initialColor = null, initialColors = [] }: NoteInitialColors,
+): NoteDraft {
+  return {
+    selection: selectionSchema.parse(selection),
+    ownerId,
+    requestId: crypto.randomUUID(),
+    text: '',
+    visibility: 'private',
+    color: initialColor,
+    initialColor,
+    initialColors,
+  };
+}
 
 type UseBibleReaderNoteResult = {
   flow: Flow | null;
@@ -166,6 +188,7 @@ type UseBibleReaderNoteResult = {
   authorize: () => Promise<void>;
   cancelAuthorization: () => void;
   change: (fields: Partial<NoteDraftFields>) => void;
+  backFromEdit: (colors: NoteInitialColors) => void;
   dismiss: (intent: 'cancel' | 'discard') => void;
   save: () => Promise<void>;
 };
@@ -477,16 +500,7 @@ export function useBibleReaderNote({
     setAuthorizationFailed(false);
     const draft = reusableDraft
       ? { ...retained, ownerId: retained.ownerId ?? account }
-      : {
-          selection: selectionSchema.parse(selection),
-          ownerId: account,
-          requestId: crypto.randomUUID(),
-          text: '',
-          visibility: 'private' as const,
-          color: initialColor,
-          initialColor,
-          initialColors,
-        };
+      : createPristineDraft(selection, account, { initialColor, initialColors });
     show({ phase: token ? 'compose' : 'authorize', draft });
     if (!token && account) void authorize();
   }
@@ -519,6 +533,8 @@ export function useBibleReaderNote({
         ownerId: account,
         requestId: crypto.randomUUID(),
         original,
+        // A sign-in round trip can restore the edit in a new Reader.
+        backToComposer: active && active.returnView?.view !== 'history' ? true : undefined,
         text,
         visibility,
         color,
@@ -630,7 +646,7 @@ export function useBibleReaderNote({
     const isCurrent = () => currentFlow.current === active && isSameAccount();
     function requestAuthorization(): DeleteNoteOutcome {
       if (!latest.current.canAuthorize || !isCurrent()) return 'failed';
-      if (!active) edit(note, selection, source);
+      if (!active || active.returnView?.view === 'history') edit(note, selection, source);
       const pending = currentFlow.current;
       if (!pending) return 'failed';
       // OAuth can remount the Reader. Restore the composer, then require a fresh confirmation.
@@ -671,11 +687,24 @@ export function useBibleReaderNote({
     }
   }
 
+  function backFromEdit(colors: NoteInitialColors) {
+    const active = currentFlow.current;
+    if (active?.phase !== 'compose' || !active.draft.original) return;
+    const { original, ownerId, backToComposer } = active.draft;
+    show({
+      phase: 'compose',
+      returnView: { noteId: original.id, view: backToComposer ? 'composer' : 'history' },
+      draft: createPristineDraft(noteSourceSelection(active.draft), ownerId, colors),
+    });
+  }
+
   function dismiss(intent: 'cancel' | 'discard') {
     const active = currentFlow.current;
     if (active?.phase !== 'compose') return;
     // A pristine create still ties its verse selection to the signed-in account.
-    if (intent === 'cancel' && !active.draft.original) retainDraft(active.draft);
+    if (intent === 'cancel' && !active.draft.original && active.returnView?.view !== 'history') {
+      retainDraft(active.draft);
+    }
     if (!retainedDraft.current) draftAuthorizationState.current = null;
     show(null);
   }
@@ -859,6 +888,7 @@ export function useBibleReaderNote({
     authorize,
     cancelAuthorization,
     change,
+    backFromEdit,
     dismiss,
     save,
   };
