@@ -275,6 +275,11 @@ export const SettingsCloseShowsFocusThroughToolbar: Story = {
       await expect(root.activeElement).toBe(closeButton);
     });
     const focusedIndicator = await waitFor(async () => {
+      // CI WebKit can stall the popover fade and focus-ring transition past the
+      // waitFor window, so assert the settled styles rather than racing them.
+      for (const animation of root.getAnimations()) {
+        if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
+      }
       await expect(root.activeElement).toBe(closeButton);
       await expect(closeButton).toBeVisible();
       await expect(closeButton.matches(':focus-visible')).toBe(true);
