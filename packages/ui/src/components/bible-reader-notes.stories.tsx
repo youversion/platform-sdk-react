@@ -792,7 +792,9 @@ export const EditsSavedNote: Story = {
     await userEvent.click(history.getByRole('button', { name: editRangeNoteName }));
     const unchanged = within(await overlays.findByRole('dialog', { name: 'John 1:1-2,4' }));
     await expect(unchanged.getByRole('textbox')).toHaveValue('Updated note text');
-    await expect(unchanged.getByRole('button', { name: english.notesDelete })).toBeVisible();
+    await waitFor(() =>
+      expect(unchanged.getByRole('button', { name: english.notesDelete })).toBeVisible(),
+    );
 
     getWorker().use(
       http.get('*/v1/notes', () => HttpResponse.json({ data: [] })),
