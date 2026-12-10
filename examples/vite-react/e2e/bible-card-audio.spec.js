@@ -91,8 +91,25 @@ test('plays the card range from its cue and stops on clip end or navigation', as
     media.evaluate((element) => ({ current: element.currentTime, paused: element.paused }));
 
   await expect(play).toBeVisible();
+  const picker = page.getByRole('button', { name: 'Change Bible version' });
+  const pickerStyle = await picker.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, color: style.color, height: style.height };
+  });
+  await expect(play).toHaveCSS('height', pickerStyle.height);
+  await expect(play).toHaveCSS('background-color', pickerStyle.background);
+  await expect(play).toHaveCSS('color', pickerStyle.color);
+  const playBox = await play.boundingBox();
+  const pickerBox = await picker.boundingBox();
+  expect(Math.abs(pickerBox.x - playBox.x - playBox.width - 8)).toBeLessThan(1);
   await page.screenshot({ path: testInfo.outputPath('bible-card-audio-default.png') });
   await play.click();
+  const track = pause.locator('circle').first();
+  const ring = pause.locator('circle').last();
+  await expect(track).toHaveCSS('stroke', 'rgb(224, 222, 222)');
+  await expect(ring).toHaveCSS('stroke', 'rgb(242, 59, 34)');
+  await expect(ring).toHaveAttribute('stroke-width', '2');
+  await expect(pause).toHaveCSS('transition-property', 'none');
   await expect.poll(async () => (await clock()).current).toBeGreaterThan(0);
   expect((await clock()).current).toBeLessThan(1.5);
   await pause.click();
@@ -101,20 +118,53 @@ test('plays the card range from its cue and stops on clip end or navigation', as
   await play.click();
   await expect.poll(async () => (await clock()).current).toBeGreaterThan(pausedAt);
 
-  await page.getByRole('radio', { name: /Genesis 1:8.9/ }).click();
+  await page.getByRole('combobox', { name: 'Passage' }).selectOption('GEN.1.8-9');
   await expect(play).toBeVisible();
   await expect(media).not.toHaveAttribute('src');
-  await page.getByRole('radio', { name: 'Custom colors' }).click();
   await page.getByRole('radio', { name: 'Hidden' }).click();
   await page.getByRole('radio', { name: 'Dark', exact: true }).click();
-
   await play.click();
-  await expect.poll(async () => (await clock()).current).toBeGreaterThan(2.5);
+  await expect(track).toHaveCSS('stroke', 'rgb(79, 77, 77)');
+  await expect(ring).toHaveCSS('stroke', 'rgb(242, 59, 34)');
+  await pause.click();
+
+  await page.getByRole('radio', { name: 'Custom colors' }).click();
+  await page.getByRole('radio', { name: 'Light', exact: true }).click();
+  await expect(play).toHaveCSS('background-color', 'rgb(58, 49, 100)');
+  // Reset the paused clip before observing the next fresh seek.
+  await page.getByRole('combobox', { name: 'Passage' }).selectOption('JHN.1.1');
+  await page.getByRole('combobox', { name: 'Passage' }).selectOption('GEN.1.8-9');
+  await expect(play).toBeVisible();
+  await page.getByRole('radio', { name: 'Dark', exact: true }).click();
+
+  await media.evaluate((element) => {
+    const pauseMedia = element.pause.bind(element);
+    element.pause = () => {
+      element.dataset.pausedAt = String(element.currentTime);
+      pauseMedia();
+    };
+    element.addEventListener(
+      'playing',
+      () => {
+        element.dataset.startedAt = String(element.currentTime);
+      },
+      { once: true },
+    );
+  });
+  await play.click();
+  await expect
+    .poll(async () => Number(await media.getAttribute('data-started-at')))
+    .toBeGreaterThanOrEqual(2.5);
+  expect(Number(await media.getAttribute('data-started-at'))).toBeLessThan(2.75);
   await expect(page.getByRole('progressbar', { name: 'Playback progress' })).toBeAttached();
   await expect(pause).toHaveCSS('background-color', 'rgb(58, 49, 100)');
   await expect(pause).toHaveCSS('color', 'rgb(255, 246, 196)');
+  await expect(track).toHaveCSS('stroke', 'rgb(113, 99, 138)');
+  await expect(ring).toHaveCSS('stroke', 'rgb(255, 197, 81)');
   await page.screenshot({ path: testInfo.outputPath('bible-card-audio-custom.png') });
   await expect(play).toBeVisible({ timeout: 5000 });
+  expect(Number(await media.getAttribute('data-paused-at'))).toBeGreaterThanOrEqual(5.5);
+  expect(Number(await media.getAttribute('data-paused-at'))).toBeLessThan(5.8);
   await expect(media).not.toHaveAttribute('src');
 
   await play.click();

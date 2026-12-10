@@ -1,5 +1,7 @@
-type Clip = Readonly<{ url: string; start: number; end: number }>;
-type PlaybackEvent = 'started' | 'paused' | 'resumed' | 'completed' | 'stopped';
+import type { ResolvedAudioBibleClip } from '@youversion/platform-react-hooks';
+
+type Clip = Pick<ResolvedAudioBibleClip, 'url' | 'start' | 'end'>;
+type PlaybackEvent = 'started' | 'paused' | 'resumed' | 'completed' | 'stopped' | 'unavailable';
 type PlaybackState = Readonly<{ playing: boolean; progress: number | null }>;
 
 type PlaybackSession = { toggle: () => void; dispose: () => void };
@@ -28,6 +30,7 @@ export function createBibleCardPlayback(
 
   function finish(event: 'completed' | 'stopped') {
     if (phase === 'idle') return;
+    const wasPlaying = phase === 'playing';
     phase = 'idle';
     revision++;
     cancelFrame();
@@ -38,7 +41,7 @@ export function createBibleCardPlayback(
     update(idle);
     if (started) {
       started = false;
-      report(event);
+      if (wasPlaying) report(event);
     }
   }
 
@@ -66,24 +69,53 @@ export function createBibleCardPlayback(
     finish('completed');
   }
 
+  function paused(fromControl = false) {
+    if (phase !== 'playing' || media.ended) return;
+    phase = 'paused';
+    revision++;
+    cancelFrame();
+    if (fromControl) media.pause();
+    update(idle);
+    if (started) report('paused');
+  }
+
+  function mediaPaused() {
+    if (media.paused) paused();
+  }
+
+  function mediaPlayed() {
+    if (phase === 'paused' && playingInDocument.get(document) === stop) {
+      phase = 'playing';
+      const event = started ? 'resumed' : 'started';
+      started = true;
+      tick();
+      if (phase === 'playing') report(event);
+    } else if (phase === 'idle') {
+      media.pause();
+    }
+  }
+
+  function unavailable() {
+    if (phase === 'idle') return;
+    stop();
+    report('unavailable');
+  }
+
   function toggle() {
     if (phase === 'playing') {
-      phase = 'paused';
-      revision++;
-      cancelFrame();
-      media.pause();
-      update(idle);
-      if (started) report('paused');
+      paused(true);
       return;
     }
 
     const isFresh = phase === 'idle';
-    if (isFresh) {
-      playingInDocument.get(document)?.();
-      playingInDocument.set(document, stop);
-    }
     phase = 'playing';
     const attempt = ++revision;
+    if (isFresh) {
+      const previous = playingInDocument.get(document);
+      playingInDocument.set(document, stop);
+      previous?.();
+      if (attempt !== revision) return;
+    }
     update({ playing: true, progress: 0 });
 
     try {
@@ -97,8 +129,13 @@ export function createBibleCardPlayback(
         started = true;
         tick();
         if (phase === 'playing') report(event);
-      }, () => {
-        if (attempt === revision) stop();
+      }, (error: DOMException) => {
+        if (attempt !== revision) return;
+        if (media.error || (error instanceof DOMException && error.name === 'NotSupportedError')) {
+          unavailable();
+        } else {
+          stop();
+        }
       });
     } catch {
       stop();
@@ -106,16 +143,20 @@ export function createBibleCardPlayback(
   }
 
   media.addEventListener('timeupdate', updatePosition);
+  media.addEventListener('pause', mediaPaused);
+  media.addEventListener('play', mediaPlayed);
   media.addEventListener('ended', complete);
-  media.addEventListener('error', stop);
+  media.addEventListener('error', unavailable);
   window?.addEventListener('pagehide', stop);
 
   return {
     toggle,
     dispose(): void {
       media.removeEventListener('timeupdate', updatePosition);
+      media.removeEventListener('pause', mediaPaused);
+      media.removeEventListener('play', mediaPlayed);
       media.removeEventListener('ended', complete);
-      media.removeEventListener('error', stop);
+      media.removeEventListener('error', unavailable);
       window?.removeEventListener('pagehide', stop);
       stop();
     },

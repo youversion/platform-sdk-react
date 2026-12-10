@@ -12,6 +12,8 @@ import { useApiClient } from './internal/useApiClient';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
 import { useApiData } from './useApiData';
 
+export type ResolvedAudioBibleClip = AudioBibleClip & Readonly<{ recordingId: string }>;
+
 export type AudioBibleReference = Readonly<{ passageId: string; versionId: number }>;
 
 /** Return a subset of the catalog in playback preference order. The catalog is in server order. */
@@ -39,13 +41,13 @@ async function findClip(
   reference: UsfmReference,
   candidates: readonly string[],
   supportsHls: boolean,
-): Promise<AudioBibleClip | null> {
+): Promise<ResolvedAudioBibleClip | null> {
   for (const id of candidates) {
     try {
       const chapter = await client.getChapter(id, reference.book, reference.chapter);
       if (!chapter) continue;
       const clip = resolveAudioBibleClip(reference, chapter, supportsHls);
-      if (clip) return clip;
+      if (clip) return { ...clip, recordingId: id };
     } catch {
       // An unavailable or invalid recording must not rule out the next candidate.
     }
@@ -69,22 +71,22 @@ function selectCandidates(
 export function useAudioBibleClip(
   { passageId, versionId }: AudioBibleReference,
   options: { enabled: boolean; supportsHls: boolean; select?: AudioBibleSelection },
-): AudioBibleClip | null {
+): ReturnType<typeof useApiData<ResolvedAudioBibleClip | null>> {
   const apiClient = useApiClient();
   const client = useMemo(() => new AudioBiblesClient(apiClient), [apiClient]);
   const keyBase = useQueryKeyBase();
   const reference = parseUsfmReference(passageId);
   const enabled = options.enabled && !!reference?.verses.length;
-  const { data: catalog } = useApiData(
+  const catalog = useApiData(
     [...keyBase, 'audioBibleCatalog', versionId],
     () => loadCatalog(client, versionId),
     { enabled, keepPreviousData: false },
   );
   const candidates = useMemo(
-    () => selectCandidates(catalog, passageId, versionId, options.select),
-    [catalog, passageId, versionId, options.select],
+    () => selectCandidates(catalog.data, passageId, versionId, options.select),
+    [catalog.data, passageId, versionId, options.select],
   );
-  const { data: clip } = useApiData(
+  const clip = useApiData(
     [...keyBase, 'audioBibleClip', versionId, passageId, options.supportsHls, ...candidates],
     () =>
       reference
@@ -92,5 +94,5 @@ export function useAudioBibleClip(
         : Promise.resolve(null),
     { enabled: enabled && candidates.length > 0, keepPreviousData: false },
   );
-  return clip;
+  return catalog.data ? clip : { ...catalog, data: null };
 }

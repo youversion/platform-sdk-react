@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   useAudioBibleClip,
   type AudioBibleReference,
   type AudioBibleSelection,
+  type ResolvedAudioBibleClip,
 } from '@youversion/platform-react-hooks';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
@@ -26,32 +27,36 @@ export function BibleCardAudio({
   reference,
   options,
   selection,
-  theme,
 }: {
   reference: AudioBibleReference;
   options: BibleCardAudioOptions;
   selection?: AudioBibleSelection;
-  theme: 'light' | 'dark';
 }): React.ReactNode {
   const [supportsHls, setSupportsHls] = useState(false);
+  const [unavailable, setUnavailable] = useState<string[]>([]);
+  const select = useMemo<AudioBibleSelection | undefined>(() => {
+    if (!unavailable.length) return selection;
+    return (passage, catalog) =>
+      (selection?.(passage, catalog) ?? catalog).filter(({ id }) => !unavailable.includes(id));
+  }, [selection, unavailable]);
   useEffect(() => {
     setSupportsHls(!!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl'));
   }, []);
-  const clip = useAudioBibleClip(reference, { enabled: true, supportsHls, select: selection });
+  const { data: clip } = useAudioBibleClip(reference, {
+    enabled: true,
+    supportsHls,
+    select,
+  });
   if (!clip) return null;
 
   return (
     <AudioControl
-      key={JSON.stringify([
-        reference.versionId,
-        reference.passageId,
-        clip.url,
-        clip.start,
-        clip.end,
-      ])}
+      key={JSON.stringify([clip.recordingId, clip.url, clip.start, clip.end])}
       clip={clip}
       options={options}
-      theme={theme}
+      onUnavailable={() =>
+        setUnavailable((ids) => (ids.includes(clip.recordingId) ? ids : [...ids, clip.recordingId]))
+      }
     />
   );
 }
@@ -59,16 +64,16 @@ export function BibleCardAudio({
 function AudioControl({
   clip,
   options,
-  theme,
+  onUnavailable,
 }: {
-  clip: { url: string; start: number; end: number };
+  clip: ResolvedAudioBibleClip;
   options: BibleCardAudioOptions;
-  theme: 'light' | 'dark';
+  onUnavailable: () => void;
 }): React.ReactNode {
   const { t } = useTranslation(undefined, { i18n });
   const media = useRef<HTMLAudioElement>(null);
   const session = useRef<ReturnType<typeof createBibleCardPlayback>>(null);
-  const callbacks = useRef(options);
+  const callbacks = useRef({ options, onUnavailable });
   const [state, update] = useState<{ playing: boolean; progress: number | null }>({
     playing: false,
     progress: null,
@@ -76,8 +81,8 @@ function AudioControl({
   const { url, start, end } = clip;
 
   useEffect(() => {
-    callbacks.current = options;
-  }, [options]);
+    callbacks.current = { options, onUnavailable };
+  }, [options, onUnavailable]);
 
   useEffect(() => {
     if (!media.current) return;
@@ -86,8 +91,9 @@ function AudioControl({
       { url, start, end },
       update,
       (event) => {
-        if (event === 'started' || event === 'resumed') callbacks.current.onStart?.();
-        else callbacks.current.onStop?.();
+        if (event === 'started' || event === 'resumed') callbacks.current.options.onStart?.();
+        else if (event === 'unavailable') callbacks.current.onUnavailable();
+        else callbacks.current.options.onStop?.();
       },
     );
     session.current = playback;
@@ -99,7 +105,9 @@ function AudioControl({
 
   const style: CSSProperties = {
     backgroundColor: options.backgroundColor,
-    color: options.foregroundColor ?? (options.backgroundColor ? '#fff' : undefined),
+    color:
+      options.foregroundColor ??
+      (options.backgroundColor ? 'var(--yv-bible-card-audio-custom-foreground)' : undefined),
   };
 
   return (
@@ -120,11 +128,14 @@ function AudioControl({
             <rect x="9.5" y="2.5" width="3" height="11" rx="1" />
           </svg>
         ) : (
-          <span
-            aria-hidden="true"
-            className="yv:block yv:bg-current"
-            style={{ width: 15.4176, height: 15.4176, maskImage: `url("${playIcon}")` }}
-          />
+          <span aria-hidden="true" className="yv:relative yv:grid yv:place-items-center">
+            {/* A smaller triangle inside the design silhouette also works under image CSP. */}
+            <span className="yv:absolute yv:start-[5px] yv:top-[4.5px] yv:h-[6.5px] yv:w-[5.5px] yv:bg-current yv:[clip-path:polygon(0_0,100%_50%,0_100%)]" />
+            <span
+              className="yv:block yv:bg-current"
+              style={{ width: 15.4176, height: 15.4176, maskImage: `url("${playIcon}")` }}
+            />
+          </span>
         )}
         {state.progress !== null && (
           <svg
@@ -138,7 +149,7 @@ function AudioControl({
               r="17"
               fill="none"
               strokeWidth="2"
-              stroke={options.progressTrackColor ?? (theme === 'dark' ? '#4F4D4D' : '#E0DEDE')}
+              stroke={options.progressTrackColor ?? 'var(--yv-bible-card-audio-track)'}
             />
             <circle
               cx="18"
@@ -146,7 +157,7 @@ function AudioControl({
               r="17"
               fill="none"
               strokeWidth="2"
-              stroke={options.progressColor ?? '#F23B22'}
+              stroke={options.progressColor ?? 'var(--yv-bible-card-audio-progress)'}
               pathLength="100"
               strokeDasharray={`${state.progress * 100} 100`}
               transform="rotate(-90 18 18)"

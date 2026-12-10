@@ -9,7 +9,7 @@ export type AudioBibleClip = Readonly<{ url: string; start: number; end: number 
 
 type Cue = { timing: AudioBibleTiming; verses: number[] };
 
-function eligibleCue(
+function parseCue(
   timing: AudioBibleTiming,
   reference: UsfmReference,
   duration: number,
@@ -34,35 +34,46 @@ function eligibleCue(
     ) {
       return null;
     }
-    for (const verse of part.verses) {
-      if (!reference.verses.includes(verse)) return null;
-      verses.add(verse);
-    }
+    for (const verse of part.verses) verses.add(verse);
   }
   return { timing, verses: [...verses].sort((a, b) => a - b) };
 }
 
-function coverVerses(cues: Cue[], requested: readonly number[]): Cue[] | null {
-  const failed = new Set<string>();
-  function search(remaining: readonly number[], after: number): Cue[] | null {
-    if (!remaining.length) return [];
-    const key = `${after}:${remaining.join(',')}`;
-    if (failed.has(key)) return null;
+function intersects(cues: Cue[], start: number, end: number): boolean {
+  return start < end && cues.some(({ timing }) => timing.start_ms < end && timing.end_ms > start);
+}
 
-    const previous = cues[after];
-    for (const [index, cue] of cues.entries()) {
-      if (
-        cue.verses[0] !== remaining[0] ||
-        !cue.verses.every((verse) => remaining.includes(verse))
-      ) {
-        continue;
+// Alternative grouped cues can form many unusable combinations on malformed data.
+const MAX_CUE_SEARCH_STATES = 4096;
+
+function coverVerses(cues: Cue[], requested: readonly number[], outside: Cue[]): Cue[] | null {
+  const covered = new Set(cues.flatMap(({ verses }) => verses));
+  if (!requested.every((verse) => covered.has(verse))) return null;
+
+  const byFirstVerse = new Map<number, number[]>();
+  cues.forEach(({ verses: [first] }, index) => {
+    if (first === undefined) return;
+    const indices = byFirstVerse.get(first) ?? [];
+    indices.push(index);
+    byFirstVerse.set(first, indices);
+  });
+
+  const failed = new Set<string>();
+  function search(remaining: readonly number[], previousIndex: number): Cue[] | null {
+    const [first] = remaining;
+    if (first === undefined) return [];
+    const key = `${previousIndex}:${remaining.join(',')}`;
+    if (failed.has(key) || failed.size >= MAX_CUE_SEARCH_STATES) return null;
+
+    const previous = cues[previousIndex]?.timing;
+    for (const index of byFirstVerse.get(first) ?? []) {
+      const cue = cues[index];
+      if (!cue || !cue.verses.every((verse) => remaining.includes(verse))) continue;
+      if (previous) {
+        if (cue.timing.start_ms < previous.start_ms || cue.timing.end_ms <= previous.end_ms)
+          continue;
+        if (intersects(outside, previous.end_ms, cue.timing.start_ms)) continue;
       }
-      if (
-        previous &&
-        (cue.timing.start_ms < previous.timing.start_ms ||
-          cue.timing.end_ms <= previous.timing.end_ms)
-      )
-        continue;
       const tail = search(
         remaining.filter((verse) => !cue.verses.includes(verse)),
         index,
@@ -86,19 +97,29 @@ export function resolveAudioBibleClip(
     (supportsHls ? chapter.playback_sources.find(({ format }) => format === 'hls') : undefined);
   if (!source || !chapter.timings || !Number.isFinite(chapter.duration_ms)) return null;
 
-  const cues = chapter.timings
-    .map((timing) => eligibleCue(timing, reference, chapter.duration_ms))
-    .filter((cue) => cue !== null)
+  const timings = chapter.timings
+    .map((timing) => parseCue(timing, reference, chapter.duration_ms))
+    .filter((cue) => cue !== null);
+  const outside = timings.filter(({ verses }) =>
+    verses.some((verse) => !reference.verses.includes(verse)),
+  );
+  const startsAtBeginning = reference.verses[0] === 1;
+  const cues = timings
+    .filter(({ timing, verses }) => {
+      if (verses.some((verse) => !reference.verses.includes(verse))) return false;
+      const start = startsAtBeginning && verses[0] === 1 ? 0 : timing.start_ms;
+      return !intersects(outside, start, timing.end_ms);
+    })
     .sort((a, b) => a.timing.start_ms - b.timing.start_ms);
   const whole = cues.find(({ verses }) => verses.length === reference.verses.length);
-  const coverage = whole ? [whole] : coverVerses(cues, reference.verses);
+  const coverage = whole ? [whole] : coverVerses(cues, reference.verses, outside);
   const first = coverage?.[0]?.timing;
   const last = coverage?.at(-1)?.timing;
   if (!first || !last) return null;
 
   return {
     url: source.url,
-    start: reference.verses[0] === 1 ? 0 : first.start_ms / 1000,
+    start: startsAtBeginning ? 0 : first.start_ms / 1000,
     end: last.end_ms / 1000,
   };
 }

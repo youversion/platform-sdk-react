@@ -187,6 +187,14 @@
 
 @layer yv-sdk-theme {
   [data-yv-sdk] {
+    --yv-bible-card-audio-progress: #f23b22;
+    --yv-bible-card-audio-track: #e0dede;
+    --yv-bible-card-audio-custom-foreground: #fff;
+
+    &[data-yv-theme='dark'] {
+      --yv-bible-card-audio-track: #4f4d4d;
+    }
+
     /* Keep Tailwind and tw-animate-css spacing independent of host custom properties. */
     --yv-spacing: 0.25rem;
     --spacing: var(--yv-spacing);

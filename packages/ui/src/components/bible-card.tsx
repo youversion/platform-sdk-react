@@ -328,10 +328,10 @@ function BibleCardImplementation({
           >
             {showAudio && audio && (
               <BibleCardAudio
+                key={`${versionNum}:${reference}`}
                 reference={{ passageId: reference, versionId: versionNum }}
                 options={audio === true ? {} : audio}
                 selection={audioBibleSelection}
-                theme={theme}
               />
             )}
             {versionPicker}

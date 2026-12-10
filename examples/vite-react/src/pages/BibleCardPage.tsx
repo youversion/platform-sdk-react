@@ -68,16 +68,21 @@ export function BibleCardPage({ active }: { active: boolean }) {
             Options
           </h2>
           <Option label="Passage">
-            <SegmentedControl
+            <select
               aria-label="Passage"
-              className="w-full"
-              items={passages.map((id) => ({ value: id, label: readableReference(id) }))}
+              className="h-9 w-full rounded-full bg-muted ps-3 pe-2 text-sm font-semibold"
               value={passage}
-              onValueChange={(value) => {
-                const next = passages.find((id) => id === value);
+              onChange={(event) => {
+                const next = passages.find((id) => id === event.currentTarget.value);
                 if (next) setPassage(next);
               }}
-            />
+            >
+              {passages.map((id) => (
+                <option key={id} value={id}>
+                  {readableReference(id)}
+                </option>
+              ))}
+            </select>
           </Option>
           <Option label="Size">
             <SegmentedControl

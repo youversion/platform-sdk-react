@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
@@ -21,16 +21,16 @@ const recording = (id: string) => ({
   language_tag: 'en',
 });
 
-const server = setupServer();
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
-afterAll(() => server.close());
-afterEach(() => {
-  server.resetHandlers();
-  vi.restoreAllMocks();
-});
+function mockAudioApi() {
+  const server = setupServer();
+  server.listen({ onUnhandledRequest: 'error' });
+  onTestFinished(() => server.close());
+  return server;
+}
 
 it('selects from all catalog pages and tries only the returned recordings in order', async () => {
   const candidates: string[] = [];
+  const server = mockAudioApi();
   server.use(
     http.get(catalog, ({ request }) => {
       const page = new URL(request.url).searchParams.get('page_token');
@@ -82,7 +82,7 @@ function renderCards(children: React.ReactNode) {
   });
 }
 
-function mockCatalog() {
+function mockCatalog(server: ReturnType<typeof mockAudioApi>) {
   server.use(http.get(catalog, () => HttpResponse.json({ data: [recording('a')], total_size: 1 })));
 }
 
@@ -97,33 +97,44 @@ function chapter(timings: { passage_id: string; start_ms: number; end_ms: number
 }
 
 it('hides play for an empty host selection without requesting a chapter', async () => {
-  mockCatalog();
+  const server = mockAudioApi();
+  mockCatalog(server);
   const select = vi.fn<AudioBibleSelection>(() => []);
   renderCards(<Card reference="GEN.1.8" audioBibleSelection={select} />);
   await waitFor(() => expect(select).toHaveBeenCalled());
   expect(screen.queryByRole('button', { name: 'Play' })).not.toBeInTheDocument();
 });
 
-it('tries the next recording when the first has only partial coverage', async () => {
+it('skips partial coverage and known out-of-range cues before choosing a recording', async () => {
   const candidates: string[] = [];
+  const server = mockAudioApi();
   server.use(
     http.get(catalog, () =>
-      HttpResponse.json({ data: [recording('a'), recording('b')], total_size: 2 }),
+      HttpResponse.json({ data: [recording('a'), recording('b'), recording('c')], total_size: 3 }),
     ),
     http.get(`${catalog}/:id/books/GEN/chapters/1`, ({ params }) => {
       candidates.push(String(params.id));
       const verseEight = { passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 };
       if (params.id === 'a') return chapter([verseEight]);
-      return chapter([verseEight, { passage_id: 'GEN.1.9', start_ms: 3000, end_ms: 5000 }]);
+      const verseNine = { passage_id: 'GEN.1.9', start_ms: 4000, end_ms: 5000 };
+      if (params.id === 'b') {
+        return chapter([
+          verseEight,
+          { passage_id: 'GEN.1.10', start_ms: 3000, end_ms: 4000 },
+          verseNine,
+        ]);
+      }
+      return chapter([verseEight, verseNine]);
     }),
   );
   renderCards(<Card reference="GEN.1.8-9" />);
   expect(await screen.findByRole('button', { name: 'Play' })).toBeEnabled();
-  expect(candidates).toEqual(['a', 'b']);
+  expect(candidates).toEqual(['a', 'b', 'c']);
 });
 
 it('only plays the current clip and releases the old card when ownership transfers', async () => {
-  mockCatalog();
+  const server = mockAudioApi();
+  mockCatalog(server);
   server.use(
     http.get(`${catalog}/a/books/GEN/chapters/1`, () =>
       chapter([
@@ -133,6 +144,9 @@ it('only plays the current clip and releases the old card when ownership transfe
       ]),
     ),
   );
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
@@ -188,7 +202,8 @@ it('only plays the current clip and releases the old card when ownership transfe
 });
 
 it('ignores a delayed response when the card changes passages', async () => {
-  mockCatalog();
+  const server = mockAudioApi();
+  mockCatalog(server);
   const oldRequest = deferred<void>();
   const oldResponse = deferred<void>();
   const newRequest = deferred<void>();
@@ -213,4 +228,42 @@ it('ignores a delayed response when the card changes passages', async () => {
   await newRequest.promise;
   await act(async () => oldResponse.resolve());
   expect(screen.queryByRole('button', { name: 'Play' })).not.toBeInTheDocument();
+});
+
+it('falls back to the next recording after a media failure', async () => {
+  const server = mockAudioApi();
+  server.use(
+    http.get(catalog, () =>
+      HttpResponse.json({ data: [recording('a'), recording('b')], total_size: 2 }),
+    ),
+    http.get(`${catalog}/:id/books/GEN/chapters/1`, ({ params }) =>
+      HttpResponse.json({
+        id: '1',
+        passage_id: 'GEN.1',
+        duration_ms: 12000,
+        playback_sources: [{ format: 'mp3', url: `https://example.test/${String(params.id)}.mp3` }],
+        timings: [{ passage_id: 'GEN.1.8', start_ms: 2000, end_ms: 4000 }],
+      }),
+    ),
+  );
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+  const play = vi
+    .spyOn(HTMLMediaElement.prototype, 'play')
+    .mockRejectedValueOnce(new DOMException('Unavailable media', 'NotSupportedError'))
+    .mockResolvedValue(undefined);
+  const { container } = renderCards(<Card reference="GEN.1.8" />);
+  const firstPlay = await screen.findByRole('button', { name: 'Play' });
+  await act(async () => {
+    fireEvent.click(firstPlay);
+  });
+  const nextPlay = await screen.findByRole('button', { name: 'Play' });
+  await act(async () => {
+    fireEvent.click(nextPlay);
+  });
+  expect(play).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('audio')).toHaveAttribute('src', 'https://example.test/b.mp3');
 });
