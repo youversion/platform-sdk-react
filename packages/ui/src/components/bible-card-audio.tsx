@@ -133,7 +133,12 @@ function AudioControl({
             <span className="yv:absolute yv:start-[5px] yv:top-[4.5px] yv:h-[6.5px] yv:w-[5.5px] yv:bg-current yv:[clip-path:polygon(0_0,100%_50%,0_100%)]" />
             <span
               className="yv:block yv:bg-current"
-              style={{ width: 15.4176, height: 15.4176, maskImage: `url("${playIcon}")` }}
+              style={{
+                width: 15.4176,
+                height: 15.4176,
+                // The bundled SVG data URL contains attribute quotes.
+                maskImage: `url(${JSON.stringify(playIcon)})`,
+              }}
             />
           </span>
         )}

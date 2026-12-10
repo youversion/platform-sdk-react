@@ -91,6 +91,7 @@ test('plays the card range from its cue and stops on clip end or navigation', as
     media.evaluate((element) => ({ current: element.currentTime, paused: element.paused }));
 
   await expect(play).toBeVisible();
+  await expect(play.locator('span[style]')).toHaveCSS('mask-image', /^url\(/);
   const picker = page.getByRole('button', { name: 'Change Bible version' });
   const pickerStyle = await picker.evaluate((element) => {
     const style = getComputedStyle(element);
