@@ -297,6 +297,7 @@ export function BibleReaderNotesComposer({
           <NoteConfirmationActions
             kind={confirmation.kind}
             descriptionId={prompt.descriptionId}
+            hasUnsavedText={!!draft.text && draft.text !== draft.original?.text}
             cancelRef={prompt.cancelRef}
             status={prompt.status}
             onCancel={prompt.cancel}

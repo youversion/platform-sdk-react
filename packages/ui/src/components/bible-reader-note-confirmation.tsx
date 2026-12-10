@@ -26,7 +26,7 @@ interface NoteConfirmation {
   ) => Promise<void>;
 }
 
-function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind']) {
+function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind'], hasUnsavedText = false) {
   switch (kind) {
     case 'discard':
       return {
@@ -43,7 +43,7 @@ function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind']) {
     case 'delete':
       return {
         title: t('notesDeleteTitle'),
-        message: t('notesDeleteMessage'),
+        message: hasUnsavedText ? t('notesDeleteMessage') : t('notesDeletePermanentMessage'),
         action: t('notesDelete'),
       };
   }
@@ -131,31 +131,31 @@ export function useNoteConfirmation({
 export function NoteConfirmationActions({
   kind,
   descriptionId,
+  hasUnsavedText = false,
   cancelRef,
   status,
   onCancel,
   onConfirm,
 }: {
   kind: Confirmation['kind'];
-  descriptionId?: string;
+  descriptionId: string;
+  hasUnsavedText?: boolean;
   cancelRef: RefObject<HTMLButtonElement | null>;
   status: ConfirmationStatus;
   onCancel: () => void;
   onConfirm: () => void;
 }): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
-  const copy = confirmationCopy(t, kind);
+  const copy = confirmationCopy(t, kind, hasUnsavedText);
   return (
     <div className="yv:flex yv:flex-col yv:gap-4" aria-busy={status === 'pending'}>
-      {descriptionId && (
-        <DialogDescription
-          dir="auto"
-          id={descriptionId}
-          className="yv:text-sm yv:text-muted-foreground"
-        >
-          {copy.message}
-        </DialogDescription>
-      )}
+      <DialogDescription
+        dir="auto"
+        id={descriptionId}
+        className="yv:text-sm yv:text-muted-foreground"
+      >
+        {copy.message}
+      </DialogDescription>
       {status === 'failed' && (
         <p dir="auto" role="alert" className="yv:text-sm yv:text-destructive">
           {t('generic.requestErrorBody')}

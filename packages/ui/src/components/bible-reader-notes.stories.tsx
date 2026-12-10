@@ -982,6 +982,7 @@ export const RetriesDeleteAndKeepsDrafts: Story = {
     await userEvent.click(deleteAction);
     const deleteDialog = await overlays.findByRole('dialog', { name: 'Delete saved note?' });
     const confirmDelete = within(deleteDialog);
+    await expect(deleteDialog).toHaveAccessibleDescription(english.notesDeleteMessage);
     await expect(deletes).toEqual([]);
     await waitFor(() =>
       expect(root.activeElement).toBe(confirmDelete.getByRole('button', { name: 'Cancel' })),
@@ -1535,8 +1536,10 @@ export const ScrollableSavedNotes: Story = {
     );
     await userEvent.click(deleteButton);
     await expect(historyScrollTop).toBeGreaterThan(0);
-    const confirmation = within(
-      await overlays.findByRole('dialog', { name: 'Delete saved note?' }),
+    const confirmationDialog = await overlays.findByRole('dialog', { name: 'Delete saved note?' });
+    const confirmation = within(confirmationDialog);
+    await expect(confirmationDialog).toHaveAccessibleDescription(
+      english.notesDeletePermanentMessage,
     );
     await expect(dialog.scrollTop).toBe(0);
     await userEvent.click(confirmation.getByRole('button', { name: 'Cancel' }));
@@ -3374,6 +3377,10 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
     await userEvent.click(notesDialog.getByRole('button', { name: /^Delete\b/ }));
     const confirmationDialog = await overlays.findByRole('dialog', { name: 'Delete saved note?' });
     const confirm = within(confirmationDialog);
+    await verifyNoteDialogName(root, confirmationDialog, 'Delete saved note?', true);
+    await expect(confirmationDialog).toHaveAccessibleDescription(
+      english.notesDeletePermanentMessage,
+    );
     await waitFor(() =>
       expect(root.activeElement).toBe(confirm.getByRole('button', { name: 'Cancel' })),
     );
