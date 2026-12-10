@@ -27,7 +27,7 @@ import {
   type NoteDraftFields,
   type NoteReturnView,
 } from './use-bible-reader-note';
-import type { AttachedNote } from './use-bible-note-indicators';
+import type { AttachedNote, SavedNotesStatus } from './use-bible-note-indicators';
 
 type NotesComposerProps = {
   draft: NoteDraft;
@@ -43,6 +43,7 @@ type NotesComposerProps = {
   theme: 'light' | 'dark';
   restoreFocusTarget: HTMLElement | null;
   savedNotes: AttachedNote[];
+  savedNotesStatus: SavedNotesStatus | 'out-of-chapter';
   bookName: string;
   controlledColors?: {
     colors: string[];
@@ -66,6 +67,7 @@ export function BibleReaderNotesComposer({
   theme,
   restoreFocusTarget,
   savedNotes,
+  savedNotesStatus,
   bookName,
   controlledColors,
 }: NotesComposerProps): ReactElement {
@@ -75,6 +77,7 @@ export function BibleReaderNotesComposer({
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const historyEditRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const awaitingHistoryFocus = useRef(false);
   const historyOnly = returnView?.view === 'history';
   const prompt = useNoteConfirmation({
     canReplace: !!onEdit,
@@ -119,14 +122,25 @@ export function BibleReaderNotesComposer({
   }, [confirmation, contentRef, draft.requestId, editing, returnView]);
 
   useLayoutEffect(() => {
+    awaitingHistoryFocus.current = historyOnly && !historyEditRef.current;
     if (!returnView) return;
     const fallback = historyOnly ? closeRef.current : editorRef.current;
     (historyEditRef.current ?? fallback)?.focus();
   }, [historyOnly, returnView]);
 
   useLayoutEffect(() => {
-    if (historyOnly && !confirmation && savedNotes.length === 0) onDismiss('cancel');
-  }, [confirmation, historyOnly, onDismiss, savedNotes.length]);
+    if (!historyOnly || confirmation) return;
+    if (
+      savedNotesStatus === 'out-of-chapter' ||
+      (savedNotesStatus === 'ready' && savedNotes.length === 0)
+    ) {
+      onDismiss('cancel');
+    } else if (savedNotesStatus === 'ready' && awaitingHistoryFocus.current) {
+      awaitingHistoryFocus.current = false;
+      // After a delayed load, move focus from Close only if the reader is still there.
+      if (closeRef.current?.matches(':focus')) historyEditRef.current?.focus();
+    }
+  }, [confirmation, historyOnly, onDismiss, savedNotes.length, savedNotesStatus]);
 
   function requestDismiss(back = false) {
     if (saving) return;
@@ -162,7 +176,7 @@ export function BibleReaderNotesComposer({
       id={referenceId}
       className={
         editing
-          ? 'yv:min-w-0 yv:text-base yv:font-semibold yv:[overflow-wrap:anywhere]'
+          ? 'yv:[min-inline-size:0] yv:text-base yv:font-semibold yv:[overflow-wrap:anywhere]'
           : 'yv:text-[13px] yv:font-medium yv:text-muted-foreground'
       }
     >
@@ -426,7 +440,23 @@ export function BibleReaderNotesComposer({
           </form>
         </div>
 
-        {!editing && (historyOnly || savedNotes.length > 0) && (
+        {historyOnly &&
+          !confirmation &&
+          savedNotes.length === 0 &&
+          (savedNotesStatus === 'loading' || savedNotesStatus === 'unavailable') && (
+            <p
+              role={savedNotesStatus === 'loading' ? 'status' : 'alert'}
+              className={cn(
+                'yv:text-sm',
+                savedNotesStatus === 'unavailable' && 'yv:text-destructive',
+              )}
+            >
+              {savedNotesStatus === 'loading'
+                ? t('loadingEllipsis')
+                : t('generic.requestErrorBody')}
+            </p>
+          )}
+        {!editing && savedNotes.length > 0 && (
           <div
             hidden={!!confirmation}
             className="yv:[margin-inline:-1.5rem] yv:[margin-block-end:-1.5rem] yv:[margin-block-start:1.5rem]"

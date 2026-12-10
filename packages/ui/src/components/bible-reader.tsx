@@ -718,6 +718,8 @@ function Content() {
     versionId,
     chapterReference,
   ]);
+  const notesDraftInChapter =
+    !!notes.flow && scopesEqual(notes.flow.draft.selection, { versionId, book, chapter });
   const viewedNotes =
     viewedNoteVerse?.scope === noteScope && renderedReference
       ? noteIndicators.getSavedNotes([viewedNoteVerse.verse])
@@ -1378,15 +1380,9 @@ function Content() {
                 isHighlightsControlled
                   ? {
                       ...selectionColors(
-                        scopesEqual(notes.flow.draft.selection, { versionId, book, chapter })
-                          ? notes.flow.draft.selection.verses
-                          : [],
+                        notesDraftInChapter ? notes.flow.draft.selection.verses : [],
                       ),
-                      disabled: !scopesEqual(notes.flow.draft.selection, {
-                        versionId,
-                        book,
-                        chapter,
-                      }),
+                      disabled: !notesDraftInChapter,
                       onChange: (color, remove) => {
                         const selection = notes.flow?.draft.selection;
                         if (!selection || !scopesEqual(selection, { versionId, book, chapter }))
@@ -1405,8 +1401,11 @@ function Content() {
               onDelete={notes.available ? handleDeleteNote : undefined}
               theme={background}
               restoreFocusTarget={noteRestoreFocusTargetRef.current}
+              savedNotesStatus={
+                notesDraftInChapter ? noteIndicators.savedNotesStatus : 'out-of-chapter'
+              }
               savedNotes={
-                scopesEqual(notes.flow.draft.selection, { versionId, book, chapter })
+                notesDraftInChapter
                   ? noteIndicators.getSavedNotes(noteSourceSelection(notes.flow.draft).verses)
                   : []
               }

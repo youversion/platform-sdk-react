@@ -9,10 +9,12 @@ import type { BibleReaderReference } from './bible-reader-navigation';
 import type { VerseIndicatorProps } from './verse';
 
 export type AttachedNote = { note: Note; verses: number[] };
+export type SavedNotesStatus = 'loading' | 'ready' | 'unavailable';
 
 type BibleNoteIndicators = {
   getVerseIndicator: VerseIndicatorProps['getVerseIndicator'];
   getSavedNotes: (verses: readonly number[]) => AttachedNote[];
+  savedNotesStatus: SavedNotesStatus;
 };
 
 export function useBibleNoteIndicators({
@@ -27,7 +29,7 @@ export function useBibleNoteIndicators({
   enabled: boolean;
 }): BibleNoteIndicators {
   const { t } = useTranslation(undefined, { i18n });
-  const { notes } = useChapterNotes(
+  const { notes, loading, error } = useChapterNotes(
     { version_id: versionId, passage_id: chapterPassageId },
     { enabled },
   );
@@ -66,6 +68,7 @@ export function useBibleNoteIndicators({
     getVerseIndicator: markedVerses.size > 0 ? getVerseIndicator : undefined,
     getSavedNotes: (verses: readonly number[]): AttachedNote[] =>
       attachments.filter((attachment) => attachment.verses.some((verse) => verses.includes(verse))),
+    savedNotesStatus: loading ? 'loading' : notes && !error ? 'ready' : 'unavailable',
   };
 }
 

@@ -834,12 +834,12 @@ export const ReturnsToSavedNotesAndDeletesFromTheList: Story = {
     msw: {
       handlers: [
         http.post('*/auth/token', () => tokenResponse('profile read_notes')),
-        ...sessionWithNotes(rangeNote, singleNote).msw.handlers,
+        ...sessionWithNotes(singleNote, rangeNote).msw.handlers,
       ],
     },
   },
   play: withWritableSession(async ({ canvasElement }) => {
-    let remaining = [rangeNote, singleNote];
+    let remaining = [singleNote, rangeNote];
     getWorker().use(
       http.get('*/v1/notes', () => HttpResponse.json({ data: remaining })),
       http.delete('*/v1/notes/:id', ({ params }) => {
@@ -862,9 +862,9 @@ export const ReturnsToSavedNotesAndDeletesFromTheList: Story = {
     await expect(list).toBe(edit);
     const history = within(list);
     await expect(history.queryByRole('textbox')).toBeNull();
-    const first = history.getByRole('button', { name: editRangeNoteName });
-    await waitFor(() => expect(root.activeElement).toBe(first));
-    // Grant write access after returning to the standalone list.
+    const edited = history.getByRole('button', { name: editRangeNoteName });
+    await waitFor(() => expect(root.activeElement).toBe(edited));
+    // Grant write access after returning to the list-only view.
     YouVersionPlatformConfiguration.saveAuthData(
       'notes-story-token',
       'notes-story-refresh',
@@ -1192,6 +1192,7 @@ function SavedNotesComposerPreview({
         theme={theme}
         restoreFocusTarget={null}
         savedNotes={savedNotes}
+        savedNotesStatus="ready"
         bookName="Romans"
       />
     </>
@@ -3433,6 +3434,8 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
   play: withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
     const creates: NoteRequest[] = [];
+    const notesReloadStarted = deferred<void>();
+    const releaseNotesReload = deferred<void>();
     let deletes = 0;
     getWorker().use(
       http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote] })),
@@ -3501,14 +3504,29 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
       await waitFor(() => expect(readOnlyOverlays.queryByRole('dialog')).toBeNull());
       getWorker().use(
         http.post('*/auth/token', () => tokenResponse('profile read_notes write_notes')),
+        http.get('*/v1/notes', async () => {
+          notesReloadStarted.resolve();
+          await releaseNotesReload.promise;
+          return HttpResponse.json({ data: [rangeNote] });
+        }),
       );
       await userEvent.click(returnFromSignIn);
       await waitForReaderPage(canvasElement, 2);
       const remountedRoot = await waitForShadowRoot(canvasElement);
       const remountedOverlays = await readerOverlays(remountedRoot);
-      const saved = within(await remountedOverlays.findByRole('dialog', { name: 'John 1:1-2,4' }));
+      const editDialog = await remountedOverlays.findByRole('dialog', { name: 'John 1:1-2,4' });
       await expect(deletes).toBe(0);
-      await userEvent.click(saved.getByRole('button', { name: english.close }));
+      await notesReloadStarted.promise;
+      await userEvent.click(within(editDialog).getByRole('button', { name: english.back }));
+      const returned = await remountedOverlays.findByRole('dialog', { name: 'John 1:2' });
+      await expect(returned).toBe(editDialog);
+      const returnedNotes = within(returned);
+      await expect(returnedNotes.getByRole('status')).toBeVisible();
+      await expect(returnedNotes.queryByRole('article')).toBeNull();
+      releaseNotesReload.resolve();
+      const restoredNote = await returnedNotes.findByRole('button', { name: editRangeNoteName });
+      await waitFor(() => expect(remountedRoot.activeElement).toBe(restoredNote));
+      await userEvent.click(returnedNotes.getByRole('button', { name: english.close }));
       await selectVerses(remountedRoot, [1, 4]);
       const { composer: reopened } = await openComposer(remountedRoot, 'John 1:1, John 1:4');
       await expect(reopened.getByRole('button', { name: 'Save' })).toBeEnabled();
@@ -3518,6 +3536,7 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
       await expect(creates).toHaveLength(2);
       await expect(creates[1]).toEqual(creates[0]);
     } finally {
+      releaseNotesReload.resolve();
       signIn.mockRestore();
     }
   }),
