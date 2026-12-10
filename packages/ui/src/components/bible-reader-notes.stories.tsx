@@ -695,15 +695,18 @@ export const EditsSavedNote: Story = {
     });
     await selectVerses(root, [2]);
     const { overlays, composer: notesDialog } = await openComposer(root, 'John 1:2');
+    const initialDialog = overlays.getByRole('dialog', { name: 'John 1:2' });
     const row = within(notesDialog.getByRole('article', { name: /John 1:1-2,4$/ }));
     await userEvent.click(row.getByRole('button', { name: editRangeNoteName }));
     const composerDialog = await overlays.findByRole('dialog', { name: 'John 1:1-2,4' });
+    await expect(composerDialog).toBe(initialDialog);
     await verifyNoteDialogName(root, composerDialog, 'John 1:1-2,4');
     const composer = within(composerDialog);
     const editor = composer.getByRole<HTMLTextAreaElement>('textbox');
     const save = composer.getByRole('button', { name: 'Save' });
     const savedColor = composer.getByRole('button', { name: 'yellow' });
     await expect(editor).toHaveValue(rangeNote.content);
+    await waitFor(() => expect(root.activeElement).toBe(editor));
     await expect(composer.getByRole('switch')).toBeChecked();
     await expect(savedColor).toHaveAttribute('aria-pressed', 'true');
     await expect(save).toBeDisabled();
@@ -992,9 +995,13 @@ export const RetriesDeleteAndKeepsDrafts: Story = {
     await waitFor(() => expect(getBackgroundColorChannels(painted)).toEqual([180, 255, 193, 255]));
     await userEvent.click(editRange);
     await userEvent.click(replace.getByRole('button', { name: 'Replace' }));
-    const selected = within(await overlays.findByRole('dialog', { name: 'John 1:1-2,4' }));
-    await expect(selected.getByRole('textbox')).toHaveValue(rangeNote.content);
-    await fillEditor(selected.getByRole<HTMLTextAreaElement>('textbox'), 'Keep the edited text');
+    const selectedDialog = await overlays.findByRole('dialog', { name: 'John 1:1-2,4' });
+    await expect(selectedDialog).toBe(replaceDialog);
+    const selected = within(selectedDialog);
+    const selectedEditor = selected.getByRole<HTMLTextAreaElement>('textbox');
+    await expect(selectedEditor).toHaveValue(rangeNote.content);
+    await waitFor(() => expect(root.activeElement).toBe(selectedEditor));
+    await fillEditor(selectedEditor, 'Keep the edited text');
     await userEvent.click(selected.getByRole('button', { name: /^Delete\b/ }));
     const deleteCurrent = within(
       await overlays.findByRole('dialog', { name: 'Delete saved note?' }),

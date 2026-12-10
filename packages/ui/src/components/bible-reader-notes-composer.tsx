@@ -65,8 +65,9 @@ export function BibleReaderNotesComposer({
   const referenceId = useId();
   const visibilityId = `${referenceId}-visibility`;
   const editorRef = useRef<HTMLTextAreaElement>(null);
+  const activeRequestId = useRef(draft.requestId);
   const prompt = useNoteConfirmation({ canReplace: !!onEdit, onDelete });
-  const { confirmation } = prompt;
+  const { confirmation, contentRef } = prompt;
   const hasChanges = hasNoteDraftChanges(draft) || draft.uncertainUpdate !== undefined;
   const canSave = canSaveNoteDraft(draft);
   const showInheritedColors =
@@ -88,6 +89,14 @@ export function BibleReaderNotesComposer({
     editor.scrollTop = scrollTop;
   }, [draft.text]);
 
+  useLayoutEffect(() => {
+    if (confirmation || activeRequestId.current === draft.requestId) return;
+    activeRequestId.current = draft.requestId;
+    if (contentRef.current) contentRef.current.scrollTop = 0;
+    if (editorRef.current) editorRef.current.scrollTop = 0;
+    editorRef.current?.focus({ preventScroll: true });
+  }, [confirmation, contentRef, draft.requestId]);
+
   function requestDismiss() {
     if (saving) return;
     if (confirmation) prompt.cancel();
@@ -106,7 +115,10 @@ export function BibleReaderNotesComposer({
 
   function confirm() {
     if (confirmation?.kind === 'discard') onDismiss('discard');
-    if (confirmation?.kind === 'replace') onEdit?.(confirmation.attachment);
+    if (confirmation?.kind === 'replace') {
+      onEdit?.(confirmation.attachment);
+      prompt.cancel();
+    }
     if (confirmation?.kind === 'delete') void prompt.confirmDelete();
   }
 
@@ -118,7 +130,7 @@ export function BibleReaderNotesComposer({
       }}
     >
       <DialogContent
-        ref={prompt.contentRef}
+        ref={contentRef}
         scrollable
         theme={theme}
         restoreFocusTarget={restoreFocusTarget}

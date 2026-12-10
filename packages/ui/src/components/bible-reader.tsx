@@ -1361,7 +1361,6 @@ function Content() {
 
           {(notes.flow?.phase === 'compose' || notes.flow?.phase === 'save') && (
             <BibleReaderNotesComposer
-              key={notes.flow.draft.requestId}
               draft={notes.flow.draft}
               saving={notes.flow.phase === 'save'}
               failed={notes.flow.failed ?? false}
