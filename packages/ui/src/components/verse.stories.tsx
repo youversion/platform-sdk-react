@@ -577,7 +577,8 @@ export const SwiftTypographyFixture: Story = {
           />
           <FootnoteContent
             verseNum="2"
-            verseHtml="Deterministic verse context."
+            theme="light"
+            verseHtml='Deterministic <span class="wj">words of Jesus</span> context.'
             notes={[
               '<span class="ft">The Greek is plural.</span><span class="fq">quoted text</span> <span class="fqa">alternate translation</span><span class="fp"><span class="fk">Word</span> <span class="fl">label</span> continues without an indent.</span>',
             ]}
@@ -683,6 +684,13 @@ export const SwiftTypographyFixture: Story = {
       'italic',
     );
     await expect(getComputedStyle(note.querySelector<HTMLElement>('.fqa')!).fontWeight).toBe('400');
+    const footnoteWordsOfJesus = noteRoot.querySelector('.wj');
+    if (!(footnoteWordsOfJesus instanceof HTMLElement) || !footnoteWordsOfJesus.parentElement) {
+      throw new Error('footnote verse words of Jesus not rendered');
+    }
+    await expect(getComputedStyle(footnoteWordsOfJesus).color).toBe('rgb(148, 0, 12)');
+    await expect(getComputedStyle(footnoteWordsOfJesus.parentElement).color).toBe(noteStyle.color);
+    await expect(noteStyle.color).not.toBe('rgb(148, 0, 12)');
   },
 };
 
