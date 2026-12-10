@@ -23,6 +23,7 @@ export * from './useHighlights';
 export * from './useChapterNotes';
 export * from './useCreateNote';
 export * from './useUpdateNote';
+export * from './useDeleteNote';
 export * from './useHighlightAuthActions';
 export * from './useLanguages';
 export * from './useLanguage';
