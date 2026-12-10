@@ -577,6 +577,7 @@ export const SwiftTypographyFixture: Story = {
           />
           <FootnoteContent
             verseNum="2"
+            theme="light"
             verseHtml='Deterministic <span class="wj">words of Jesus</span> context.'
             notes={[
               '<span class="ft">The Greek is plural.</span><span class="fq">quoted text</span> <span class="fqa">alternate translation</span><span class="fp"><span class="fk">Word</span> <span class="fl">label</span> continues without an indent.</span>',
