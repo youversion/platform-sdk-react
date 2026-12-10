@@ -176,7 +176,7 @@ export function BibleReaderNotesComposer({
       id={referenceId}
       className={
         editing
-          ? 'yv:[min-inline-size:0] yv:text-base yv:font-semibold yv:[overflow-wrap:anywhere]'
+          ? 'yv:text-base yv:font-semibold yv:[overflow-wrap:anywhere]'
           : 'yv:text-[13px] yv:font-medium yv:text-muted-foreground'
       }
     >
