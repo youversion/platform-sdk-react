@@ -52,9 +52,11 @@ function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind'], hasUnsav
 export function useNoteConfirmation({
   canReplace,
   onDelete,
+  focusAfterDelete,
 }: {
   canReplace: boolean;
   onDelete?: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>;
+  focusAfterDelete?: RefObject<HTMLButtonElement | null>;
 }): NoteConfirmation {
   const { t } = useTranslation(undefined, { i18n });
   const descriptionId = useId();
@@ -109,6 +111,9 @@ export function useNoteConfirmation({
     if (confirmation?.kind !== 'delete' || !onDelete || status === 'pending') return;
     setPrompt({ confirmation, status: 'pending' });
     const outcome = await onDelete(confirmation.attachment);
+    if (outcome === 'dismiss' && before.current && focusAfterDelete?.current) {
+      before.current.focus = focusAfterDelete.current;
+    }
     setPrompt((current) => {
       if (current?.confirmation !== confirmation) return current;
       return outcome === 'failed' ? { confirmation, status: 'failed' } : null;

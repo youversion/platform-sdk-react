@@ -2,4 +2,4 @@
 "@youversion/platform-react-ui": patch
 ---
 
-Show saved Reader notes in a focused Edit layout with a short slide and fade inside the existing dialog. Back returns to the saved-notes list. Readers who prefer reduced motion see a fade only.
+Show the selected saved Reader note in a dedicated Edit view with Delete and Save in the footer. Back shows the saved-notes list for the original verse selection, and Close dismisses the dialog. The editor slides and fades into view, with a fade only under reduced motion.

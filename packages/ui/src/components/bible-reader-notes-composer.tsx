@@ -34,8 +34,9 @@ type NotesComposerProps = {
   failed: boolean;
   onChange: (fields: Partial<NoteDraftFields>) => void;
   onSave: () => void;
+  /** Shows only saved notes and identifies the note to focus on return. */
   historyNoteId?: string;
-  onBack?: () => void;
+  onBack: () => void;
   onDismiss: (intent: 'cancel' | 'discard') => void;
   onEdit?: (attachment: AttachedNote) => void;
   onDelete?: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>;
@@ -74,7 +75,11 @@ export function BibleReaderNotesComposer({
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const historyEditRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const prompt = useNoteConfirmation({ canReplace: !!onEdit, onDelete });
+  const prompt = useNoteConfirmation({
+    canReplace: !!onEdit,
+    onDelete,
+    focusAfterDelete: historyNoteId ? closeRef : undefined,
+  });
   const { confirmation, contentRef } = prompt;
   const hasChanges = hasNoteDraftChanges(draft) || draft.uncertainUpdate !== undefined;
   const canSave = canSaveNoteDraft(draft);
@@ -115,11 +120,15 @@ export function BibleReaderNotesComposer({
     if (historyNoteId) (historyEditRef.current ?? closeRef.current)?.focus();
   }, [historyNoteId]);
 
+  useLayoutEffect(() => {
+    if (historyNoteId && !confirmation && savedNotes.length === 0) onDismiss('cancel');
+  }, [confirmation, historyNoteId, onDismiss, savedNotes.length]);
+
   function requestDismiss(back = false) {
     if (saving) return;
     if (confirmation) prompt.cancel();
     else if (hasChanges) prompt.request({ kind: 'discard', back });
-    else if (back) onBack?.();
+    else if (back) onBack();
     else onDismiss('cancel');
   }
 
@@ -133,7 +142,7 @@ export function BibleReaderNotesComposer({
   function confirm() {
     if (confirmation?.kind === 'discard') {
       if (confirmation.back) {
-        onBack?.();
+        onBack();
         prompt.cancel();
       } else onDismiss('discard');
     }
@@ -291,11 +300,11 @@ export function BibleReaderNotesComposer({
             historyNoteId && 'yv:items-center',
             editing &&
               !confirmation &&
-              'yv:items-center yv:[margin-inline:-1.5rem] yv:[margin-block-start:-1.5rem] yv:border-b yv:bg-card yv:[padding-inline:1.5rem] yv:[padding-block:1rem]',
+              'yv:items-center yv:[margin-inline:-1.5rem] yv:[margin-block-start:-1.5rem] yv:[border-block-end-width:1px] yv:bg-card yv:[padding-inline:1.5rem] yv:[padding-block:1rem]',
           )}
         >
           <div hidden={!!confirmation} className="yv:shrink-0">
-            {editing && onBack ? (
+            {editing ? (
               <Button
                 type="button"
                 variant="ghost"
