@@ -57,6 +57,39 @@ token rotation does not separately refresh Notes. Historical
 storage events still clear snapshots and cancel pending reads even if the grant
 has already been restored by the time those events arrive.
 
+Writes refresh reads; they never patch the cache. The code that issues a write
+refetches or invalidates the affected queries once the write, or its batch,
+settles. A patched entry, whether a mutation response or an empty list after a
+401/403, can differ from a re-read and land in entries the write never touched,
+such as another locale's key or a later session. Invalidation alone reuses a first read that is still in flight,
+and that read may predate the write, so an affected first read must be cancelled
+and restarted after the write, as `useApiData`'s `restartInitialFetchOnRefetch`
+does. A released write hook keeps its documented contract: adding a refresh side
+effect to it needs a changeset that names the effect and updated doc comments.
+
+To refresh entries after a write, match a key prefix, such as
+`{ queryKey: [...keyBase, '<hookName>', userScope] }`, with `keyBase` and
+`userScope` read from `useQueryKeyBase()` and `useUserScope()` during render.
+`useQueryKeyBase()` returns a new array on each render, so memoize a key captured
+in a public callback to keep the callback's identity stable. A prefix selects only
+the current headers and version filter; entries under other values refresh on
+their next mount. Removal that must reach every partition, such as for lost
+access, may use a predicate, built from a key definition shared with the hooks
+that create those keys, so a change to the key base cannot break refreshes. A
+feature that needs more than refetching, such as state attached to the `QueryClient` or its own stale tracking,
+records here why refetching is not enough before it lands.
+
+Each `YouVersionProvider` owns its client, so invalidating or removing entries
+reaches only that provider. A change that every provider on the page must see,
+such as lost read access, has to travel through an observable in core that every
+provider subscribes to. None exists today; adding one is a design change recorded
+here. Removing an account's entries is an exception to user-scoped keys (see
+Why), and a PR that needs it records the exception here. Removal never patches in
+an empty result, so a denied read never looks like an empty one. `removeQueries`
+alone leaves mounted readers showing their last data, so removal must also hide
+the private data from active readers while keeping the denial as their `error`,
+evict inactive entries, and do both in every affected provider.
+
 ## Why
 
 - **Direct dep, not peer.** A peer would push an infrastructure choice onto every consumer and invite version skew against our compat mapping. Exact pin: the mapping (`isPending`, masking, invalidation) is version-sensitive, and the repo's 3-day `minimumReleaseAge` makes floating ranges a supply-chain surface.

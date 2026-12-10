@@ -28,6 +28,10 @@ For local verification prerequisites and focused commands, follow
 - Does the code follow the monorepo structure and package boundaries?
 - Are TypeScript types properly defined and avoiding `any` types?
 
+### Design Size and Decisions
+- Does the diff follow every accepted record in `docs/adr/`? A PR that departs from one amends that record with the reason for the change or exception, as [the ADR index](./adr/README.md) requires.
+- When two or more later commits (`git log --oneline <merge-base>..<head-sha>`) fix races or edge cases in code the PR itself adds, would a smaller design remove them? Propose that design and what it removes before reviewing the fixes one by one.
+
 ### Security Assessment
 - Do the changes introduce any security vulnerabilities or risks?
 - Are user inputs properly validated and sanitized?
@@ -73,6 +77,7 @@ For local verification prerequisites and focused commands, follow
 - Is error handling comprehensive and user-friendly?
 - Are all promised features fully implemented and working?
 - Do changes work across all supported browsers?
+- Does the description fill in the Before / after and Verification sections of [the PR template](../.github/pull_request_template.md) for the current head?
 
 ### Testing and Documentation
 - Are appropriate tests included for new functionality (using Vitest)?

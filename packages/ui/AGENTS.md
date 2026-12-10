@@ -8,6 +8,7 @@ Keep this file brief. Put task-specific guidance behind a pointer.
 
 - Public exports come from `src/index.ts`, including core and hooks re-exports. Core types flow through `src/types.ts` via `export type *`; core runtime values become public here only when `src/index.ts` explicitly re-exports them.
 - `src/components/ui/` primitives are internal except `Separator` and `Textarea`, which are public API. Treat changes to those exports as potential breaking changes.
+- Same-tab writes to tokens and granted permissions in `YouVersionPlatformConfiguration` do not re-render `YouVersionAuthProvider`. Decide anything that depends on write permission, such as routing a tap to the composer, from a check at event time or a value subscribed to auth changes, and check again before the write.
 
 ## Localization
 
@@ -18,6 +19,7 @@ User-facing strings: read `docs/i18n-guidelines.md` at the repo root.
 - Fetch data through hooks, rather than raw HTTP or core API clients called from components. Reuse core types and runtime-agnostic helpers instead of implementing UI-local copies.
 - Use Radix primitives for low-level interactions and Tailwind classes with the `yv:` prefix. Use semantic theme tokens instead of arbitrary colors.
 - Keep component styles within the Tailwind build and React style injectors below, without global CSS files or module-load injection. Document-owned font resources are the exception: install them through React resources or commit-phase ref callbacks in the font helpers below.
+- Wrap, add, or move Scripture nodes in core's Bible HTML transform (`transformBibleHtml`). Effects on rendered Scripture inject that HTML, portal React components into existing nodes, and set classes, attributes, and inline styles. Markup only the UI renderer needs may stay in UI when moving it to core would change the public `getPassage` output; say why in the PR.
 
 ## Styling
 
