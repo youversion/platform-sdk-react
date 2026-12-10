@@ -7,6 +7,7 @@ import {
   useState,
   type MouseEvent,
   type ReactElement,
+  type RefObject,
 } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
@@ -30,6 +31,7 @@ type SavedNotesProps = {
   onEdit?: (attachment: AttachedNote) => void;
   onDelete?: (attachment: AttachedNote) => void;
   busy?: boolean;
+  focusNote?: { id: string; ref: RefObject<HTMLButtonElement | null> };
 };
 
 function relativeAge(created: string, locale: string) {
@@ -126,6 +128,7 @@ function SavedNoteCard({
   onEdit,
   onDelete,
   busy,
+  editButtonRef,
 }: {
   attachment: AttachedNote;
   bookName: string;
@@ -133,6 +136,7 @@ function SavedNoteCard({
   onEdit?: () => void;
   onDelete?: () => void;
   busy?: boolean;
+  editButtonRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const { t, i18n: translation } = useTranslation(undefined, { i18n });
   const titleId = useId();
@@ -184,6 +188,7 @@ function SavedNoteCard({
         >
           {onEdit ? (
             <button
+              ref={editButtonRef}
               type="button"
               disabled={busy}
               onClick={onEdit}
@@ -250,6 +255,7 @@ export function BibleReaderSavedNotes({
   onEdit,
   onDelete,
   busy,
+  focusNote,
 }: SavedNotesProps): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
   const headingId = useId();
@@ -270,6 +276,7 @@ export function BibleReaderSavedNotes({
           onEdit={onEdit && (() => onEdit(attachment))}
           onDelete={onDelete && (() => onDelete(attachment))}
           busy={busy}
+          editButtonRef={focusNote?.id === attachment.note.id ? focusNote.ref : undefined}
         />
       ))}
     </section>

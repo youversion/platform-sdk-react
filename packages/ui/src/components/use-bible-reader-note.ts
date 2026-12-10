@@ -138,6 +138,7 @@ function restartDeletedNoteDraft(draft: NoteDraft | null, noteId: string, accoun
 type Flow = {
   draft: NoteDraft;
   phase: 'authorize' | 'redirect' | 'compose' | 'save';
+  historyNoteId?: string;
   failed?: boolean;
   editing?: boolean;
   deniedToken?: string;
@@ -166,6 +167,7 @@ type UseBibleReaderNoteResult = {
   authorize: () => Promise<void>;
   cancelAuthorization: () => void;
   change: (fields: Partial<NoteDraftFields>) => void;
+  backToHistory: () => void;
   dismiss: (intent: 'cancel' | 'discard') => void;
   save: () => Promise<void>;
 };
@@ -630,7 +632,7 @@ export function useBibleReaderNote({
     const isCurrent = () => currentFlow.current === active && isSameAccount();
     function requestAuthorization(): DeleteNoteOutcome {
       if (!latest.current.canAuthorize || !isCurrent()) return 'failed';
-      if (!active) edit(note, selection, source);
+      if (!active || active.historyNoteId) edit(note, selection, source);
       const pending = currentFlow.current;
       if (!pending) return 'failed';
       // OAuth can remount the Reader. Restore the composer, then require a fresh confirmation.
@@ -671,11 +673,31 @@ export function useBibleReaderNote({
     }
   }
 
+  function backToHistory() {
+    const active = currentFlow.current;
+    if (active?.phase !== 'compose' || !active.draft.original) return;
+    const { original, ownerId, requestId } = active.draft;
+    show({
+      phase: 'compose',
+      historyNoteId: original.id,
+      draft: {
+        ownerId,
+        requestId,
+        selection: noteSourceSelection(active.draft),
+        text: '',
+        visibility: 'private',
+        color: null,
+      },
+    });
+  }
+
   function dismiss(intent: 'cancel' | 'discard') {
     const active = currentFlow.current;
     if (active?.phase !== 'compose') return;
     // A pristine create still ties its verse selection to the signed-in account.
-    if (intent === 'cancel' && !active.draft.original) retainDraft(active.draft);
+    if (intent === 'cancel' && !active.draft.original && !active.historyNoteId) {
+      retainDraft(active.draft);
+    }
     if (!retainedDraft.current) draftAuthorizationState.current = null;
     show(null);
   }
@@ -859,6 +881,7 @@ export function useBibleReaderNote({
     authorize,
     cancelAuthorization,
     change,
+    backToHistory,
     dismiss,
     save,
   };

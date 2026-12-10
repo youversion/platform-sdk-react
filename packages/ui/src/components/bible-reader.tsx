@@ -1389,6 +1389,8 @@ function Content() {
                   : undefined
               }
               onSave={() => void notes.save()}
+              historyNoteId={notes.flow.historyNoteId}
+              onBack={notes.backToHistory}
               onDismiss={notes.dismiss}
               onEdit={notes.available ? handleEditNote : undefined}
               onDelete={notes.available ? handleDeleteNote : undefined}

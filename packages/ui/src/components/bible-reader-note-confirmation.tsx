@@ -9,7 +9,9 @@ import { DialogDescription } from './ui/dialog';
 import type { AttachedNote } from './use-bible-note-indicators';
 import type { DeleteNoteOutcome } from './use-bible-reader-note';
 
-type Confirmation = { kind: 'discard' } | { kind: 'replace' | 'delete'; attachment: AttachedNote };
+type Confirmation =
+  | { kind: 'discard'; back: boolean }
+  | { kind: 'replace' | 'delete'; attachment: AttachedNote };
 type ConfirmationStatus = 'pending' | 'failed' | null;
 
 interface NoteConfirmation {
