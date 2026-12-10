@@ -162,5 +162,6 @@
   "audio.dramatizedNarrator": "{{narrator}} (Dramatized)",
   "audio.verseIndicator": "Verse {{verse}}",
   "audio.versesIndicator": "Verses {{verses}}",
-  "notesDeletePermanentMessage": "This note will be permanently deleted."
+  "notesDeletePermanentMessage": "This note will be permanently deleted.",
+  "notesEdit": "Edit"
 }
