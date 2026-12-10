@@ -35,7 +35,7 @@ it('selects from all catalog pages and tries only the returned recordings in ord
     http.get(catalog, ({ request }) => {
       const page = new URL(request.url).searchParams.get('page_token');
       return HttpResponse.json({
-        data: page ? [recording('missing'), recording('complete')] : [recording('excluded')],
+        data: page ? [recording('missing')] : [recording('excluded'), recording('complete')],
         next_page_token: page ? null : 'second',
         total_size: 3,
       });
@@ -60,8 +60,8 @@ it('selects from all catalog pages and tries only the returned recordings in ord
   expect(await screen.findByRole('button', { name: 'Play' })).toBeEnabled();
   expect(pick).toHaveBeenCalledWith({ passageId: 'GEN.1.8-9', versionId: 111 }, [
     recording('excluded'),
-    recording('missing'),
     recording('complete'),
+    recording('missing'),
   ]);
   expect(candidates).toEqual(['missing', 'complete']);
 });

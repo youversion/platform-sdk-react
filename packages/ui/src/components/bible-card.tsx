@@ -255,6 +255,7 @@ function BibleCardImplementation({
   const providerTheme = useTheme();
   const theme = background || providerTheme;
 
+  const showAudio = !!audio && !!passage && !passageLoading && !passageError;
   const versionPicker = showVersionPicker ? (
     <ReuseShadowBoundary>
       <BibleCardVersionPicker
@@ -318,19 +319,23 @@ function BibleCardImplementation({
             The picker stays available during an error. A 404 means the passage
             is not in the selected version, so switching versions is the fix.
           */}
-          {audio && passage && !passageLoading && !passageError ? (
-            <div className="yv:ms-auto yv:flex yv:items-center yv:gap-2 yv:empty:hidden">
+          <div
+            className={
+              showAudio
+                ? 'yv:ms-auto yv:flex yv:items-center yv:gap-2 yv:empty:hidden'
+                : 'yv:contents'
+            }
+          >
+            {showAudio && audio && (
               <BibleCardAudio
                 reference={{ passageId: reference, versionId: versionNum }}
                 options={audio === true ? {} : audio}
                 selection={audioBibleSelection}
                 theme={theme}
               />
-              {versionPicker}
-            </div>
-          ) : (
-            versionPicker
-          )}
+            )}
+            {versionPicker}
+          </div>
         </div>
 
         <AnimatedHeight>
