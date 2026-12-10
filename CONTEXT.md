@@ -225,10 +225,11 @@ Bible passage and highlight color. A passage-only note has a passage and no text
 
 ## Note draft
 
-A Reader-owned unsaved note containing the captured passage, text, visibility,
-color, and one create identity shared by retries of that note.
+A Reader-owned draft containing the passage, text, visibility, and color. A new
+note keeps the same create identity across retries, while an edit belongs to an
+existing saved note.
 
 ## Notes authorization
 
-The account-bound OAuth grant for reading (`read_notes`) or creating and updating
-(`write_notes`) notes. It is separate from the Highlights permission.
+The account-bound OAuth grant for reading (`read_notes`) or creating, updating,
+and deleting (`write_notes`) notes. It is separate from the Highlights permission.

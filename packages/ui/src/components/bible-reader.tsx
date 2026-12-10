@@ -42,10 +42,14 @@ import { ReuseShadowBoundary, ShadowIsolationBoundary } from '@/lib/shadow-isola
 import { VerseActionPopover } from './verse-action-popover';
 import { useBibleReaderHighlights } from './use-bible-reader-highlights';
 import { scopesEqual } from './bible-reader-highlights-machine';
-import { useBibleReaderNote, type NoteDraft } from './use-bible-reader-note';
+import { noteSourceSelection, useBibleReaderNote, type NoteDraft } from './use-bible-reader-note';
 import { BibleReaderNotesComposer } from './bible-reader-notes-composer';
-import { BibleReaderSavedNotesDrawer } from './bible-reader-saved-notes';
-import { getIndicatorVerse, useBibleNoteIndicators } from './use-bible-note-indicators';
+import { BibleReaderSavedNotesDialog } from './bible-reader-saved-notes';
+import {
+  getIndicatorVerse,
+  useBibleNoteIndicators,
+  type AttachedNote,
+} from './use-bible-note-indicators';
 import { HighlightPermissionDialog } from './highlight-permission-dialog';
 import { SignInDialog } from './sign-in-dialog';
 import {
@@ -931,10 +935,13 @@ function Content() {
     };
   }
 
-  function openNoteComposer(selection: NoteDraft['selection']) {
+  function openNoteComposer(selection: NoteDraft['selection'], source: 'save' | 'history') {
     const colors = selectionColors(selection.verses);
-    if (isHighlightsControlled) notes.open(selection);
-    else notes.open(selection, colors.uniformColor, colors.colors);
+    notes.open(selection, {
+      source,
+      initialColor: isHighlightsControlled ? null : colors.uniformColor,
+      initialColors: isHighlightsControlled ? [] : colors.colors,
+    });
   }
 
   function handleSaveNote(restoreFocusTarget: HTMLElement | null) {
@@ -947,7 +954,7 @@ function Content() {
           return `${bookData?.title ?? book} ${chapter}:${range}`;
         })
         .join(', ');
-      openNoteComposer({ ...selection, reference });
+      openNoteComposer({ ...selection, reference }, 'save');
     }
   }
 
@@ -963,10 +970,37 @@ function Content() {
     closeAndClearSelection();
     if (notes.canCompose) {
       noteRestoreFocusTargetRef.current = focusTarget;
-      openNoteComposer(buildVerseSelection([verse]));
+      openNoteComposer(buildVerseSelection([verse]), 'history');
     } else {
       setViewedNoteVerse({ scope: noteScope, verse, focusTarget });
     }
+  }
+
+  function savedNotesSelection() {
+    const draft = notes.flow?.draft;
+    if (draft) return noteSourceSelection(draft);
+    return viewedNoteVerse ? buildVerseSelection([viewedNoteVerse.verse]) : null;
+  }
+
+  /** The in-chapter selection a saved-note action starts from, or null when it left this chapter. */
+  function prepareSavedNoteAction() {
+    const source = savedNotesSelection();
+    if (!source || !scopesEqual(source, { versionId, book, chapter })) return null;
+    if (!notes.flow) noteRestoreFocusTargetRef.current = viewedNoteVerse?.focusTarget ?? null;
+    return source;
+  }
+
+  function handleEditNote({ note, verses }: AttachedNote) {
+    const source = prepareSavedNoteAction();
+    if (!source) return;
+    notes.edit(note, buildVerseSelection(verses), source);
+    setViewedNoteVerse(null);
+  }
+
+  async function handleDeleteNote({ note, verses }: AttachedNote) {
+    const source = prepareSavedNoteAction();
+    if (!source) return 'failed';
+    return notes.remove(note, buildVerseSelection(verses), source);
   }
 
   function handleHighlight(color: string) {
@@ -1327,7 +1361,6 @@ function Content() {
 
           {(notes.flow?.phase === 'compose' || notes.flow?.phase === 'save') && (
             <BibleReaderNotesComposer
-              key={notes.flow.draft.requestId}
               draft={notes.flow.draft}
               saving={notes.flow.phase === 'save'}
               failed={notes.flow.failed ?? false}
@@ -1357,19 +1390,21 @@ function Content() {
               }
               onSave={() => void notes.save()}
               onDismiss={notes.dismiss}
+              onEdit={notes.available ? handleEditNote : undefined}
+              onDelete={notes.available ? handleDeleteNote : undefined}
               theme={background}
               restoreFocusTarget={noteRestoreFocusTargetRef.current}
               savedNotes={
                 scopesEqual(notes.flow.draft.selection, { versionId, book, chapter })
-                  ? noteIndicators.getSavedNotes(notes.flow.draft.selection.verses)
+                  ? noteIndicators.getSavedNotes(noteSourceSelection(notes.flow.draft).verses)
                   : []
               }
               bookName={bookData?.title ?? book}
             />
           )}
 
-          {viewedNoteVerse && viewedNotes.length > 0 && (
-            <BibleReaderSavedNotesDrawer
+          {viewedNoteVerse && viewedNotes.length > 0 && !notes.flow && (
+            <BibleReaderSavedNotesDialog
               reference={buildVerseSelection([viewedNoteVerse.verse]).reference}
               notes={viewedNotes}
               bookName={bookData?.title ?? book}
@@ -1377,6 +1412,8 @@ function Content() {
               theme={background}
               restoreFocusTarget={viewedNoteVerse.focusTarget}
               onDismiss={() => setViewedNoteVerse(null)}
+              onEdit={notes.available ? handleEditNote : undefined}
+              onDelete={notes.available ? handleDeleteNote : undefined}
             />
           )}
 

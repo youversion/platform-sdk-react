@@ -12,8 +12,6 @@ import { queryClientDefaultOptions } from './internal/queryClientDefaults';
  */
 
 export { queryClientDefaultOptions };
-// Internal mutation seam for SDK browser journeys; not a supported application API.
-export { useDeleteNote } from './internal/useDeleteNote';
 
 /**
  * Stands in for the query-client seam the real `YouVersionProvider` renders —

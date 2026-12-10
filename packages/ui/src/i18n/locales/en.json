@@ -156,5 +156,11 @@
   "audio.sleepTimer": "Sleep Timer",
   "audio.sleepTimerOff": "Off",
   "audio.switchNarrator": "Switch Narrator",
-  "notesCount": "Notes: {{count}}"
+  "notesCount": "Notes: {{count}}",
+  "audio.expandControls": "Expand audio controls",
+  "audio.collapseControls": "Collapse audio controls",
+  "audio.dramatizedNarrator": "{{narrator}} (Dramatized)",
+  "audio.verseIndicator": "Verse {{verse}}",
+  "audio.versesIndicator": "Verses {{verses}}",
+  "notesDeletePermanentMessage": "This note will be permanently deleted."
 }
