@@ -140,6 +140,7 @@ function SavedNoteCard({
   const { note, verses } = attachment;
   const passage = buildVerseReference({ bookName, chapter, verses, versionAbbreviation: '' });
   const age = note.created_dt ? relativeAge(note.created_dt, translation.language) : null;
+  const hasMeta = !!(note.color || age);
   const heading = (
     <Trans
       i18n={i18n}
@@ -202,7 +203,7 @@ function SavedNoteCard({
       {note.content && (
         <SavedNoteText text={note.content} moreLabel={t('showMore')} headingId={titleId} />
       )}
-      {(note.color || age || onDelete) && (
+      {(hasMeta || onDelete) && (
         <div className="yv:flex yv:[min-block-size:24px] yv:items-center yv:justify-end yv:gap-1">
           {onDelete && (
             <Button
@@ -218,7 +219,7 @@ function SavedNoteCard({
               {t('notesDelete')}
             </Button>
           )}
-          {(note.color || age) && (
+          {hasMeta && (
             <div className="yv:flex yv:items-center yv:gap-1 yv:text-[10px] yv:font-medium yv:leading-4 yv:text-muted-foreground">
               {note.color && (
                 <span
@@ -290,7 +291,7 @@ export function BibleReaderSavedNotesDialog({
   onDelete?: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>;
 }): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
-  const prompt = useNoteConfirmation({ canReplace: false, canDelete: !!onDelete });
+  const prompt = useNoteConfirmation({ canReplace: false, onDelete });
   const confirming = !!prompt.confirmation;
   function dismiss() {
     if (confirming) prompt.cancel();
@@ -333,15 +334,11 @@ export function BibleReaderSavedNotesDialog({
             onDelete={onDelete && ((attachment) => prompt.request({ kind: 'delete', attachment }))}
           />
         </div>
-        {confirming && onDelete && (
+        {confirming && (
           <div className="yv:[padding-inline:1rem] yv:[padding-block-end:1rem] yv:sm:[padding-inline:1.5rem]">
             <NoteConfirmationActions
-              kind="delete"
-              descriptionId={prompt.descriptionId}
-              cancelRef={prompt.cancelRef}
-              status={prompt.status}
-              onCancel={prompt.cancel}
-              onConfirm={() => void prompt.confirmDelete(onDelete)}
+              prompt={prompt}
+              onConfirm={() => void prompt.confirmDelete()}
             />
           </div>
         )}

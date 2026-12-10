@@ -9,7 +9,7 @@ import { useRefreshAfterNoteMutation } from './internal/useRefreshAfterNoteMutat
  * Updates a note using the caller's captured access token.
  * Successful writes re-read matching chapter Notes and highlights only when the
  * token matches the provider account's stored write grant. Other callers own refetch.
- * A 404 triggers the same scoped refresh and still rejects the update.
+ * A PATCH 404 triggers the same scoped refresh and still rejects the update.
  */
 export function useUpdateNote(): (
   id: string,
@@ -28,7 +28,7 @@ export function useUpdateNote(): (
         refresh?.();
         return saved;
       } catch (error) {
-        if (getHttpStatus(error) === 404) refresh?.();
+        if (getHttpStatus(error, { method: 'PATCH' }) === 404) refresh?.();
         throw error;
       }
     },

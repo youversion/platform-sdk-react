@@ -144,11 +144,49 @@ it.each(['create', 'update', 'delete'] as const)(
   },
 );
 
+it('refreshes Notes after a PATCH 404 but leaves the cache alone after a version lookup 404', async () => {
+  const { Wrapper } = notesSession();
+  const read = vi.spyOn(NotesClient.prototype, 'getNotes').mockResolvedValue(privatePage);
+  const missingVersion = Object.assign(new Error('Bible version missing'), {
+    status: 404,
+    method: 'GET',
+  });
+  const missingNote = Object.assign(new Error('Note missing'), { status: 404, method: 'PATCH' });
+  vi.spyOn(NotesClient.prototype, 'updateNote')
+    .mockRejectedValueOnce(missingVersion)
+    .mockRejectedValueOnce(missingNote);
+  const { result } = renderHook(
+    () => ({
+      chapter: useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }),
+      update: useUpdateNote(),
+    }),
+    { wrapper: Wrapper },
+  );
+  await waitFor(() => expect(result.current.chapter.notes).toEqual(privatePage.data));
+
+  await act(async () => {
+    await expect(
+      result.current.update(
+        'private-note',
+        { passage: { version_id: 112, passage_id: 'JHN.1.1' } },
+        'notes-token',
+      ),
+    ).rejects.toBe(missingVersion);
+  });
+  expect(read).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    await expect(
+      result.current.update('private-note', { content: 'Edited' }, 'notes-token'),
+    ).rejects.toBe(missingNote);
+  });
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+});
+
 it('accepts an initial DELETE 404 only with the matching write token', async () => {
   const { Wrapper } = notesSession();
   const missing = Object.assign(new Error('Note missing'), { status: 404 });
   const deletion = vi.spyOn(NotesClient.prototype, 'deleteNote').mockRejectedValue(missing);
-  const confirmation = vi.spyOn(NotesClient.prototype, 'getNote').mockRejectedValue(missing);
   const { result } = renderHook(() => useDeleteNote(), { wrapper: Wrapper });
 
   await expect(result.current('private-note', 'notes-token')).resolves.toBeUndefined();
@@ -156,7 +194,6 @@ it('accepts an initial DELETE 404 only with the matching write token', async () 
 
   await expect(result.current('private-note', 'other-token')).rejects.toBe(missing);
   expect(deletion).toHaveBeenLastCalledWith('private-note', 'other-token');
-  expect(confirmation).not.toHaveBeenCalled();
 });
 
 it('refreshes notes and highlights when a DELETE retry returns 404 after a lost response', async () => {
@@ -169,7 +206,6 @@ it('refreshes notes and highlights when a DELETE retry returns 404 after a lost 
     exists = false;
     throw lostResponse;
   });
-  const confirmation = vi.spyOn(NotesClient.prototype, 'getNote').mockRejectedValue(missing);
   const readNotes = vi.spyOn(NotesClient.prototype, 'getNotes').mockImplementation(async () => ({
     data: exists ? privatePage.data : [],
     next_page_token: null,
@@ -209,7 +245,6 @@ it('refreshes notes and highlights when a DELETE retry returns 404 after a lost 
   await act(async () => {
     await expect(result.current.delete('private-note', 'notes-token')).rejects.toBe(forbidden);
   });
-  expect(confirmation).not.toHaveBeenCalled();
   expect(readNotes).toHaveBeenCalledTimes(2);
   expect(readHighlights).toHaveBeenCalledTimes(2);
 });

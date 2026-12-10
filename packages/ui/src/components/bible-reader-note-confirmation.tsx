@@ -21,9 +21,7 @@ interface NoteConfirmation {
   status: ConfirmationStatus;
   request: (next: Confirmation) => void;
   cancel: () => void;
-  confirmDelete: (
-    remove: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>,
-  ) => Promise<void>;
+  confirmDelete: () => Promise<void>;
 }
 
 function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind'], hasUnsavedText = false) {
@@ -51,10 +49,10 @@ function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind'], hasUnsav
 
 export function useNoteConfirmation({
   canReplace,
-  canDelete,
+  onDelete,
 }: {
   canReplace: boolean;
-  canDelete: boolean;
+  onDelete?: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>;
 }): NoteConfirmation {
   const { t } = useTranslation(undefined, { i18n });
   const descriptionId = useId();
@@ -69,7 +67,7 @@ export function useNoteConfirmation({
   const status = prompt?.status ?? null;
   if (
     (confirmation?.kind === 'replace' && !canReplace) ||
-    (confirmation?.kind === 'delete' && !canDelete)
+    (confirmation?.kind === 'delete' && !onDelete)
   ) {
     setPrompt(null);
   }
@@ -105,10 +103,10 @@ export function useNoteConfirmation({
     if (status !== 'pending') setPrompt(null);
   }
 
-  async function confirmDelete(remove: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>) {
-    if (confirmation?.kind !== 'delete' || status === 'pending') return;
+  async function confirmDelete() {
+    if (confirmation?.kind !== 'delete' || !onDelete || status === 'pending') return;
     setPrompt({ confirmation, status: 'pending' });
-    const outcome = await remove(confirmation.attachment);
+    const outcome = await onDelete(confirmation.attachment);
     setPrompt((current) => {
       if (current?.confirmation !== confirmation) return current;
       return outcome === 'failed' ? { confirmation, status: 'failed' } : null;
@@ -129,24 +127,18 @@ export function useNoteConfirmation({
 }
 
 export function NoteConfirmationActions({
-  kind,
-  descriptionId,
+  prompt,
   hasUnsavedText = false,
-  cancelRef,
-  status,
-  onCancel,
   onConfirm,
 }: {
-  kind: Confirmation['kind'];
-  descriptionId: string;
+  prompt: NoteConfirmation;
   hasUnsavedText?: boolean;
-  cancelRef: RefObject<HTMLButtonElement | null>;
-  status: ConfirmationStatus;
-  onCancel: () => void;
   onConfirm: () => void;
-}): ReactElement {
+}): ReactElement | null {
   const { t } = useTranslation(undefined, { i18n });
-  const copy = confirmationCopy(t, kind, hasUnsavedText);
+  const { confirmation, descriptionId, cancelRef, status, cancel } = prompt;
+  if (!confirmation) return null;
+  const copy = confirmationCopy(t, confirmation.kind, hasUnsavedText);
   return (
     <div className="yv:flex yv:flex-col yv:gap-4" aria-busy={status === 'pending'}>
       <DialogDescription
@@ -167,7 +159,7 @@ export function NoteConfirmationActions({
           type="button"
           variant="ghost"
           disabled={status === 'pending'}
-          onClick={onCancel}
+          onClick={cancel}
         >
           {t('cancel')}
         </Button>

@@ -121,6 +121,11 @@ export function canSaveNoteDraft(draft: NoteDraft): boolean {
   );
 }
 
+/** The verses the reader acted from: an edit keeps its own selection apart from the note's verses. */
+export function noteSourceSelection(draft: NoteDraft): NoteSelection {
+  return draft.sourceSelection ?? draft.selection;
+}
+
 function hasPendingCreate(draft: NoteDraft): boolean {
   return !draft.original && (draft.recovery !== undefined || hasNoteDraftChanges(draft));
 }
@@ -323,10 +328,15 @@ export function useBibleReaderNote({
     setFlow(next);
   }
 
+  // A pending create outranks any other retained draft; anything fills an empty slot.
+  function retainDraft(draft: NoteDraft) {
+    if (hasPendingCreate(draft) || !retainedDraft.current) retainedDraft.current = draft;
+  }
+
   function invalidateDraft(draft: NoteDraft) {
     draftAuthorizationState.current = null;
     show(null);
-    latest.current.onInvalidated(draft.sourceSelection ?? draft.selection);
+    latest.current.onInvalidated(noteSourceSelection(draft));
   }
 
   function restoreAfterAuthorization(active: Flow, failed = false) {
@@ -334,8 +344,7 @@ export function useBibleReaderNote({
       show({ ...active, phase: 'compose', failed: failed || active.failed });
       return;
     }
-    if (hasPendingCreate(active.draft) || !retainedDraft.current)
-      retainedDraft.current = active.draft;
+    retainDraft(active.draft);
     if (failed) setAuthorizationFailed(true);
     show(null);
   }
@@ -396,8 +405,7 @@ export function useBibleReaderNote({
       draftAuthorizationState.current = handoff.state;
       show({ phase: 'compose', draft: handoff.draft, failed: returnedState === handoff.state });
     } else {
-      if (hasPendingCreate(handoff.draft) || !retainedDraft.current)
-        retainedDraft.current = handoff.draft;
+      retainDraft(handoff.draft);
       draftAuthorizationState.current = handoff.state;
     }
   }, [
@@ -667,13 +675,7 @@ export function useBibleReaderNote({
     const active = currentFlow.current;
     if (active?.phase !== 'compose') return;
     // A pristine create still ties its verse selection to the signed-in account.
-    if (
-      intent === 'cancel' &&
-      !active.draft.original &&
-      (!retainedDraft.current || hasPendingCreate(active.draft))
-    ) {
-      retainedDraft.current = active.draft;
-    }
+    if (intent === 'cancel' && !active.draft.original) retainDraft(active.draft);
     if (!retainedDraft.current) draftAuthorizationState.current = null;
     show(null);
   }
@@ -829,7 +831,7 @@ export function useBibleReaderNote({
     }
     if (!isCurrent()) return;
     show(null);
-    latest.current.onSaved(draft.sourceSelection ?? selection);
+    latest.current.onSaved(noteSourceSelection(draft));
   }
 
   const visibleFlow =

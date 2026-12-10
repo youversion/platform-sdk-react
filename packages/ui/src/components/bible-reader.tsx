@@ -42,7 +42,7 @@ import { ReuseShadowBoundary, ShadowIsolationBoundary } from '@/lib/shadow-isola
 import { VerseActionPopover } from './verse-action-popover';
 import { useBibleReaderHighlights } from './use-bible-reader-highlights';
 import { scopesEqual } from './bible-reader-highlights-machine';
-import { useBibleReaderNote, type NoteDraft } from './use-bible-reader-note';
+import { noteSourceSelection, useBibleReaderNote, type NoteDraft } from './use-bible-reader-note';
 import { BibleReaderNotesComposer } from './bible-reader-notes-composer';
 import { BibleReaderSavedNotesDialog } from './bible-reader-saved-notes';
 import {
@@ -978,25 +978,28 @@ function Content() {
 
   function savedNotesSelection() {
     const draft = notes.flow?.draft;
-    return (
-      draft?.sourceSelection ??
-      draft?.selection ??
-      (viewedNoteVerse ? buildVerseSelection([viewedNoteVerse.verse]) : null)
-    );
+    if (draft) return noteSourceSelection(draft);
+    return viewedNoteVerse ? buildVerseSelection([viewedNoteVerse.verse]) : null;
+  }
+
+  /** The in-chapter selection a saved-note action starts from, or null when it left this chapter. */
+  function prepareSavedNoteAction() {
+    const source = savedNotesSelection();
+    if (!source || !scopesEqual(source, { versionId, book, chapter })) return null;
+    if (!notes.flow) noteRestoreFocusTargetRef.current = viewedNoteVerse?.focusTarget ?? null;
+    return source;
   }
 
   function handleEditNote({ note, verses }: AttachedNote) {
-    const source = savedNotesSelection();
-    if (!source || !scopesEqual(source, { versionId, book, chapter })) return;
-    if (!notes.flow) noteRestoreFocusTargetRef.current = viewedNoteVerse?.focusTarget ?? null;
+    const source = prepareSavedNoteAction();
+    if (!source) return;
     notes.edit(note, buildVerseSelection(verses), source);
     setViewedNoteVerse(null);
   }
 
   async function handleDeleteNote({ note, verses }: AttachedNote) {
-    const source = savedNotesSelection();
-    if (!source || !scopesEqual(source, { versionId, book, chapter })) return 'failed';
-    if (!notes.flow) noteRestoreFocusTargetRef.current = viewedNoteVerse?.focusTarget ?? null;
+    const source = prepareSavedNoteAction();
+    if (!source) return 'failed';
     return notes.remove(note, buildVerseSelection(verses), source);
   }
 
@@ -1394,9 +1397,7 @@ function Content() {
               restoreFocusTarget={noteRestoreFocusTargetRef.current}
               savedNotes={
                 scopesEqual(notes.flow.draft.selection, { versionId, book, chapter })
-                  ? noteIndicators.getSavedNotes(
-                      (notes.flow.draft.sourceSelection ?? notes.flow.draft.selection).verses,
-                    )
+                  ? noteIndicators.getSavedNotes(noteSourceSelection(notes.flow.draft).verses)
                   : []
               }
               bookName={bookData?.title ?? book}

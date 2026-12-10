@@ -132,7 +132,7 @@ describe('ApiClient contracts', () => {
     }
   });
 
-  it('decodes text responses and keeps server error details private in production', async () => {
+  it('decodes text and reports failed request methods without leaking error details', async () => {
     if (process.env.INTEGRATION_TESTS) server.listen();
     vi.stubEnv('NODE_ENV', 'production');
     const detail = 'Internal account diagnostic: private-session-value';
@@ -144,7 +144,7 @@ describe('ApiClient contracts', () => {
         http.get('https://test_placeholder.youversion.com/denied-json', () =>
           HttpResponse.json({ message: detail }, { status: 403 }),
         ),
-        http.get('https://test_placeholder.youversion.com/denied-text', () =>
+        http.post('https://test_placeholder.youversion.com/denied-text', () =>
           HttpResponse.text(detail, { status: 401 }),
         ),
       );
@@ -154,15 +154,14 @@ describe('ApiClient contracts', () => {
       });
       expect(await client.get<string>('/text')).toBe('plain response');
 
-      for (const [path, status] of [
-        ['/denied-json', 403],
-        ['/denied-text', 401],
-      ] as const) {
-        const error = await client.get(path).catch((cause: unknown) => cause);
+      const readError = await client.get('/denied-json').catch((cause: unknown) => cause);
+      const writeError = await client.post('/denied-text').catch((cause: unknown) => cause);
+      expect(getHttpStatus(readError, { method: 'GET' })).toBe(403);
+      expect(getHttpStatus(readError, { method: 'POST' })).toBeUndefined();
+      expect(getHttpStatus(writeError, { method: 'POST' })).toBe(401);
+      expect(getHttpStatus(writeError, { method: 'GET' })).toBeUndefined();
+      for (const error of [readError, writeError]) {
         expect(error).toBeInstanceOf(Error);
-        expect(getHttpStatus(error)).toBe(status);
-        expect(getHttpStatus(error, { method: 'GET' })).toBe(status);
-        expect(getHttpStatus(error, { method: 'POST' })).toBeUndefined();
         expect(error).toHaveProperty('message', expect.not.stringContaining(detail));
       }
     } finally {
@@ -222,9 +221,12 @@ describe('ApiClient contracts', () => {
   });
 
   it('only exposes numeric status values from unknown failures', () => {
-    expect(getHttpStatus(Object.assign(new Error('forbidden'), { status: 403 }))).toBe(403);
-    expect(getHttpStatus({ status: '403' })).toBeUndefined();
-    expect(getHttpStatus(null)).toBeUndefined();
+    const errors = [
+      Object.assign(new Error('forbidden'), { status: 403 }),
+      { status: '403' },
+      null,
+    ];
+    expect(errors.map(getHttpStatus)).toEqual([403, undefined, undefined]);
   });
 
   it('returns GET status and decoded body, and PATCH sends partial JSON with explicit nulls', async () => {

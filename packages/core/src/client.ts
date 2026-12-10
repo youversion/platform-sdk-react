@@ -31,13 +31,15 @@ const ErrorBodySchema = object({
   error: z.optional(z.string()),
 });
 
+/** Returns the response status only for the given uppercase HTTP method, such as `POST`. */
+export function getHttpStatus(cause: unknown, options: { method: string }): number | undefined;
 /**
  * Returns the HTTP status code attached to an error thrown by an API client,
  * or undefined when the error did not come from an HTTP response (network
  * failure, timeout, validation error). This is the supported way to branch on
  * status codes; the error's internal shape is not part of the public API.
- * Pass a method to distinguish the write from any reads that precede it.
  */
+export function getHttpStatus(cause: unknown): number | undefined;
 export function getHttpStatus(cause: unknown, options?: { method: string }): number | undefined {
   const parsed = HttpStatusCarrierSchema.safeParse(cause);
   return parsed.success && (options?.method === undefined || parsed.data.method === options.method)

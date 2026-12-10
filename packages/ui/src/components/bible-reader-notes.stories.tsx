@@ -180,6 +180,17 @@ const writableSession = {
   },
 };
 
+function sessionWithNotes(...notes: object[]) {
+  return {
+    msw: {
+      handlers: [
+        http.get('*/v1/notes', () => HttpResponse.json({ data: notes })),
+        ...writableSession.msw.handlers,
+      ],
+    },
+  };
+}
+
 type NoteRequest = Omit<CreateNote, 'passage'> & {
   passage: { bible_id: number; passage_id: string };
 };
@@ -638,6 +649,7 @@ const singleNote = {
   status: 'public',
   created_dt: rangeNote.created_dt,
 };
+const editRangeNoteName = /^You added a note on John 1:1-2,4$/;
 const editableRangeNote = {
   ...rangeNote,
   status: 'public',
@@ -648,14 +660,7 @@ const editableRangeNote = {
 export const EditsSavedNote: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
-  parameters: {
-    msw: {
-      handlers: [
-        http.get('*/v1/notes', () => HttpResponse.json({ data: [editableRangeNote] })),
-        ...writableSession.msw.handlers,
-      ],
-    },
-  },
+  parameters: sessionWithNotes(editableRangeNote),
   play: withWritableSession(async ({ canvasElement }) => {
     let saved = editableRangeNote;
     const updates: unknown[] = [];
@@ -691,7 +696,7 @@ export const EditsSavedNote: Story = {
     await selectVerses(root, [2]);
     const { overlays, composer: notesDialog } = await openComposer(root, 'John 1:2');
     const row = within(notesDialog.getByRole('article', { name: /John 1:1-2,4$/ }));
-    await userEvent.click(row.getByRole('button', { name: /^You added a note on John 1:1-2,4$/ }));
+    await userEvent.click(row.getByRole('button', { name: editRangeNoteName }));
     const composerDialog = await overlays.findByRole('dialog', { name: 'John 1:1-2,4' });
     await verifyNoteDialogName(root, composerDialog, 'John 1:1-2,4');
     const composer = within(composerDialog);
@@ -703,9 +708,7 @@ export const EditsSavedNote: Story = {
     await expect(savedColor).toHaveAttribute('aria-pressed', 'true');
     await expect(save).toBeDisabled();
     await fillEditor(editor, 'Unsaved text');
-    await userEvent.click(
-      composer.getByRole('button', { name: /^You added a note on John 1:1-2,4$/ }),
-    );
+    await userEvent.click(composer.getByRole('button', { name: editRangeNoteName }));
     await waitFor(() => expect(root.activeElement).toBe(editor));
     await expect(editor).toHaveValue('Unsaved text');
     await expect(save).toBeEnabled();
@@ -754,9 +757,7 @@ export const EditsSavedNote: Story = {
     await userEvent.click(marker);
     const reopened = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
     await waitFor(() => expect(reopened.getByText('Updated note text')).toBeVisible());
-    await userEvent.click(
-      reopened.getByRole('button', { name: /^You added a note on John 1:1-2,4$/ }),
-    );
+    await userEvent.click(reopened.getByRole('button', { name: editRangeNoteName }));
     const edit = within(await overlays.findByRole('dialog', { name: 'John 1:1-2,4' }));
     const reopenedEditor = edit.getByRole<HTMLTextAreaElement>('textbox');
     await fillEditor(reopenedEditor, '');
@@ -770,9 +771,7 @@ export const EditsSavedNote: Story = {
 
     await userEvent.click(marker);
     const history = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
-    await userEvent.click(
-      history.getByRole('button', { name: /^You added a note on John 1:1-2,4$/ }),
-    );
+    await userEvent.click(history.getByRole('button', { name: editRangeNoteName }));
     const unchanged = within(await overlays.findByRole('dialog', { name: 'John 1:1-2,4' }));
     await expect(unchanged.getByRole('textbox')).toHaveValue('Updated note text');
 
@@ -790,20 +789,13 @@ export const EditsSavedNote: Story = {
   }),
 };
 
-const savedRangeNoteSession = {
-  msw: {
-    handlers: [
-      http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote] })),
-      ...writableSession.msw.handlers,
-    ],
-  },
-};
+const savedRangeNoteSession = sessionWithNotes(rangeNote);
 
 async function editRangeNoteFromVerseTwo(root: ShadowRoot) {
   await selectVerses(root, [2]);
   const { overlays, composer } = await openComposer(root, 'John 1:2');
   const row = within(await composer.findByRole('article', { name: /John 1:1-2,4$/ }));
-  await userEvent.click(row.getByRole('button', { name: /^You added a note on John 1:1-2,4$/ }));
+  await userEvent.click(row.getByRole('button', { name: editRangeNoteName }));
   const editor = within(await overlays.findByRole('dialog', { name: 'John 1:1-2,4' }));
   await expect(editor.getByRole('textbox')).toHaveValue(rangeNote.content);
   await expect(await readerVerse(root, 2)).toHaveClass('yv-v-selected');
@@ -915,14 +907,7 @@ export const BrowserBackClearsInvalidatedSavedNoteSelection: Story = {
 export const RetriesDeleteAndKeepsDrafts: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
-  parameters: {
-    msw: {
-      handlers: [
-        http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote, singleNote] })),
-        ...writableSession.msw.handlers,
-      ],
-    },
-  },
+  parameters: sessionWithNotes(rangeNote, singleNote),
   play: withWritableSession(async ({ canvasElement }) => {
     let deleted = false;
     let rangeDeleted = false;
@@ -970,7 +955,7 @@ export const RetriesDeleteAndKeepsDrafts: Story = {
     const editor = notesDialog.getByRole<HTMLTextAreaElement>('textbox');
     await fillEditor(editor, 'Keep my draft');
     const editRange = notesDialog.getByRole('button', {
-      name: /^You added a note on John 1:1-2,4$/,
+      name: editRangeNoteName,
     });
     await userEvent.click(editRange);
     const replaceDialog = await overlays.findByRole('dialog', { name: 'Replace unsaved changes?' });
@@ -2264,14 +2249,7 @@ export const NoOpColorClear: Story = {
 export const ReadOnlyAfterWritePermissionLoss: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
-  parameters: {
-    msw: {
-      handlers: [
-        http.get('*/v1/notes', () => HttpResponse.json({ data: [singleNote] })),
-        ...writableSession.msw.handlers,
-      ],
-    },
-  },
+  parameters: sessionWithNotes(singleNote),
   play: withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
     await within(await readerVerse(root, 2)).findByRole('button', { name: 'Notes 2' });
@@ -2359,14 +2337,7 @@ function NotesSnapshot({ label }: { label: string }) {
 export const NotesDenialAcrossProviders: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
-  parameters: {
-    msw: {
-      handlers: [
-        http.get('*/v1/notes', () => HttpResponse.json({ data: [singleNote] })),
-        ...writableSession.msw.handlers,
-      ],
-    },
-  },
+  parameters: sessionWithNotes(singleNote),
   render: () => (
     <>
       {['First provider', 'Second provider'].map((label) => (
@@ -2732,7 +2703,12 @@ export const ControlledColorsStayWithHost: Story = {
     type Update = Pick<NoteRequest, 'status' | 'color'> & { content?: string };
     const updates: Update[] = [];
     const savedEdits: unknown[] = [];
-    const savedNote = { ...singleNote, passage: { bible_id: 111, passage_id: 'JHN.1.1' } };
+    const savedColor = 'ffdca7';
+    let savedNote = {
+      ...singleNote,
+      color: savedColor,
+      passage: { bible_id: 111, passage_id: 'JHN.1.1' },
+    };
     let highlightRequests = 0;
     getWorker().use(
       http.get('*/v1/notes', () => HttpResponse.json({ data: [savedNote] })),
@@ -2749,7 +2725,8 @@ export const ControlledColorsStayWithHost: Story = {
       http.patch<never, Pick<NoteRequest, 'content'>>('*/v1/notes/single', async ({ request }) => {
         const update = await request.json();
         savedEdits.push(update);
-        return HttpResponse.json({ ...savedNote, ...update });
+        savedNote = { ...savedNote, ...update };
+        return HttpResponse.json(savedNote);
       }),
       http.all('*/v1/highlights', () => {
         highlightRequests += 1;
@@ -2824,6 +2801,7 @@ export const ControlledColorsStayWithHost: Story = {
     await userEvent.click(saveEdit);
     await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
     await expect(savedEdits).toEqual([{ content: 'Edited note with host-owned color' }]);
+    await expect(savedNote.color).toBe(savedColor);
 
     await selectVerses(root, [1]);
     const reopened = await openComposer(root, 'John 1:1');
@@ -3053,9 +3031,7 @@ export const CancelRetainsDraftAcrossNavigation: Story = {
     });
     await userEvent.click(marker);
     const history = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
-    await userEvent.click(
-      history.getByRole('button', { name: /^You added a note on John 1:1-2,4$/ }),
-    );
+    await userEvent.click(history.getByRole('button', { name: editRangeNoteName }));
     const saved = within(await overlays.findByRole('dialog', { name: 'John 1:1-2,4' }));
     await userEvent.click(saved.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());

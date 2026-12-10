@@ -65,7 +65,7 @@ export function BibleReaderNotesComposer({
   const referenceId = useId();
   const visibilityId = `${referenceId}-visibility`;
   const editorRef = useRef<HTMLTextAreaElement>(null);
-  const prompt = useNoteConfirmation({ canReplace: !!onEdit, canDelete: !!onDelete });
+  const prompt = useNoteConfirmation({ canReplace: !!onEdit, onDelete });
   const { confirmation } = prompt;
   const hasChanges = hasNoteDraftChanges(draft) || draft.uncertainUpdate !== undefined;
   const canSave = canSaveNoteDraft(draft);
@@ -107,7 +107,7 @@ export function BibleReaderNotesComposer({
   function confirm() {
     if (confirmation?.kind === 'discard') onDismiss('discard');
     if (confirmation?.kind === 'replace') onEdit?.(confirmation.attachment);
-    if (confirmation?.kind === 'delete' && onDelete) void prompt.confirmDelete(onDelete);
+    if (confirmation?.kind === 'delete') void prompt.confirmDelete();
   }
 
   return (
@@ -293,17 +293,11 @@ export function BibleReaderNotesComposer({
           </div>
         )}
 
-        {confirmation && (
-          <NoteConfirmationActions
-            kind={confirmation.kind}
-            descriptionId={prompt.descriptionId}
-            hasUnsavedText={!!draft.text && draft.text !== draft.original?.text}
-            cancelRef={prompt.cancelRef}
-            status={prompt.status}
-            onCancel={prompt.cancel}
-            onConfirm={confirm}
-          />
-        )}
+        <NoteConfirmationActions
+          prompt={prompt}
+          hasUnsavedText={!!draft.text && draft.text !== draft.original?.text}
+          onConfirm={confirm}
+        />
       </DialogContent>
     </Dialog>
   );
