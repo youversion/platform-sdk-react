@@ -23,6 +23,7 @@ export type ApiResponse<T> = Readonly<{
 
 const HttpStatusCarrierSchema = object({
   status: z.number(),
+  method: z.optional(z.unknown()),
 });
 
 const ErrorBodySchema = object({
@@ -30,15 +31,20 @@ const ErrorBodySchema = object({
   error: z.optional(z.string()),
 });
 
+/** Returns the response status only for the given uppercase HTTP method, such as `POST`. */
+export function getHttpStatus(cause: unknown, options: { method: string }): number | undefined;
 /**
  * Returns the HTTP status code attached to an error thrown by an API client,
  * or undefined when the error did not come from an HTTP response (network
  * failure, timeout, validation error). This is the supported way to branch on
  * status codes; the error's internal shape is not part of the public API.
  */
-export function getHttpStatus(cause: unknown): number | undefined {
+export function getHttpStatus(cause: unknown): number | undefined;
+export function getHttpStatus(cause: unknown, options?: { method: string }): number | undefined {
   const parsed = HttpStatusCarrierSchema.safeParse(cause);
-  return parsed.success ? parsed.data.status : undefined;
+  return parsed.success && (options?.method === undefined || parsed.data.method === options.method)
+    ? parsed.data.status
+    : undefined;
 }
 
 /**
@@ -160,6 +166,7 @@ export class ApiClient {
         const error = Object.assign(new Error(errorMessage), {
           status: response.status,
           statusText: response.statusText,
+          method: options.method ?? 'GET',
         });
         throw error;
       }

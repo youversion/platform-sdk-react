@@ -93,9 +93,8 @@ it('clears private Notes across builds while no reader is mounted', async () => 
   await view.findByText('Newly authorized Notes');
 });
 
-it('shares provider contexts with the published CommonJS delete test hook', async () => {
+it('refreshes chapter notes after a delete through the CommonJS entry', async () => {
   const cjs: typeof HooksIndex = require('@youversion/platform-react-hooks');
-  const utilities: typeof HooksTestUtils = require('@youversion/platform-react-hooks/test-utils');
   config.saveUserInfo({ id: 'cjs-reader' });
   config.saveAuthData('cjs-lat', 'cjs-refresh', new Date('2100-01-01'), {
     userId: 'cjs-reader',
@@ -115,7 +114,7 @@ it('shares provider contexts with the published CommonJS delete test hook', asyn
   const { result } = renderHook(
     () => ({
       notes: cjs.useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }),
-      remove: utilities.useDeleteNote(),
+      remove: cjs.useDeleteNote(),
     }),
     {
       wrapper: ({ children }: { children: ReactNode }) => (
