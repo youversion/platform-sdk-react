@@ -935,13 +935,16 @@ function Content() {
     };
   }
 
-  function openNoteComposer(selection: NoteDraft['selection'], source: 'save' | 'history') {
-    const colors = selectionColors(selection.verses);
-    notes.open(selection, {
-      source,
+  function noteInitialColors(verses: readonly number[]) {
+    const colors = selectionColors(verses);
+    return {
       initialColor: isHighlightsControlled ? null : colors.uniformColor,
       initialColors: isHighlightsControlled ? [] : colors.colors,
-    });
+    };
+  }
+
+  function openNoteComposer(selection: NoteDraft['selection'], source: 'save' | 'history') {
+    notes.open(selection, { source, ...noteInitialColors(selection.verses) });
   }
 
   function handleSaveNote(restoreFocusTarget: HTMLElement | null) {
@@ -995,6 +998,12 @@ function Content() {
     if (!source) return;
     notes.edit(note, buildVerseSelection(verses), source);
     setViewedNoteVerse(null);
+  }
+
+  function handleBackFromEdit() {
+    const source = prepareSavedNoteAction();
+    if (source) notes.backFromEdit(noteInitialColors(source.verses));
+    else notes.dismiss('discard');
   }
 
   async function handleDeleteNote({ note, verses }: AttachedNote) {
@@ -1389,8 +1398,8 @@ function Content() {
                   : undefined
               }
               onSave={() => void notes.save()}
-              historyNoteId={notes.flow.historyNoteId}
-              onBack={notes.backToHistory}
+              returnView={notes.flow.returnView}
+              onBack={handleBackFromEdit}
               onDismiss={notes.dismiss}
               onEdit={notes.available ? handleEditNote : undefined}
               onDelete={notes.available ? handleDeleteNote : undefined}

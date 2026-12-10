@@ -25,6 +25,7 @@ import {
   type DeleteNoteOutcome,
   type NoteDraft,
   type NoteDraftFields,
+  type NoteReturnView,
 } from './use-bible-reader-note';
 import type { AttachedNote } from './use-bible-note-indicators';
 
@@ -34,8 +35,7 @@ type NotesComposerProps = {
   failed: boolean;
   onChange: (fields: Partial<NoteDraftFields>) => void;
   onSave: () => void;
-  /** Shows only saved notes and identifies the note to focus on return. */
-  historyNoteId?: string;
+  returnView?: NoteReturnView;
   onBack: () => void;
   onDismiss: (intent: 'cancel' | 'discard') => void;
   onEdit?: (attachment: AttachedNote) => void;
@@ -58,7 +58,7 @@ export function BibleReaderNotesComposer({
   failed,
   onChange,
   onSave,
-  historyNoteId,
+  returnView,
   onBack,
   onDismiss,
   onEdit,
@@ -75,10 +75,11 @@ export function BibleReaderNotesComposer({
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const historyEditRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const historyOnly = returnView?.view === 'history';
   const prompt = useNoteConfirmation({
     canReplace: !!onEdit,
     onDelete,
-    focusAfterDelete: historyNoteId ? closeRef : undefined,
+    focusAfterDelete: historyOnly ? closeRef : undefined,
   });
   const { confirmation, contentRef } = prompt;
   const hasChanges = hasNoteDraftChanges(draft) || draft.uncertainUpdate !== undefined;
@@ -107,22 +108,25 @@ export function BibleReaderNotesComposer({
   }, [draft.text, editing]);
 
   useLayoutEffect(() => {
-    if (confirmation || historyNoteId) return;
+    if (confirmation) return;
     const previous = activeDraft.current;
     if (previous.requestId === draft.requestId && previous.editing === editing) return;
     activeDraft.current = { requestId: draft.requestId, editing };
+    if (returnView) return;
     if (contentRef.current) contentRef.current.scrollTop = 0;
     if (editorRef.current) editorRef.current.scrollTop = 0;
     editorRef.current?.focus({ preventScroll: true });
-  }, [confirmation, contentRef, draft.requestId, editing, historyNoteId]);
+  }, [confirmation, contentRef, draft.requestId, editing, returnView]);
 
   useLayoutEffect(() => {
-    if (historyNoteId) (historyEditRef.current ?? closeRef.current)?.focus();
-  }, [historyNoteId]);
+    if (!returnView) return;
+    const fallback = historyOnly ? closeRef.current : editorRef.current;
+    (historyEditRef.current ?? fallback)?.focus();
+  }, [historyOnly, returnView]);
 
   useLayoutEffect(() => {
-    if (historyNoteId && !confirmation && savedNotes.length === 0) onDismiss('cancel');
-  }, [confirmation, historyNoteId, onDismiss, savedNotes.length]);
+    if (historyOnly && !confirmation && savedNotes.length === 0) onDismiss('cancel');
+  }, [confirmation, historyOnly, onDismiss, savedNotes.length]);
 
   function requestDismiss(back = false) {
     if (saving) return;
@@ -283,7 +287,7 @@ export function BibleReaderNotesComposer({
         scrollable
         theme={theme}
         restoreFocusTarget={restoreFocusTarget}
-        {...(!confirmation && !historyNoteId ? { 'aria-labelledby': referenceId } : {})}
+        {...(!confirmation && !historyOnly ? { 'aria-labelledby': referenceId } : {})}
         aria-describedby={confirmation ? prompt.descriptionId : undefined}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -297,7 +301,7 @@ export function BibleReaderNotesComposer({
         <div
           className={cn(
             'yv:flex yv:items-start yv:gap-3 yv:[margin-block-end:1rem]',
-            historyNoteId && 'yv:items-center',
+            historyOnly && 'yv:items-center',
             editing &&
               !confirmation &&
               'yv:items-center yv:[margin-inline:-1.5rem] yv:[margin-block-start:-1.5rem] yv:[border-block-end-width:1px] yv:bg-card yv:[padding-inline:1.5rem] yv:[padding-block:1rem]',
@@ -323,7 +327,7 @@ export function BibleReaderNotesComposer({
           <div className="yv:min-w-0 yv:flex-1">
             <DialogTitle dir="auto" className="yv:text-base yv:font-semibold">
               {prompt.title ??
-                (historyNoteId ? (
+                (historyOnly ? (
                   <bdi dir="auto">{draft.selection.reference}</bdi>
                 ) : editing ? (
                   t('notesEdit')
@@ -331,10 +335,10 @@ export function BibleReaderNotesComposer({
                   t('notesSave')
                 ))}
             </DialogTitle>
-            {!confirmation && !editing && !historyNoteId && reference}
+            {!confirmation && !editing && !historyOnly && reference}
           </div>
           <div hidden={!!confirmation} className="yv:shrink-0">
-            {editing || historyNoteId ? (
+            {editing || historyOnly ? (
               <Button
                 ref={closeRef}
                 type="button"
@@ -361,7 +365,7 @@ export function BibleReaderNotesComposer({
         >
           <form
             aria-busy={saving}
-            className={confirmation || historyNoteId ? 'yv:hidden' : 'yv:flex yv:flex-col yv:gap-4'}
+            className={confirmation || historyOnly ? 'yv:hidden' : 'yv:flex yv:flex-col yv:gap-4'}
             onSubmit={(event) => {
               event.preventDefault();
               if (canSave && !saving) onSave();
@@ -422,7 +426,7 @@ export function BibleReaderNotesComposer({
           </form>
         </div>
 
-        {!editing && (historyNoteId || savedNotes.length > 0) && (
+        {!editing && (historyOnly || savedNotes.length > 0) && (
           <div
             hidden={!!confirmation}
             className="yv:[margin-inline:-1.5rem] yv:[margin-block-end:-1.5rem] yv:[margin-block-start:1.5rem]"
@@ -436,7 +440,7 @@ export function BibleReaderNotesComposer({
                 onDelete && ((attachment) => prompt.request({ kind: 'delete', attachment }))
               }
               busy={saving}
-              focusNote={historyNoteId ? { id: historyNoteId, ref: historyEditRef } : undefined}
+              focusNote={returnView ? { id: returnView.noteId, ref: historyEditRef } : undefined}
             />
           </div>
         )}
