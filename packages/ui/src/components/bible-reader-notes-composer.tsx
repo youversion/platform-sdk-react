@@ -14,7 +14,11 @@ import {
   isPaletteHighlightColor,
 } from '@/lib/highlight-colors';
 import { HighlightColorCircle } from './highlight-color-circle';
-import { NoteConfirmationActions, useNoteConfirmation } from './bible-reader-note-confirmation';
+import {
+  NoteConfirmationActions,
+  useNoteConfirmation,
+  type NoteDismissAction,
+} from './bible-reader-note-confirmation';
 import { BibleReaderSavedNotes } from './bible-reader-saved-notes';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
@@ -78,19 +82,20 @@ export function BibleReaderNotesComposer({
   const historyEditRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const awaitingHistoryFocus = useRef(false);
-  const historyOnly = returnView?.view === 'history';
+  const originalId = draft.original?.id;
+  const view =
+    originalId !== undefined ? 'edit' : returnView?.view === 'history' ? 'savedNotes' : 'create';
   const prompt = useNoteConfirmation({
     canReplace: !!onEdit,
     onDelete,
-    focusAfterDelete: historyOnly ? closeRef : undefined,
+    focusAfterDelete: view === 'savedNotes' ? closeRef : undefined,
   });
   const { confirmation, contentRef } = prompt;
   const hasChanges = hasNoteDraftChanges(draft) || draft.uncertainUpdate !== undefined;
   const canSave = canSaveNoteDraft(draft);
-  const originalId = draft.original?.id;
-  const editing = originalId !== undefined;
-  const activeDraft = useRef({ requestId: draft.requestId, editing });
-  const editedNote = onDelete && editing && savedNotes.find(({ note }) => note.id === originalId);
+  const activeDraft = useRef({ requestId: draft.requestId, view });
+  const editedNote =
+    onDelete && view === 'edit' && savedNotes.find(({ note }) => note.id === originalId);
   const showInheritedColors =
     !!controlledColors || (!draft.colorChanged && draft.color === (draft.initialColor ?? null));
   const selectedColors = new Set(
@@ -108,28 +113,28 @@ export function BibleReaderNotesComposer({
     editor.style.blockSize = 'auto';
     editor.style.blockSize = `${editor.scrollHeight}px`;
     editor.scrollTop = scrollTop;
-  }, [draft.text, editing]);
+  }, [draft.text, view]);
 
   useLayoutEffect(() => {
     if (confirmation) return;
     const previous = activeDraft.current;
-    if (previous.requestId === draft.requestId && previous.editing === editing) return;
-    activeDraft.current = { requestId: draft.requestId, editing };
+    if (previous.requestId === draft.requestId && previous.view === view) return;
+    activeDraft.current = { requestId: draft.requestId, view };
     if (returnView) return;
     if (contentRef.current) contentRef.current.scrollTop = 0;
     if (editorRef.current) editorRef.current.scrollTop = 0;
     editorRef.current?.focus({ preventScroll: true });
-  }, [confirmation, contentRef, draft.requestId, editing, returnView]);
+  }, [confirmation, contentRef, draft.requestId, view, returnView]);
 
   useLayoutEffect(() => {
-    awaitingHistoryFocus.current = historyOnly && !historyEditRef.current;
+    awaitingHistoryFocus.current = view === 'savedNotes' && !historyEditRef.current;
     if (!returnView) return;
-    const fallback = historyOnly ? closeRef.current : editorRef.current;
+    const fallback = view === 'savedNotes' ? closeRef.current : editorRef.current;
     (historyEditRef.current ?? fallback)?.focus();
-  }, [historyOnly, returnView]);
+  }, [view, returnView]);
 
   useLayoutEffect(() => {
-    if (!historyOnly || confirmation) return;
+    if (view !== 'savedNotes' || confirmation) return;
     if (
       savedNotesStatus === 'out-of-chapter' ||
       (savedNotesStatus === 'ready' && savedNotes.length === 0)
@@ -140,13 +145,13 @@ export function BibleReaderNotesComposer({
       // After a delayed load, move focus from Close only if the reader is still there.
       if (closeRef.current?.matches(':focus')) historyEditRef.current?.focus();
     }
-  }, [confirmation, historyOnly, onDismiss, savedNotes.length, savedNotesStatus]);
+  }, [confirmation, view, onDismiss, savedNotes.length, savedNotesStatus]);
 
-  function requestDismiss(back = false) {
+  function requestDismiss(action: NoteDismissAction) {
     if (saving) return;
     if (confirmation) prompt.cancel();
-    else if (hasChanges) prompt.request({ kind: 'discard', back });
-    else if (back) onBack();
+    else if (hasChanges) prompt.request({ kind: 'discard', action });
+    else if (action === 'back') onBack();
     else onDismiss('cancel');
   }
 
@@ -159,7 +164,7 @@ export function BibleReaderNotesComposer({
 
   function confirm() {
     if (confirmation?.kind === 'discard') {
-      if (confirmation.back) {
+      if (confirmation.action === 'back') {
         onBack();
         prompt.cancel();
       } else onDismiss('discard');
@@ -175,7 +180,7 @@ export function BibleReaderNotesComposer({
     <p
       id={referenceId}
       className={
-        editing
+        view === 'edit'
           ? 'yv:text-base yv:font-semibold yv:[overflow-wrap:anywhere]'
           : 'yv:text-[13px] yv:font-medium yv:text-muted-foreground'
       }
@@ -282,7 +287,7 @@ export function BibleReaderNotesComposer({
       dir="auto"
       className={cn(
         'yv:[min-block-size:3rem] yv:overflow-y-auto yv:resize-none yv:rounded-[8px] yv:border-0 yv:bg-secondary yv:p-3 yv:font-medium yv:leading-snug yv:shadow-none yv:focus-visible:ring-1',
-        editing
+        view === 'edit'
           ? 'yv:[max-block-size:calc(6lh+1.5rem)] yv:md:text-base'
           : 'yv:[max-block-size:calc(3lh+1.5rem)] yv:text-[13px] yv:md:text-[13px]',
       )}
@@ -293,7 +298,7 @@ export function BibleReaderNotesComposer({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) requestDismiss();
+        if (!open) requestDismiss('close');
       }}
     >
       <DialogContent
@@ -301,7 +306,7 @@ export function BibleReaderNotesComposer({
         scrollable
         theme={theme}
         restoreFocusTarget={restoreFocusTarget}
-        {...(!confirmation && !historyOnly ? { 'aria-labelledby': referenceId } : {})}
+        {...(!confirmation && view !== 'savedNotes' ? { 'aria-labelledby': referenceId } : {})}
         aria-describedby={confirmation ? prompt.descriptionId : undefined}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -309,27 +314,27 @@ export function BibleReaderNotesComposer({
         }}
         className={cn(
           'yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:rounded-[24px] yv:overflow-y-auto',
-          editing && !confirmation && 'yv:bg-muted',
+          view === 'edit' && !confirmation && 'yv:bg-muted',
         )}
       >
         <div
           className={cn(
             'yv:flex yv:items-start yv:gap-3 yv:[margin-block-end:1rem]',
-            historyOnly && 'yv:items-center',
-            editing &&
+            view === 'savedNotes' && 'yv:items-center',
+            view === 'edit' &&
               !confirmation &&
               'yv:items-center yv:[margin-inline:-1.5rem] yv:[margin-block-start:-1.5rem] yv:[border-block-end-width:1px] yv:bg-card yv:[padding-inline:1.5rem] yv:[padding-block:1rem]',
           )}
         >
           <div hidden={!!confirmation} className="yv:shrink-0">
-            {editing ? (
+            {view === 'edit' ? (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 aria-label={t('back')}
                 disabled={saving}
-                onClick={() => requestDismiss(true)}
+                onClick={() => requestDismiss('back')}
                 className="yv:rounded-full"
               >
                 <ChevronBackwardIcon aria-hidden="true" className="yv:size-5" />
@@ -341,18 +346,18 @@ export function BibleReaderNotesComposer({
           <div className="yv:min-w-0 yv:flex-1">
             <DialogTitle dir="auto" className="yv:text-base yv:font-semibold">
               {prompt.title ??
-                (historyOnly ? (
+                (view === 'savedNotes' ? (
                   <bdi dir="auto">{draft.selection.reference}</bdi>
-                ) : editing ? (
+                ) : view === 'edit' ? (
                   t('notesEdit')
                 ) : (
                   t('notesSave')
                 ))}
             </DialogTitle>
-            {!confirmation && !editing && !historyOnly && reference}
+            {!confirmation && view === 'create' && reference}
           </div>
           <div hidden={!!confirmation} className="yv:shrink-0">
-            {editing || historyOnly ? (
+            {view !== 'create' ? (
               <Button
                 ref={closeRef}
                 type="button"
@@ -360,7 +365,7 @@ export function BibleReaderNotesComposer({
                 size="icon"
                 aria-label={t('close')}
                 disabled={saving}
-                onClick={() => requestDismiss()}
+                onClick={() => requestDismiss('close')}
                 className="yv:rounded-full"
               >
                 <XIcon aria-hidden="true" className="yv:size-4" />
@@ -372,14 +377,16 @@ export function BibleReaderNotesComposer({
         </div>
         <div
           className={
-            editing
+            view === 'edit'
               ? 'yv:animate-in yv:fade-in-0 yv:motion-safe:slide-in-from-bottom-2 yv:duration-200 yv:ease-out'
               : undefined
           }
         >
           <form
             aria-busy={saving}
-            className={confirmation || historyOnly ? 'yv:hidden' : 'yv:flex yv:flex-col yv:gap-4'}
+            className={
+              confirmation || view === 'savedNotes' ? 'yv:hidden' : 'yv:flex yv:flex-col yv:gap-4'
+            }
             onSubmit={(event) => {
               event.preventDefault();
               if (canSave && !saving) onSave();
@@ -388,18 +395,18 @@ export function BibleReaderNotesComposer({
             <div
               className={cn(
                 'yv:flex yv:flex-col yv:gap-4',
-                editing && 'yv:rounded-2xl yv:bg-card yv:p-3 yv:sm:p-4',
+                view === 'edit' && 'yv:rounded-2xl yv:bg-card yv:p-3 yv:sm:p-4',
               )}
             >
-              {editing && (
+              {view === 'edit' && (
                 <div className="yv:flex yv:items-center yv:justify-between yv:gap-3">
                   {reference}
                   {visibility}
                 </div>
               )}
-              {!editing && colors}
+              {view !== 'edit' && colors}
               {editor}
-              {editing && colors}
+              {view === 'edit' && colors}
             </div>
             {failed && (
               <p role="alert" className="yv:text-sm yv:text-destructive">
@@ -407,12 +414,12 @@ export function BibleReaderNotesComposer({
               </p>
             )}
             <div className="yv:flex yv:flex-wrap yv:items-center yv:justify-between yv:gap-2">
-              {!editing && (
+              {view !== 'edit' && (
                 <Button
                   type="button"
                   variant="ghost"
                   disabled={saving}
-                  onClick={() => requestDismiss()}
+                  onClick={() => requestDismiss('close')}
                   className="yv:[block-size:48px] yv:rounded-full yv:text-base"
                 >
                   {t('cancel')}
@@ -440,7 +447,7 @@ export function BibleReaderNotesComposer({
           </form>
         </div>
 
-        {historyOnly &&
+        {view === 'savedNotes' &&
           !confirmation &&
           savedNotes.length === 0 &&
           (savedNotesStatus === 'loading' || savedNotesStatus === 'unavailable') && (
@@ -456,7 +463,7 @@ export function BibleReaderNotesComposer({
                 : t('generic.requestErrorBody')}
             </p>
           )}
-        {!editing && savedNotes.length > 0 && (
+        {view !== 'edit' && savedNotes.length > 0 && (
           <div
             hidden={!!confirmation}
             className="yv:[margin-inline:-1.5rem] yv:[margin-block-end:-1.5rem] yv:[margin-block-start:1.5rem]"
