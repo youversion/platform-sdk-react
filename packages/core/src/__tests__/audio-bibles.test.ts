@@ -6,7 +6,7 @@ import { YouVersionPlatformConfiguration } from '../YouVersionPlatformConfigurat
 import { server } from './setup';
 
 const apiHost = process.env.YVP_API_HOST;
-const base = `https://${apiHost}/v1-beta/audio-bibles`;
+const base = `https://${apiHost}/v1/audio-bibles`;
 
 // Opaque ids carry characters that must be encoded exactly once on the path.
 const opaqueId = 'eyJh.b/c+d=';
@@ -246,11 +246,11 @@ describe('AudioBiblesClient recording routes', () => {
     expect(await client.getBook(opaqueId, 'JHN')).toEqual(book);
     expect(await client.getChapters(opaqueId, 'JHN')).toEqual([chapter]);
     expect(paths).toEqual([
-      `/v1-beta/audio-bibles/${encodedId}`,
-      `/v1-beta/audio-bibles/${encodedId}/index`,
-      `/v1-beta/audio-bibles/${encodedId}/books`,
-      `/v1-beta/audio-bibles/${encodedId}/books/JHN`,
-      `/v1-beta/audio-bibles/${encodedId}/books/JHN/chapters`,
+      `/v1/audio-bibles/${encodedId}`,
+      `/v1/audio-bibles/${encodedId}/index`,
+      `/v1/audio-bibles/${encodedId}/books`,
+      `/v1/audio-bibles/${encodedId}/books/JHN`,
+      `/v1/audio-bibles/${encodedId}/books/JHN/chapters`,
     ]);
   });
 

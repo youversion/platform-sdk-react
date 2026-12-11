@@ -22,7 +22,7 @@ import { YouVersionPlatformConfiguration } from './YouVersionPlatformConfigurati
 
 export type { GetAudioBiblesOptions };
 
-const AUDIO_BIBLES_PATH = '/v1-beta/audio-bibles';
+const AUDIO_BIBLES_PATH = '/v1/audio-bibles';
 
 const BookCollectionSchema = object({ data: z.array(BibleBookSchema) });
 const ChapterCollectionSchema = object({ data: z.array(BibleChapterSchema) });
@@ -35,7 +35,7 @@ type AudioBiblesQuery = {
 };
 
 /**
- * Client for the beta Audio Bibles API at `/v1-beta/audio-bibles`.
+ * Client for the Audio Bibles API at `/v1/audio-bibles`.
  *
  * Every call uses the app key on `ApiClient` and works signed out. The catalog
  * is scoped to the app, and the server applies licensing. When a token is
@@ -53,9 +53,6 @@ type AudioBiblesQuery = {
  * - A body that breaks the contract throws an error whose message starts with
  *   `Unexpected audio Bibles API response`.
  * - Other non-2xx responses throw. Read the status with `getHttpStatus`.
- *
- * @experimental Wraps beta `/v1-beta` routes, which can change before the API
- * promotes them to `/v1`. This client can change with them.
  */
 export class AudioBiblesClient {
   private client: ApiClient;
