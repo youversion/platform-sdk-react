@@ -28,42 +28,59 @@ function mockAudioApi() {
   return server;
 }
 
-it('selects from all catalog pages and tries only the returned recordings in order', async () => {
+it('plays the first host-selected recording that covers the whole passage across catalog pages', async () => {
   const candidates: string[] = [];
+  const completeUrl = 'https://example.test/complete.mp3';
   const server = mockAudioApi();
   server.use(
     http.get(catalog, ({ request }) => {
       const page = new URL(request.url).searchParams.get('page_token');
       return HttpResponse.json({
-        data: page ? [recording('missing')] : [recording('excluded'), recording('complete')],
+        data: page ? [recording('partial')] : [recording('excluded'), recording('complete')],
         next_page_token: page ? null : 'second',
         total_size: 3,
       });
     }),
     http.get(`${catalog}/:id/books/GEN/chapters/1`, ({ params }) => {
       candidates.push(String(params.id));
-      if (params.id === 'missing') return new HttpResponse(null, { status: 404 });
+      const partial = params.id === 'partial';
       return HttpResponse.json({
         id: '1',
         passage_id: 'GEN.1',
         duration_ms: 10000,
-        playback_sources: [{ format: 'mp3', url: 'https://example.test/chapter.mp3' }],
-        timings: [{ passage_id: 'GEN.1.8-9', start_ms: 2000, end_ms: 5000 }],
+        playback_sources: [{ format: 'mp3', url: `https://example.test/${String(params.id)}.mp3` }],
+        timings: [
+          partial
+            ? { passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 2000 }
+            : { passage_id: 'GEN.1.8-9', start_ms: 2000, end_ms: 5000 },
+        ],
       });
     }),
   );
   const pick = vi.fn<AudioBibleSelection>((_, recordings) => [
-    ...recordings.filter(({ id }) => id === 'missing'),
+    ...recordings.filter(({ id }) => id === 'partial'),
     ...recordings.filter(({ id }) => id === 'complete'),
   ]);
-  renderCards(<Card reference="GEN.1.8-9" audioBibleSelection={pick} />);
-  expect(await screen.findByRole('button', { name: 'Play' })).toBeEnabled();
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+  onTestFinished(() => vi.restoreAllMocks());
+  const { container } = renderCards(<Card reference="GEN.1.8-9" audioBibleSelection={pick} />);
+  const playButton = await screen.findByRole('button', { name: 'Play' });
+  await act(async () => {
+    fireEvent.click(playButton);
+  });
+
+  const audio = container.querySelector('audio');
+  expect(play).toHaveBeenCalledTimes(1);
+  expect(audio).toHaveAttribute('src', completeUrl);
+  expect(audio?.currentTime).toBe(2);
   expect(pick).toHaveBeenCalledWith({ passageId: 'GEN.1.8-9', versionId: 111 }, [
     recording('excluded'),
     recording('complete'),
-    recording('missing'),
+    recording('partial'),
   ]);
-  expect(candidates).toEqual(['missing', 'complete']);
+  expect(candidates).toEqual(['partial', 'complete']);
 });
 
 function Card(props: BibleCardProps) {

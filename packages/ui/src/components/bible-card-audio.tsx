@@ -11,7 +11,6 @@ import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { createBibleCardPlayback } from '@/lib/bible-card-playback';
 import { Button } from './ui/button';
-import playIcon from './icons/bible-card-play.svg';
 
 export type BibleCardAudioOptions = Readonly<{
   backgroundColor?: string;
@@ -128,19 +127,14 @@ function AudioControl({
             <rect x="9.5" y="2.5" width="3" height="11" rx="1" />
           </svg>
         ) : (
-          <span aria-hidden="true" className="yv:relative yv:grid yv:place-items-center">
-            {/* A smaller triangle inside the design silhouette also works under image CSP. */}
-            <span className="yv:absolute yv:start-[5px] yv:top-[4.5px] yv:h-[6.5px] yv:w-[5.5px] yv:bg-current yv:[clip-path:polygon(0_0,100%_50%,0_100%)]" />
-            <span
-              className="yv:block yv:bg-current"
-              style={{
-                width: 15.4176,
-                height: 15.4176,
-                // The bundled SVG data URL contains attribute quotes.
-                maskImage: `url(${JSON.stringify(playIcon)})`,
-              }}
-            />
-          </span>
+          <svg
+            viewBox="0 0 15.4176 15.4176"
+            aria-hidden="true"
+            className="yv:size-[15.4176px]"
+            fill="currentColor"
+          >
+            <path d="M12.0495 5.56689C13.4474 6.37399 14.1464 6.77754 14.2979 7.34299C14.3621 7.58262 14.3621 7.83493 14.2979 8.07456C14.1464 8.64001 13.4474 9.04356 12.0495 9.85066L6.91252 12.8165C5.51459 13.6236 4.81562 14.0271 4.25017 13.8756C4.01054 13.8114 3.79204 13.6852 3.61662 13.5098C3.20268 13.0959 3.20268 12.2888 3.20268 10.6746L3.20268 4.74296C3.20268 3.12876 3.20268 2.32166 3.61662 1.90773C3.79204 1.73231 4.01054 1.60615 4.25017 1.54194C4.81562 1.39043 5.51459 1.79398 6.91253 2.60108L12.0495 5.56689Z" />
+          </svg>
         )}
         {state.progress !== null && (
           <svg

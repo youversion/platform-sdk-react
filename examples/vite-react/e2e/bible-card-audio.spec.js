@@ -92,7 +92,6 @@ test('plays the card range from its cue and stops on clip end or navigation', as
     media.evaluate((element) => ({ current: element.currentTime, paused: element.paused }));
 
   await expect(play).toBeVisible();
-  await expect(play.locator('span[style]')).toHaveCSS('mask-image', /^url\(/);
   const picker = page.getByRole('button', { name: 'Change Bible version' });
   const pickerStyle = await picker.evaluate((element) => {
     const style = getComputedStyle(element);
@@ -101,6 +100,9 @@ test('plays the card range from its cue and stops on clip end or navigation', as
   await expect(play).toHaveCSS('height', pickerStyle.height);
   await expect(play).toHaveCSS('background-color', pickerStyle.background);
   await expect(play).toHaveCSS('color', pickerStyle.color);
+  const playIcon = play.locator('svg[aria-hidden="true"] > path');
+  await expect(playIcon).toBeVisible();
+  await expect(playIcon).toHaveCSS('fill', pickerStyle.color);
   const playBox = await play.boundingBox();
   const pickerBox = await picker.boundingBox();
   expect(Math.abs(pickerBox.x - playBox.x - playBox.width - 8)).toBeLessThan(1);

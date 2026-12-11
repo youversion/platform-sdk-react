@@ -35,7 +35,6 @@ export default defineConfig({
   injectStyle: false,
   loader: {
     '.css': 'text',
-    '.svg': 'dataurl',
   },
   format: ['esm', 'cjs'],
   // Rollup strips module-level directives. Restore the client boundary on
