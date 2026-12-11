@@ -105,9 +105,9 @@ envelopes and invalid single-note responses still reject.
 If your app caches highlights, refetch the affected chapter's highlights after
 creating, updating, or deleting a colored note attached to a passage.
 
-### Audio Bibles (beta)
+### Audio Bibles
 
-`AudioBiblesClient` reads the beta Audio Bibles API at `/v1-beta/audio-bibles`.
+`AudioBiblesClient` reads the Audio Bibles API at `/v1/audio-bibles`.
 It works signed out. When a user is signed in, their token goes along for
 request telemetry only; the server decides what the app may play. Pass recording
 ids and page tokens back unchanged, and keep `bible_id` and `language_ranges` the
