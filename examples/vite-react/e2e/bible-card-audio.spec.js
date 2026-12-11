@@ -25,7 +25,7 @@ test('plays the card range from its cue and stops on clip end or navigation', as
 }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const url = silentAudio(9);
-  await context.route('**/v1-beta/audio-bibles**', (route) =>
+  await context.route('**/v1/audio-bibles**', (route) =>
     route.fulfill({
       json: {
         data: [
@@ -44,7 +44,7 @@ test('plays the card range from its cue and stops on clip end or navigation', as
       },
     }),
   );
-  await context.route('**/v1-beta/audio-bibles/narrator/books/*/chapters/1', (route) => {
+  await context.route('**/v1/audio-bibles/narrator/books/*/chapters/1', (route) => {
     const isGenesis = route.request().url().includes('/GEN/');
     return route.fulfill({
       json: {
@@ -60,6 +60,7 @@ test('plays the card range from its cue and stops on clip end or navigation', as
   });
   await context.route('**/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path.startsWith('/v1/audio-bibles')) return route.fallback();
     const passageId = path.match(/\/passages\/([^/]+)$/)?.[1];
     if (passageId) {
       return route.fulfill({

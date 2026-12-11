@@ -8,7 +8,7 @@ import { ReuseShadowBoundary } from '@/lib/shadow-isolation';
 import { renderWithHookOverrides } from '@/test/hook-overrides';
 import { deferred } from '@/test/highlights-test-utils';
 
-const catalog = 'https://api.youversion.com/v1-beta/audio-bibles';
+const catalog = 'https://api.youversion.com/v1/audio-bibles';
 
 const recording = (id: string) => ({
   id,
