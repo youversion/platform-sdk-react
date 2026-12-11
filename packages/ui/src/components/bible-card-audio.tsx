@@ -167,7 +167,7 @@ function AudioControl({
       {state.progress !== null && (
         <progress
           className="yv:sr-only"
-          aria-label={t('audio.progress', 'Playback progress')}
+          aria-label={t('playbackProgressAriaLabel', 'Playback progress')}
           max={100}
           value={Math.round(state.progress * 100)}
         />
