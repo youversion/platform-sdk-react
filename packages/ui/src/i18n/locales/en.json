@@ -163,5 +163,7 @@
   "audio.verseIndicator": "Verse {{verse}}",
   "audio.versesIndicator": "Verses {{verses}}",
   "notesDeletePermanentMessage": "This note will be permanently deleted.",
-  "notesEdit": "Edit"
+  "notesEdit": "Edit",
+  "audio.play": "Play",
+  "audio.pause": "Pause"
 }
