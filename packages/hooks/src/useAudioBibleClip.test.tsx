@@ -89,6 +89,40 @@ it('recovers the chapter after an offline remount fails both catalog and chapter
   expect(getChapter).toHaveBeenCalledTimes(3);
 });
 
+it('keeps the cached narrator when a new subscriber revalidates during its transient failure', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  getAudioBibles.mockResolvedValue({
+    data: [recording('first'), recording('alternate')],
+    next_page_token: null,
+  });
+  const verse = chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]);
+  const interrupted = new Error('Connection interrupted');
+  getChapter
+    .mockResolvedValueOnce(verse)
+    .mockRejectedValueOnce(interrupted)
+    .mockResolvedValue(verse);
+
+  function Clip() {
+    const { data } = useAudioBibleClip(
+      { passageId: 'GEN.1.8', versionId: 111 },
+      { enabled: true, supportsHls: false },
+    );
+    return <output>{data?.recordingId}</output>;
+  }
+
+  const view = render(<Clip />, { wrapper: createYVWrapper() });
+  await view.findByText('first');
+  view.rerender(
+    <>
+      <Clip />
+      <Clip />
+    </>,
+  );
+  await waitFor(() => expect(getChapter).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(view.getAllByText('first')).toHaveLength(2));
+  expect(getChapter.mock.calls.map(([id]) => id)).toEqual(['first', 'first', 'alternate']);
+});
+
 it('shares one chapter retry across subscribers without reloading a healthy catalog', async () => {
   const { getAudioBibles, getChapter } = stubAudioClient();
   goOffline();

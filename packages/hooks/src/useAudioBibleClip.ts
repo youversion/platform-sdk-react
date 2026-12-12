@@ -50,22 +50,32 @@ async function findClip(
   candidates: readonly string[],
   supportsHls: boolean,
   discardCachedClip: DiscardCachedData<ResolvedAudioBibleClip | null>,
+  cachedClip: ResolvedAudioBibleClip | null,
 ): Promise<ResolvedAudioBibleClip | null> {
   let firstFailure: Error | undefined;
   let denial: Error | undefined;
   const unavailable = new Set<string>();
+  const transientFailures = new Map<string, Error>();
   for (const id of candidates) {
     let chapter: AudioBibleChapter | null;
     try {
       chapter = await client.getChapter(id, reference.book, reference.chapter);
     } catch (error) {
-      if (error instanceof Error && getHttpStatus(error) === 403) denial ??= error;
-      firstFailure ??=
+      const failure =
         error instanceof Error ? error : new Error('Audio Bible chapter request failed');
+      if (getHttpStatus(failure) === 403) denial ??= failure;
+      else transientFailures.set(id, failure);
+      firstFailure ??= failure;
       continue;
     }
     const clip = chapter && resolveAudioBibleClip(reference, chapter, supportsHls);
-    if (clip) return { ...clip, recordingId: id };
+    if (clip) {
+      // A revalidation shared with a newly mounted card must not swap the
+      // narrator another card may be playing over a transient failure.
+      const cachedFailure = cachedClip && transientFailures.get(cachedClip.recordingId);
+      if (cachedFailure && cachedClip.recordingId !== id) throw cachedFailure;
+      return { ...clip, recordingId: id };
+    }
     unavailable.add(id);
   }
   // A transport failure must not hide a denial and leave a cached clip playable.
@@ -97,7 +107,7 @@ function selectCandidates(
 
 function useAudioData<T>(
   key: readonly unknown[],
-  fetchData: (discardCachedData: DiscardCachedData<T>) => Promise<T>,
+  fetchData: (discardCachedData: DiscardCachedData<T>, cachedData: T | null) => Promise<T>,
   options: {
     enabled: boolean;
     structuralSharing?: false;
@@ -107,9 +117,9 @@ function useAudioData<T>(
 ) {
   return useApiData<T>(
     key,
-    async (discardCachedData) => {
+    async (discardCachedData, cachedData) => {
       try {
-        return await fetchData(discardCachedData);
+        return await fetchData(discardCachedData, cachedData);
       } catch (error) {
         // Keep the query errored for retry, without restoring denied audio.
         if (error instanceof Error && getHttpStatus(error) === 403) discardCachedData();
@@ -172,9 +182,16 @@ export function useAudioBibleClip(
   ];
   const clip = useAudioData<ResolvedAudioBibleClip | null>(
     clipKey,
-    (discardCachedClip) =>
+    (discardCachedClip, cachedClip) =>
       reference
-        ? findClip(client, reference, candidates, options.supportsHls, discardCachedClip)
+        ? findClip(
+            client,
+            reference,
+            candidates,
+            options.supportsHls,
+            discardCachedClip,
+            cachedClip,
+          )
         : Promise.resolve(null),
     // Multiple cards may select the same clip. Join its in-flight retry.
     { enabled: enabled && candidates.length > 0, refetchOnReconnect: false, cancelRefetch: false },

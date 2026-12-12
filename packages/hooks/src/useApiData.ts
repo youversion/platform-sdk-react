@@ -48,7 +48,11 @@ type UseApiDataResult<TData> = {
  */
 export function useApiData<TData>(
   queryKey: readonly unknown[],
-  fetchFn: (discardCachedData: DiscardCachedData<TData>) => Promise<TData>,
+  fetchFn: (
+    discardCachedData: DiscardCachedData<TData>,
+    /** The data cached for this key when the request started, if any. */
+    cachedData: TData | null,
+  ) => Promise<TData>,
   options: UseApiDataOptions & {
     restartInitialFetchOnRefetch?: boolean;
     structuralSharing?: boolean;
@@ -71,14 +75,17 @@ export function useApiData<TData>(
       queryKey,
       queryFn: async (context) => {
         try {
-          return await fetchFn((matches) => {
-            // A failed revalidation normally retains data. Only discard it when
-            // this request has established that it is no longer valid.
-            if (context.signal.aborted) return;
-            queryClient.setQueryData<TData | null>(queryKey, (cached) =>
-              cached != null && (!matches || matches(cached)) ? null : undefined,
-            );
-          });
+          return await fetchFn(
+            (matches) => {
+              // A failed revalidation normally retains data. Only discard it when
+              // this request has established that it is no longer valid.
+              if (context.signal.aborted) return;
+              queryClient.setQueryData<TData | null>(queryKey, (cached) =>
+                cached != null && (!matches || matches(cached)) ? null : undefined,
+              );
+            },
+            queryClient.getQueryData<TData>(queryKey) ?? null,
+          );
         } catch (err) {
           // Consumers are promised `Error | null`; normalize non-Error throws.
           throw err instanceof Error ? err : new Error('Request failed');
