@@ -2,10 +2,15 @@ import { useState, type ReactNode } from 'react';
 import { BibleCard } from '@youversion/platform-react-ui';
 import { ExampleHeader, ExamplePage } from '@/components/example-header';
 import { readableReference } from '@/components/passage-label';
+import { SAMPLE_BIBLE_VERSION_ID } from '@/reader-command';
 import { SegmentedControl } from '@/components/segmented-control';
 
-const passages = ['JHN.1.1', 'GEN.1.8-9', 'JHN.3.16', 'PSA.23.1-3', 'ROM.8.28'] as const;
+const passages = ['JHN.3.16', 'PSA.23.1-3', 'ROM.8.28', 'JHN.1.1', 'GEN.1.8-9'] as const;
 const NIV_BIBLE_VERSION_ID = 111;
+function isAudioExample(id: string) {
+  return id === 'JHN.1.1' || id === 'GEN.1.8-9';
+}
+
 const customAudioColors = {
   backgroundColor: '#3A3164',
   foregroundColor: '#FFF6C4',
@@ -41,6 +46,7 @@ export function BibleCardPage({ active }: { active: boolean }) {
   const [showVersionPicker, setShowVersionPicker] = useState(true);
   const [customAudio, setCustomAudio] = useState(false);
   // The sample keeps visited screens mounted. Release playback when this screen is left.
+  const versionId = isAudioExample(passage) ? NIV_BIBLE_VERSION_ID : SAMPLE_BIBLE_VERSION_ID;
   const audio = active && (customAudio ? customAudioColors : true);
 
   return (
@@ -55,7 +61,8 @@ export function BibleCardPage({ active }: { active: boolean }) {
           >
             <BibleCard
               reference={passage}
-              versionId={NIV_BIBLE_VERSION_ID}
+              key={versionId}
+              defaultVersionId={versionId}
               audio={audio}
               background={background}
               showVersionPicker={showVersionPicker}
@@ -80,6 +87,7 @@ export function BibleCardPage({ active }: { active: boolean }) {
               {passages.map((id) => (
                 <option key={id} value={id}>
                   {readableReference(id)}
+                  {isAudioExample(id) ? ' (NIV)' : ''}
                 </option>
               ))}
             </select>

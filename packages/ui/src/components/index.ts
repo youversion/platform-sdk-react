@@ -61,12 +61,8 @@ export {
   type BuiltInVerseAction,
   type VerseActionPopoverItem,
 } from './verse-action-popover';
-export {
-  BibleCard,
-  type BibleCardProps,
-  type BibleCardAudioOptions,
-  type AudioBibleSelection,
-} from './bible-card';
+export { BibleCard, type BibleCardProps, type BibleCardAudioOptions } from './bible-card';
+export type { AudioBibleSelection, AudioBibleReference } from '@youversion/platform-react-hooks';
 export {
   BibleReaderSearch,
   type BibleReaderSearchProps,

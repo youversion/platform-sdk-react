@@ -11,6 +11,7 @@ import {
 import { resolveAudioBibleClip, type AudioBibleClip } from './internal/audio-bible-clip';
 import { useApiClient } from './internal/useApiClient';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
+import { useHookOverride } from './useHookOverride';
 import { useApiData } from './useApiData';
 
 export type ResolvedAudioBibleClip = AudioBibleClip & Readonly<{ recordingId: string }>;
@@ -73,20 +74,33 @@ function selectCandidates(
   return [...new Set(selected.map(({ id }) => id).filter((id) => allowed.has(id)))];
 }
 
+export type UseAudioBibleClipOptions = {
+  /** Disable lookups and clear the visible result when false. */
+  enabled: boolean;
+  /** Whether the playback environment supports HLS in addition to MP3. */
+  supportsHls: boolean;
+  /** Filter and order recordings before checking their chapter timings. */
+  select?: AudioBibleSelection;
+};
+
+export type UseAudioBibleClipResult = ReturnType<typeof useApiData<ResolvedAudioBibleClip | null>>;
+
 /** Resolves a playable clip for a verse or verse range using the app's Audio Bible catalog. */
 export function useAudioBibleClip(
   { passageId, versionId }: AudioBibleReference,
-  options: { enabled: boolean; supportsHls: boolean; select?: AudioBibleSelection },
-): ReturnType<typeof useApiData<ResolvedAudioBibleClip | null>> {
+  options: UseAudioBibleClipOptions,
+): UseAudioBibleClipResult {
+  const override = useHookOverride('useAudioBibleClip');
   const apiClient = useApiClient();
   const client = useMemo(() => new AudioBiblesClient(apiClient), [apiClient]);
   const keyBase = useQueryKeyBase();
   const reference = parseUsfmReference(passageId);
-  const enabled = options.enabled && !!reference?.verses.length;
+  const enabled = !override && options.enabled && !!reference?.verses.length;
   const catalog = useApiData(
     [...keyBase, 'audioBibleCatalog', versionId],
     () => loadCatalog(client, versionId),
-    { enabled, keepPreviousData: false },
+    // Re-run host selection on refresh even when the catalog contents are identical.
+    { enabled, keepPreviousData: false, structuralSharing: false },
   );
   const candidates = useMemo(
     () => selectCandidates(catalog.data, passageId, versionId, options.select),
@@ -106,6 +120,7 @@ export function useAudioBibleClip(
     refetchCatalog();
     refetchClip();
   }, [refetchCatalog, refetchClip]);
+  if (override) return override({ passageId, versionId }, options);
   return {
     data: clip.data,
     loading: catalog.loading || clip.loading,

@@ -19,7 +19,7 @@ function silentAudio(seconds) {
   return `data:audio/wav;base64,${wav.toString('base64')}`;
 }
 
-test('plays the card range from its cue and stops on clip end or navigation', async ({
+test('matches picker styling, plays verse and range cues, and releases audio on replacement, completion and navigation', async ({
   page,
   context,
 }, testInfo) => {
@@ -67,17 +67,20 @@ test('plays the card range from its cue and stops on clip end or navigation', as
         json: { id: passageId, reference: passageId, content: 'Scripture text' },
       });
     }
-    if (path === '/v1/bibles/111') {
+    if (path === '/v1/bibles/111' || path === '/v1/bibles/3034') {
+      const niv = path.endsWith('/111');
+      const title = niv ? 'New International Version' : 'Berean Standard Bible';
+      const abbreviation = niv ? 'NIV' : 'BSB';
       return route.fulfill({
         json: {
-          id: 111,
-          title: 'New International Version',
-          abbreviation: 'NIV',
-          localized_title: 'New International Version',
-          localized_abbreviation: 'NIV',
+          id: niv ? 111 : 3034,
+          title,
+          abbreviation,
+          localized_title: title,
+          localized_abbreviation: abbreviation,
           books: ['GEN', 'JHN'],
           language_tag: 'en',
-          youversion_deep_link: 'https://bible.com/versions/111',
+          youversion_deep_link: 'https://bible.com/versions/' + (niv ? 111 : 3034),
         },
       });
     }
@@ -91,6 +94,10 @@ test('plays the card range from its cue and stops on clip end or navigation', as
   const clock = () =>
     media.evaluate((element) => ({ current: element.currentTime, paused: element.paused }));
 
+  const passage = page.getByRole('combobox', { name: 'Passage' });
+  await expect(passage).toHaveValue('JHN.3.16');
+  await expect(page.getByRole('button', { name: 'Change Bible version' })).toContainText('BSB');
+  await passage.selectOption('JHN.1.1');
   await expect(play).toBeVisible();
   const picker = page.getByRole('button', { name: 'Change Bible version' });
   const pickerStyle = await picker.evaluate((element) => {
@@ -107,13 +114,33 @@ test('plays the card range from its cue and stops on clip end or navigation', as
   const pickerBox = await picker.boundingBox();
   expect(Math.abs(pickerBox.x - playBox.x - playBox.width - 8)).toBeLessThan(1);
   await page.screenshot({ path: testInfo.outputPath('bible-card-audio-default.png') });
+  await media.evaluate((element) => {
+    const playMedia = element.play.bind(element);
+    element.play = () => {
+      element.dataset.userActive = String(navigator.userActivation.isActive);
+      return playMedia();
+    };
+  });
   await play.click();
+  await expect(media).toHaveAttribute('data-user-active', 'true');
   const track = pause.locator('circle').first();
   const ring = pause.locator('circle').last();
   await expect(track).toHaveCSS('stroke', 'rgb(224, 222, 222)');
   await expect(ring).toHaveCSS('stroke', 'rgb(242, 59, 34)');
-  await expect(ring).toHaveAttribute('stroke-width', '2');
+  await expect(ring).toHaveCSS('stroke-width', '2px');
+  await expect(ring).toHaveCSS('vector-effect', 'non-scaling-stroke');
   await expect(pause).toHaveCSS('transition-property', 'none');
+  const arc = await ring.evaluate((element) => {
+    const point = element.getPointAtLength(element.getTotalLength() / 4);
+    const position = new DOMPoint(point.x, point.y).matrixTransform(element.getScreenCTM());
+    const bounds = element.getBoundingClientRect();
+    return {
+      x: (position.x - bounds.left) / bounds.width,
+      y: (position.y - bounds.top) / bounds.height,
+    };
+  });
+  expect(arc.x).toBeCloseTo(1);
+  expect(arc.y).toBeCloseTo(0.5);
   await expect.poll(async () => (await clock()).current).toBeGreaterThan(0);
   expect((await clock()).current).toBeLessThan(1.5);
   await pause.click();
@@ -122,11 +149,35 @@ test('plays the card range from its cue and stops on clip end or navigation', as
   await play.click();
   await expect.poll(async () => (await clock()).current).toBeGreaterThan(pausedAt);
 
-  await page.getByRole('combobox', { name: 'Passage' }).selectOption('GEN.1.8-9');
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 820, height: 420 });
+  await page
+    .getByRole('radio', { name: 'Hidden' })
+    .evaluate((element) => element.scrollIntoView({ block: 'end' }));
+  await expect(pause).not.toBeInViewport();
+  const offscreenAt = (await clock()).current;
+  await expect.poll(async () => (await clock()).current).toBeGreaterThan(offscreenAt);
+  await page.setViewportSize(viewport);
+  const previousMedia = await media.elementHandle();
+  expect(
+    await previousMedia.evaluate((element) => !element.paused && element.hasAttribute('src')),
+  ).toBe(true);
+  await passage.selectOption('GEN.1.8-9');
   await expect(play).toBeVisible();
+  expect(
+    await previousMedia.evaluate((element) => element.paused && !element.hasAttribute('src')),
+  ).toBe(true);
   await expect(media).not.toHaveAttribute('src');
-  await page.getByRole('radio', { name: 'Hidden' }).click();
   await page.getByRole('radio', { name: 'Dark', exact: true }).click();
+  const darkPicker = await picker.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, color: style.color };
+  });
+  await page.getByRole('radio', { name: 'Hidden' }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(play).toHaveCSS('background-color', darkPicker.background);
+  await expect(playIcon).toHaveCSS('fill', darkPicker.color);
   await play.click();
   await expect(track).toHaveCSS('stroke', 'rgb(79, 77, 77)');
   await expect(ring).toHaveCSS('stroke', 'rgb(242, 59, 34)');
@@ -135,9 +186,14 @@ test('plays the card range from its cue and stops on clip end or navigation', as
   await page.getByRole('radio', { name: 'Custom colors' }).click();
   await page.getByRole('radio', { name: 'Light', exact: true }).click();
   await expect(play).toHaveCSS('background-color', 'rgb(58, 49, 100)');
+  await expect(playIcon).toHaveCSS('fill', 'rgb(255, 246, 196)');
+  await play.click();
+  await expect(track).toHaveCSS('stroke', 'rgb(113, 99, 138)');
+  await expect(ring).toHaveCSS('stroke', 'rgb(255, 197, 81)');
+  await pause.click();
   // Reset the paused clip before observing the next fresh seek.
-  await page.getByRole('combobox', { name: 'Passage' }).selectOption('JHN.1.1');
-  await page.getByRole('combobox', { name: 'Passage' }).selectOption('GEN.1.8-9');
+  await passage.selectOption('JHN.1.1');
+  await passage.selectOption('GEN.1.8-9');
   await expect(play).toBeVisible();
   await page.getByRole('radio', { name: 'Dark', exact: true }).click();
 

@@ -255,7 +255,7 @@ function BibleCardImplementation({
   const providerTheme = useTheme();
   const theme = background || providerTheme;
 
-  const showAudio = !!audio && !!passage && !passageLoading && !passageError;
+  const activeAudio = passage && !passageLoading && !passageError ? audio : false;
   const versionPicker = showVersionPicker ? (
     <ReuseShadowBoundary>
       <BibleCardVersionPicker
@@ -321,16 +321,16 @@ function BibleCardImplementation({
           */}
           <div
             className={
-              showAudio
-                ? 'yv:ms-auto yv:flex yv:items-center yv:gap-2 yv:empty:hidden'
+              activeAudio
+                ? 'yv:ms-auto yv:flex yv:items-center yv:gap-[8px] yv:empty:hidden'
                 : 'yv:contents'
             }
           >
-            {showAudio && audio && (
+            {activeAudio && (
               <BibleCardAudio
                 key={`${versionNum}:${reference}`}
                 reference={{ passageId: reference, versionId: versionNum }}
-                options={audio === true ? {} : audio}
+                options={activeAudio === true ? {} : activeAudio}
                 selection={audioBibleSelection}
               />
             )}

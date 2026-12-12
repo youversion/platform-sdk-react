@@ -13,10 +13,15 @@ import { createBibleCardPlayback } from '@/lib/bible-card-playback';
 import { Button } from './ui/button';
 
 export type BibleCardAudioOptions = Readonly<{
+  /** Button fill. Defaults to the version picker background. */
   backgroundColor?: string;
+  /** Icon color. Defaults to white on a custom background and the theme foreground otherwise. */
   foregroundColor?: string;
+  /** Played portion of the ring. Defaults to #F23B22. */
   progressColor?: string;
+  /** Unplayed portion of the ring. Defaults to the light or dark theme track. */
   progressTrackColor?: string;
+  /** Called when playback starts or resumes, after the media begins playing. */
   onStart?: () => void;
   /** Called when active playback pauses, completes, or loses ownership. */
   onStop?: () => void;
@@ -147,6 +152,7 @@ function AudioControl({
               cy="18"
               r="17"
               fill="none"
+              vectorEffect="non-scaling-stroke"
               strokeWidth="2"
               stroke={options.progressTrackColor ?? 'var(--yv-bible-card-audio-track)'}
             />
@@ -155,6 +161,7 @@ function AudioControl({
               cy="18"
               r="17"
               fill="none"
+              vectorEffect="non-scaling-stroke"
               strokeWidth="2"
               stroke={options.progressColor ?? 'var(--yv-bible-card-audio-progress)'}
               pathLength="100"

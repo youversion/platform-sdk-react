@@ -83,14 +83,18 @@ export function createBibleCardPlayback(
     if (media.paused) paused();
   }
 
+  function reportPlaying() {
+    const event = started ? 'resumed' : 'started';
+    started = true;
+    tick();
+    if (phase === 'playing') report(event);
+  }
+
   function mediaPlayed() {
     if (media.paused) return;
     if (phase === 'paused' && playingInDocument.get(document) === stop) {
       phase = 'playing';
-      const event = started ? 'resumed' : 'started';
-      started = true;
-      tick();
-      if (phase === 'playing') report(event);
+      reportPlaying();
     } else if (phase === 'idle') {
       media.pause();
     }
@@ -126,20 +130,23 @@ export function createBibleCardPlayback(
         media.src = clip.url;
         media.currentTime = clip.start;
       }
-      void media.play().then(() => {
-        if (attempt !== revision) return;
-        const event = started ? 'resumed' : 'started';
-        started = true;
-        tick();
-        if (phase === 'playing') report(event);
-      }, (error: DOMException) => {
-        if (attempt !== revision) return;
-        if (media.error || (error instanceof DOMException && error.name === 'NotSupportedError')) {
-          unavailable();
-        } else {
-          stop();
-        }
-      });
+      void media.play().then(
+        () => {
+          if (attempt !== revision) return;
+          reportPlaying();
+        },
+        (error: DOMException) => {
+          if (attempt !== revision) return;
+          if (
+            media.error ||
+            (error instanceof DOMException && error.name === 'NotSupportedError')
+          ) {
+            unavailable();
+          } else {
+            stop();
+          }
+        },
+      );
     } catch {
       stop();
     }
