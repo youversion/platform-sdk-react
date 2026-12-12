@@ -75,6 +75,15 @@ export function BibleCardAudio({
       button.focus({ preventScroll: true });
     }
   }, [clip, loading]);
+  const hasExcludedRecordings = unavailableRecordingIds.length > 0;
+  useEffect(() => {
+    // With no clip left, a recording may have failed only because the network
+    // dropped. Reconsider every recording once it returns.
+    if (clip || !hasExcludedRecordings || typeof window === 'undefined') return;
+    const retry = () => setUnavailableRecordingIds([]);
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [clip, hasExcludedRecordings]);
   if (!clip) return null;
 
   return (

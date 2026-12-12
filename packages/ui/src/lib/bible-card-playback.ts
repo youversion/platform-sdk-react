@@ -143,6 +143,12 @@ export function createBibleCardPlayback(
 
   function unavailable() {
     if (phase === 'idle') return;
+    // Offline, a failed load says nothing about the recording. Browsers often
+    // report it as an unsupported source, so stop without spending the retry.
+    if (window?.navigator.onLine === false) {
+      finish('stopped');
+      return;
+    }
     const error = media.error;
     const canRetry = !networkRetryUsed && !!error && error.code === error.MEDIA_ERR_NETWORK;
     // Only a retry of this failed source carries its retry budget forward.

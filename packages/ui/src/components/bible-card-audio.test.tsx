@@ -166,6 +166,41 @@ it('only plays the current clip and releases the old card when ownership transfe
   expect(secondAudio).not.toHaveAttribute('src');
 });
 
+it('reconsiders excluded recordings when the network returns and none remain', async () => {
+  const server = mockAudioApi();
+  server.use(
+    http.get(catalog, () => HttpResponse.json({ data: [recording('a')], total_size: 1 })),
+    http.get(`${catalog}/:id/books/GEN/chapters/1`, () =>
+      HttpResponse.json({
+        id: '1',
+        passage_id: 'GEN.1',
+        duration_ms: 12000,
+        playback_sources: [{ format: 'mp3', url: 'https://example.test/a.mp3' }],
+        timings: [{ passage_id: 'GEN.1.8', start_ms: 2000, end_ms: 4000 }],
+      }),
+    ),
+  );
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockRejectedValueOnce(
+    new DOMException('Unavailable media', 'NotSupportedError'),
+  );
+  renderCards(<Card reference="GEN.1.8" />);
+  const play = await screen.findByRole('button', { name: 'Play' });
+  await act(async () => {
+    fireEvent.click(play);
+  });
+  expect(screen.queryByRole('button', { name: 'Play' })).not.toBeInTheDocument();
+
+  await act(async () => {
+    window.dispatchEvent(new Event('online'));
+  });
+  expect(await screen.findByRole('button', { name: 'Play' })).toBeInTheDocument();
+});
+
 // Exercise the media error → hook selection boundary with the real catalog.
 it.each([
   { failure: 'unsupported media', retries: 0 },

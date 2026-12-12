@@ -101,6 +101,45 @@ it('starts the next card on the first click even when the previous stop callback
   }
 });
 
+it('stops without reporting the recording unavailable or spending the retry while offline', async () => {
+  const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  const clip = { url: 'https://example.test/chapter.mp3', start: 1, end: 4 };
+  const media = mockMedia();
+  const report = vi.fn();
+  const playback = createBibleCardPlayback(media, clip, vi.fn(), report);
+  function fail(code: number) {
+    Object.defineProperty(media, 'error', {
+      configurable: true,
+      value: { code, MEDIA_ERR_NETWORK: 2 },
+    });
+    media.dispatchEvent(new Event('error'));
+    Object.defineProperty(media, 'error', { configurable: true, value: null });
+  }
+  try {
+    for (const code of [4, 2, 2]) {
+      playback.toggle();
+      await Promise.resolve();
+      fail(code);
+      expect(media).not.toHaveAttribute('src');
+    }
+    expect(report).not.toHaveBeenCalledWith('unavailable');
+
+    // Back online, the network retry budget is still intact.
+    onLine.mockReturnValue(true);
+    playback.toggle();
+    await Promise.resolve();
+    fail(2);
+    expect(report).not.toHaveBeenCalledWith('unavailable');
+    playback.toggle();
+    await Promise.resolve();
+    fail(2);
+    expect(report).toHaveBeenLastCalledWith('unavailable');
+  } finally {
+    onLine.mockRestore();
+    playback.dispose();
+  }
+});
+
 it.each(['handoff', 'pagehide'])(
   'renews the network retry after %s but only once per session',
   async (action) => {
