@@ -1,22 +1,15 @@
 import type { AudioBibleChapter } from '@youversion/platform-core';
 import { expect, it } from 'vitest';
+import { AUDIO_URL as mp3, audioChapter } from '../__tests__/mocks/audio-bibles';
 import { resolveAudioBibleClip } from './audio-bible-clip';
 
-const mp3 = 'https://example.test/genesis.mp3';
 const hls = 'https://example.test/genesis.m3u8';
 
-function chapter(timings: AudioBibleChapter['timings']): AudioBibleChapter {
-  return {
-    id: '1',
-    passage_id: 'GEN.1',
-    duration_ms: 10000,
-    playback_sources: [
-      { format: 'hls', url: hls },
-      { format: 'mp3', url: mp3 },
-    ],
-    timings,
-  };
-}
+const chapter = (timings: AudioBibleChapter['timings']) =>
+  audioChapter(timings, [
+    { format: 'hls', url: hls },
+    { format: 'mp3', url: mp3 },
+  ]);
 
 it('requires every unwanted verse in a grouped cue to be located outside the clip', () => {
   const reference = { book: 'GEN', chapter: '1', verses: [8, 9] };
@@ -82,4 +75,35 @@ it('rejects out-of-order timings even when many grouped alternatives cover every
   ];
 
   expect(resolveAudioBibleClip(reference, chapter(timings), false)).toBeNull();
+});
+
+it.each([
+  [3000, 5000],
+  [5000, 5000],
+  [5000, 4500],
+])('resolves overlapping groups with ends at %i and %i ms', (firstEnd, secondEnd) => {
+  const reference = { book: 'GEN', chapter: '1', verses: [8, 9, 10] };
+  const timings = [
+    { passage_id: 'GEN.1.8-9', start_ms: 1000, end_ms: firstEnd },
+    { passage_id: 'GEN.1.9-10', start_ms: 2500, end_ms: secondEnd },
+  ];
+  expect(resolveAudioBibleClip(reference, chapter(timings), false)).toEqual({
+    url: mp3,
+    start: 1,
+    end: 5,
+  });
+});
+
+it('rejects empty cues and a clip containing another verse with duplicate cues', () => {
+  const reference = { book: 'GEN', chapter: '1', verses: [8, 9] };
+  const ten = { passage_id: 'GEN.1.10', start_ms: 2000, end_ms: 3000 };
+  const timings = [
+    { passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 2000 },
+    ten,
+    ten,
+    { passage_id: 'GEN.1.9', start_ms: 3000, end_ms: 5000 },
+  ];
+  expect(resolveAudioBibleClip(reference, chapter(timings), false)).toBeNull();
+  const empty = [{ passage_id: 'GEN.1.8-9', start_ms: 1000, end_ms: 1000 }];
+  expect(resolveAudioBibleClip(reference, chapter(empty), false)).toBeNull();
 });

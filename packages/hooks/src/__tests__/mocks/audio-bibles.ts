@@ -1,4 +1,4 @@
-import { AudioBiblesClient } from '@youversion/platform-core';
+import { AudioBiblesClient, type AudioBibleChapter } from '@youversion/platform-core';
 import { type MockInstance, onTestFinished, vi } from 'vitest';
 
 type AudioClientStub = {
@@ -14,4 +14,13 @@ export function stubAudioClient(): AudioClientStub {
     getChapter.mockRestore();
   });
   return { getAudioBibles, getChapter };
+}
+
+export const AUDIO_URL = 'https://example.test/genesis.mp3';
+
+export function audioChapter(
+  timings: AudioBibleChapter['timings'],
+  playback_sources: AudioBibleChapter['playback_sources'] = [{ format: 'mp3', url: AUDIO_URL }],
+): AudioBibleChapter {
+  return { id: '1', passage_id: 'GEN.1', duration_ms: 10000, playback_sources, timings };
 }

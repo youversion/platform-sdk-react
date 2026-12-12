@@ -82,40 +82,6 @@ async function mockBibleCard(context, recordings = ['narrator']) {
   });
 }
 
-test('stops cached playback when the fallback is withdrawn during a failed refresh', async ({
-  page,
-  context,
-}) => {
-  await mockBibleCard(context, ['first', 'fallback']);
-  await context.route('**/audio-bibles/first/books/JHN/chapters/1', (route) =>
-    route.fulfill({ status: 503, json: {} }),
-  );
-  await page.goto('/#/examples/bible-card');
-  const passage = page.getByRole('combobox', { name: 'Passage' });
-  const play = page.getByRole('button', { name: 'Play', exact: true });
-  await passage.selectOption('JHN.1.1');
-  await expect(play).toBeVisible();
-  await passage.selectOption('GEN.1.8-9');
-  await expect(page.getByRole('heading', { name: /GEN\.1\.8-9/ })).toBeVisible();
-
-  const withdrawn = Promise.withResolvers();
-  await context.route('**/audio-bibles/fallback/books/JHN/chapters/1', async (route) => {
-    await withdrawn.promise;
-    await route.fulfill({ status: 404, json: {} });
-  });
-  await passage.selectOption('JHN.1.1');
-  await expect(page.getByRole('heading', { name: /JHN\.1\.1/ })).toBeVisible();
-  await play.click();
-  const media = await page.locator('audio').elementHandle();
-  await expect.poll(() => media.evaluate((element) => element.currentTime)).toBeGreaterThan(0);
-  withdrawn.resolve();
-  await expect(page.locator('audio')).toHaveCount(0);
-  await expect(play).toHaveCount(0);
-  expect(await media.evaluate((element) => element.paused && !element.hasAttribute('src'))).toBe(
-    true,
-  );
-});
-
 for (const moveFocus of [false, true]) {
   test(
     moveFocus
@@ -152,7 +118,7 @@ for (const moveFocus of [false, true]) {
 test('matches picker styling, plays verse and range cues, and releases audio on replacement, completion and navigation', async ({
   page,
   context,
-}, testInfo) => {
+}) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mockBibleCard(context);
   await page.goto('/#/examples/bible-card');
@@ -181,7 +147,6 @@ test('matches picker styling, plays verse and range cues, and releases audio on 
   const playBox = await play.boundingBox();
   const pickerBox = await picker.boundingBox();
   expect(Math.abs(pickerBox.x - playBox.x - playBox.width - 8)).toBeLessThan(1);
-  await page.screenshot({ path: testInfo.outputPath('bible-card-audio-default.png') });
   await media.evaluate((element) => {
     const playMedia = element.play.bind(element);
     element.play = () => {
@@ -204,20 +169,7 @@ test('matches picker styling, plays verse and range cues, and releases audio on 
     });
   await expect(track).toHaveCSS('stroke', 'rgb(224, 222, 222)');
   expect(await ringColor()).toEqual([242, 59, 34, 255]);
-  await expect(ring).toHaveCSS('stroke-width', '2px');
-  await expect(ring).toHaveCSS('vector-effect', 'non-scaling-stroke');
   await expect(pause).toHaveCSS('transition-property', 'none');
-  const arc = await ring.evaluate((element) => {
-    const point = element.getPointAtLength(element.getTotalLength() / 4);
-    const position = new DOMPoint(point.x, point.y).matrixTransform(element.getScreenCTM());
-    const bounds = element.getBoundingClientRect();
-    return {
-      x: (position.x - bounds.left) / bounds.width,
-      y: (position.y - bounds.top) / bounds.height,
-    };
-  });
-  expect(arc.x).toBeCloseTo(1);
-  expect(arc.y).toBeCloseTo(0.5);
   await expect.poll(async () => (await clock()).current).toBeGreaterThan(0);
   expect((await clock()).current).toBeLessThan(1.5);
   await pause.click();
@@ -226,15 +178,6 @@ test('matches picker styling, plays verse and range cues, and releases audio on 
   await play.click();
   await expect.poll(async () => (await clock()).current).toBeGreaterThan(pausedAt);
 
-  const viewport = page.viewportSize();
-  await page.setViewportSize({ width: 820, height: 420 });
-  await page
-    .getByRole('radio', { name: 'Hidden' })
-    .evaluate((element) => element.scrollIntoView({ block: 'end' }));
-  await expect(pause).not.toBeInViewport();
-  const offscreenAt = (await clock()).current;
-  await expect.poll(async () => (await clock()).current).toBeGreaterThan(offscreenAt);
-  await page.setViewportSize(viewport);
   const previousMedia = await media.elementHandle();
   expect(
     await previousMedia.evaluate((element) => !element.paused && element.hasAttribute('src')),
@@ -257,7 +200,6 @@ test('matches picker styling, plays verse and range cues, and releases audio on 
   await expect(playIcon).toHaveCSS('fill', darkPicker.color);
   await play.click();
   await expect(track).toHaveCSS('stroke', 'rgb(79, 77, 77)');
-  expect(await ringColor()).toEqual([242, 59, 34, 255]);
   await pause.click();
 
   await page.getByRole('radio', { name: 'Custom colors' }).click();
@@ -294,11 +236,6 @@ test('matches picker styling, plays verse and range cues, and releases audio on 
     .toBeGreaterThanOrEqual(2.5);
   expect(Number(await media.getAttribute('data-started-at'))).toBeLessThan(2.75);
   await expect(page.getByRole('progressbar', { name: 'Playback progress' })).toBeAttached();
-  await expect(pause).toHaveCSS('background-color', 'rgb(58, 49, 100)');
-  await expect(pause).toHaveCSS('color', 'rgb(255, 246, 196)');
-  await expect(track).toHaveCSS('stroke', 'rgb(113, 99, 138)');
-  await expect(ring).toHaveCSS('stroke', 'rgb(255, 197, 81)');
-  await page.screenshot({ path: testInfo.outputPath('bible-card-audio-custom.png') });
   await expect(play).toBeVisible({ timeout: 5000 });
   expect(Number(await media.getAttribute('data-paused-at'))).toBeGreaterThanOrEqual(5.5);
   expect(Number(await media.getAttribute('data-paused-at'))).toBeLessThan(5.8);

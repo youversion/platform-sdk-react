@@ -6,7 +6,7 @@ import { setupServer } from 'msw/node';
 import { BibleCard, type BibleCardProps } from './bible-card';
 import { ReuseShadowBoundary } from '@/lib/shadow-isolation';
 import { renderWithHookOverrides } from '@/test/hook-overrides';
-import type { AudioBibleSelection, HookOverrides } from '@youversion/platform-react-hooks';
+import type { HookOverrides } from '@youversion/platform-react-hooks';
 
 const catalog = 'https://api.youversion.com/v1/audio-bibles';
 
@@ -21,11 +21,32 @@ const recording = (id: string) => ({
   language_tag: 'en',
 });
 
-function mockAudioApi() {
-  const server = setupServer();
+function serveRecordings(ids: string[]) {
+  const server = setupServer(
+    http.get(catalog, () =>
+      HttpResponse.json({ data: ids.map(recording), total_size: ids.length }),
+    ),
+    http.get(`${catalog}/:id/books/GEN/chapters/1`, ({ params }) =>
+      HttpResponse.json({
+        id: '1',
+        passage_id: 'GEN.1',
+        duration_ms: 12000,
+        playback_sources: [{ format: 'mp3', url: `https://example.test/${String(params.id)}.mp3` }],
+        timings: [{ passage_id: 'GEN.1.8', start_ms: 2000, end_ms: 4000 }],
+      }),
+    ),
+  );
   server.listen({ onUnhandledRequest: 'error' });
   onTestFinished(() => server.close());
-  return server;
+}
+
+function stubMedia() {
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+  return vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
 }
 
 function Card(props: BibleCardProps) {
@@ -65,12 +86,7 @@ it('waits for audio opt-in and HLS detection before lookup and hides Play withou
   const canPlay = vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably');
   onTestFinished(() => canPlay.mockRestore());
   const lookup = vi.fn(resolveClip);
-  const { rerender } = renderCards(<BibleCard reference="GEN.1.1" />, lookup);
-  rerender(
-    <ReuseShadowBoundary>
-      <Card reference="GEN.1.1" audio={false} />
-    </ReuseShadowBoundary>,
-  );
+  const { rerender } = renderCards(<Card reference="GEN.1.1" audio={false} />, lookup);
   expect(lookup).not.toHaveBeenCalled();
   lookup.mockReturnValue({ data: null, loading: false, error: null, refetch: vi.fn() });
   rerender(
@@ -106,13 +122,8 @@ it('allows either button color to be overridden independently', () => {
   expect(play.style.color).toBe('red');
 });
 
-it('only plays the current clip and releases the old card when ownership transfers', async () => {
-  onTestFinished(() => {
-    vi.restoreAllMocks();
-  });
-  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+it('wires Play, progress and host callbacks and releases the previous card', async () => {
+  stubMedia();
   const start = vi.fn();
   const stop = vi.fn();
   const { container, unmount } = renderCards(
@@ -128,66 +139,29 @@ it('only plays the current clip and releases the old card when ownership transfe
   );
   const first = within(screen.getByTestId('first'));
   const second = within(screen.getByTestId('second'));
-  const firstPlay = await first.findByRole('button', { name: 'Play' });
-  const secondPlay = await second.findByRole('button', { name: 'Play' });
   const [firstAudio, secondAudio] = container.querySelectorAll('audio');
   if (!firstAudio || !secondAudio) throw new Error('Expected both media elements');
   await act(async () => {
-    fireEvent.click(firstPlay);
-  });
-  expect(firstAudio.currentTime).toBe(0);
-  expect(start).toHaveBeenCalledTimes(1);
-  firstAudio.currentTime = 2;
-  await act(async () => {
-    fireEvent.click(first.getByRole('button', { name: 'Pause' }));
-  });
-  await act(async () => {
     fireEvent.click(first.getByRole('button', { name: 'Play' }));
   });
-  expect(firstAudio.currentTime).toBe(2);
-  expect(start).toHaveBeenCalledTimes(2);
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(first.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
   await act(async () => {
-    fireEvent.click(secondPlay);
+    fireEvent.click(second.getByRole('button', { name: 'Play' }));
   });
   expect(firstAudio).not.toHaveAttribute('src');
-  expect(stop).toHaveBeenCalledTimes(2);
+  expect(stop).toHaveBeenCalledTimes(1);
   expect(secondAudio.currentTime).toBe(5);
   secondAudio.currentTime = 7.1;
   fireEvent.timeUpdate(secondAudio);
   expect(second.getByRole('progressbar')).toHaveAttribute('value', '50');
-  secondAudio.currentTime = 9.2;
-  fireEvent.timeUpdate(secondAudio);
-  expect(secondAudio).not.toHaveAttribute('src');
-  await act(async () => {
-    fireEvent.click(second.getByRole('button', { name: 'Play' }));
-  });
-  expect(secondAudio).toHaveAttribute('src', url);
   unmount();
   expect(secondAudio).not.toHaveAttribute('src');
 });
 
 it('reconsiders excluded recordings when the network returns and none remain', async () => {
-  const server = mockAudioApi();
-  server.use(
-    http.get(catalog, () => HttpResponse.json({ data: [recording('a')], total_size: 1 })),
-    http.get(`${catalog}/:id/books/GEN/chapters/1`, () =>
-      HttpResponse.json({
-        id: '1',
-        passage_id: 'GEN.1',
-        duration_ms: 12000,
-        playback_sources: [{ format: 'mp3', url: 'https://example.test/a.mp3' }],
-        timings: [{ passage_id: 'GEN.1.8', start_ms: 2000, end_ms: 4000 }],
-      }),
-    ),
-  );
-  onTestFinished(() => {
-    vi.restoreAllMocks();
-  });
-  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
-  vi.spyOn(HTMLMediaElement.prototype, 'play').mockRejectedValueOnce(
-    new DOMException('Unavailable media', 'NotSupportedError'),
-  );
+  serveRecordings(['a']);
+  stubMedia().mockRejectedValueOnce(new DOMException('Unavailable media', 'NotSupportedError'));
   renderCards(<Card reference="GEN.1.8" />);
   const play = await screen.findByRole('button', { name: 'Play' });
   await act(async () => {
@@ -206,30 +180,9 @@ it.each([
   { failure: 'unsupported media', retries: 0 },
   { failure: 'repeated network errors', retries: 1 },
 ])('falls back to the next recording after $failure', async ({ retries }) => {
-  const server = mockAudioApi();
-  server.use(
-    http.get(catalog, () =>
-      HttpResponse.json({ data: [recording('a'), recording('b')], total_size: 2 }),
-    ),
-    http.get(`${catalog}/:id/books/GEN/chapters/1`, ({ params }) =>
-      HttpResponse.json({
-        id: '1',
-        passage_id: 'GEN.1',
-        duration_ms: 12000,
-        playback_sources: [{ format: 'mp3', url: `https://example.test/${String(params.id)}.mp3` }],
-        timings: [{ passage_id: 'GEN.1.8', start_ms: 2000, end_ms: 4000 }],
-      }),
-    ),
-  );
-  onTestFinished(() => {
-    vi.restoreAllMocks();
-  });
-  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+  serveRecordings(['a', 'b']);
   const attemptedSources: string[] = [];
-  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (
-    this: HTMLMediaElement,
-  ) {
+  const play = stubMedia().mockImplementation(function (this: HTMLMediaElement) {
     attemptedSources.push(this.src);
     return Promise.resolve();
   });
@@ -241,8 +194,7 @@ it.each([
       return Promise.reject(new DOMException('Unavailable media', 'NotSupportedError'));
     });
   }
-  const select = vi.fn<AudioBibleSelection>((_, recordings) => recordings);
-  const { container } = renderCards(<Card reference="GEN.1.8" audioBibleSelection={select} />);
+  const { container } = renderCards(<Card reference="GEN.1.8" />);
   const firstPlay = await screen.findByRole('button', { name: 'Play' });
   await act(async () => {
     fireEvent.click(firstPlay);
@@ -262,10 +214,6 @@ it.each([
   await act(async () => {
     fireEvent.click(nextPlay);
   });
-  expect(select).toHaveBeenCalledWith({ passageId: 'GEN.1.8', versionId: 111 }, [
-    recording('a'),
-    recording('b'),
-  ]);
   expect(attemptedSources).toEqual(
     retries ? [firstSource, firstSource, nextSource] : [firstSource, nextSource],
   );

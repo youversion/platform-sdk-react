@@ -108,12 +108,7 @@ function selectCandidates(
 function useAudioData<T>(
   key: readonly unknown[],
   fetchData: (discardCachedData: DiscardCachedData<T>, cachedData: T | null) => Promise<T>,
-  options: {
-    enabled: boolean;
-    structuralSharing?: false;
-    refetchOnReconnect?: false;
-    cancelRefetch?: false;
-  },
+  options: Omit<NonNullable<Parameters<typeof useApiData<T>>[2]>, 'keepPreviousData'>,
 ) {
   return useApiData<T>(
     key,
