@@ -64,10 +64,14 @@ function coverVerses(cues: Cue[], requested: readonly number[], outside: Cue[]):
   if (!requested.every((verse) => byVerse.has(verse))) return null;
 
   const failed = new Set<string>();
-  function search(remaining: readonly number[], previousIndex: number): Cue[] | null {
+  function search(
+    remaining: readonly number[],
+    previousIndex: number,
+    coveredThrough: number,
+  ): Cue[] | null {
     const [first] = remaining;
     if (first === undefined) return [];
-    const key = `${previousIndex}:${remaining.join(',')}`;
+    const key = `${previousIndex}:${coveredThrough}:${remaining.join(',')}`;
     if (failed.has(key) || failed.size >= MAX_CUE_SEARCH_STATES) return null;
 
     const previous = cues[previousIndex]?.timing;
@@ -75,13 +79,13 @@ function coverVerses(cues: Cue[], requested: readonly number[], outside: Cue[]):
       const cue = cues[index];
       if (!cue) continue;
       if (previous) {
-        if (cue.timing.start_ms < previous.start_ms || cue.timing.end_ms < previous.end_ms)
-          continue;
-        if (intersects(outside, previous.end_ms, cue.timing.start_ms)) continue;
+        if (cue.timing.start_ms < previous.start_ms) continue;
+        if (intersects(outside, coveredThrough, cue.timing.start_ms)) continue;
       }
       const tail = search(
         remaining.filter((verse) => !cue.verses.includes(verse)),
         index,
+        Math.max(coveredThrough, cue.timing.end_ms),
       );
       if (tail) return [cue, ...tail];
     }
@@ -89,7 +93,7 @@ function coverVerses(cues: Cue[], requested: readonly number[], outside: Cue[]):
     failed.add(key);
     return null;
   }
-  return search(requested, -1);
+  return search(requested, -1, 0);
 }
 
 export function resolveAudioBibleClip(
@@ -135,12 +139,12 @@ export function resolveAudioBibleClip(
     ? [fullRangeCue]
     : coverVerses(cues, reference.verses, blockingCues);
   const first = coverage?.[0]?.timing;
-  const last = coverage?.at(-1)?.timing;
-  if (!first || !last) return null;
+  if (!coverage || !first) return null;
+  const end = coverage.reduce((latest, { timing }) => Math.max(latest, timing.end_ms), 0);
 
   return {
     url: source.url,
     start: startsAtBeginning ? 0 : first.start_ms / 1000,
-    end: last.end_ms / 1000,
+    end: end / 1000,
   };
 }

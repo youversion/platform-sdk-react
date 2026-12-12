@@ -1,6 +1,11 @@
 import { onlineManager } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { AudioBible, AudioBibleChapter } from '@youversion/platform-core';
+import {
+  ApiClient,
+  YouVersionPlatformConfiguration,
+  type AudioBible,
+  type AudioBibleChapter,
+} from '@youversion/platform-core';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { stubAudioClient } from './__tests__/mocks/audio-bibles';
 import { createYVWrapper } from './test/utils';
@@ -74,21 +79,69 @@ it('recovers after reconnect when every recording request fails and still tries 
   ]);
 });
 
-it.each([3000, 5000])('resolves overlapping groups when the first ends at %i ms', async (end) => {
+it.each([
+  [3000, 5000],
+  [5000, 5000],
+  [5000, 4500],
+])('resolves overlapping groups with ends at %i and %i ms', async (firstEnd, secondEnd) => {
   const { getAudioBibles, getChapter } = stubAudioClient();
   getAudioBibles.mockResolvedValue({ data: [recording('first')], next_page_token: null });
   getChapter.mockResolvedValue(
     chapter([
-      { passage_id: 'GEN.1.8-9', start_ms: 1000, end_ms: end },
-      { passage_id: 'GEN.1.9-10', start_ms: 2500, end_ms: 5000 },
+      { passage_id: 'GEN.1.8-9', start_ms: 1000, end_ms: firstEnd },
+      { passage_id: 'GEN.1.9-10', start_ms: 2500, end_ms: secondEnd },
     ]),
   );
 
   const { result } = renderClip('GEN.1.8-10');
 
   await waitFor(() =>
-    expect(result.current.data).toEqual({ recordingId: 'first', url, start: 1, end: 5 }),
+    expect(result.current.data).toEqual({
+      recordingId: 'first',
+      url,
+      start: 1,
+      end: 5,
+    }),
   );
+});
+
+it('refuses audio for an excluded Bible version or a version outside the permitted languages', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  getAudioBibles.mockResolvedValue({ data: [recording('first')], next_page_token: null });
+  getChapter.mockResolvedValue(chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]));
+  const getMetadata = vi
+    .spyOn(ApiClient.prototype, 'get')
+    .mockResolvedValueOnce({ id: 111, language_tag: 'es' })
+    .mockResolvedValueOnce({ id: 111, language_tag: 'en' });
+  const config = YouVersionPlatformConfiguration;
+  const { excludedVersionIds, permittedLanguageTags } = config;
+  onTestFinished(() => {
+    getMetadata.mockRestore();
+    config.excludedVersionIds = excludedVersionIds;
+    config.permittedLanguageTags = permittedLanguageTags;
+  });
+  config.excludedVersionIds = [111];
+  config.permittedLanguageTags = ['en'];
+
+  const { result, rerender } = renderClip('GEN.1.8');
+  await waitFor(() => expect(result.current.error).toMatchObject({ status: 403 }));
+  expect(result.current.data).toBeNull();
+  expect(getMetadata).not.toHaveBeenCalled();
+  expect(getAudioBibles).not.toHaveBeenCalled();
+
+  config.excludedVersionIds = undefined;
+  rerender();
+  await waitFor(() => expect(result.current.error).toMatchObject({ status: 403 }));
+  expect(result.current.data).toBeNull();
+  expect(getMetadata).toHaveBeenCalledExactlyOnceWith('/v1/bibles/111');
+  expect(getAudioBibles).not.toHaveBeenCalled();
+  expect(getChapter).not.toHaveBeenCalled();
+
+  act(() => result.current.refetch());
+  await waitFor(() =>
+    expect(result.current.data).toEqual({ recordingId: 'first', url, start: 1, end: 3 }),
+  );
+  expect(result.current.error).toBeNull();
 });
 
 it('refreshes an empty catalog and refreshes the clip once a recording is available', async () => {

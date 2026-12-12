@@ -3,7 +3,11 @@
 import { useCallback, useMemo } from 'react';
 import {
   AudioBiblesClient,
+  getVersion,
+  getVersionFilterSnapshot,
+  isVersionIdDecidablyUnusable,
   parseUsfmReference,
+  throwUnusableBibleVersion,
   type AudioBible,
   type AudioBibleChapter,
   type UsfmReference,
@@ -98,7 +102,13 @@ export function useAudioBibleClip(
   const enabled = !override && options.enabled && !!reference?.verses.length;
   const catalog = useApiData(
     [...keyBase, 'audioBibleCatalog', versionId],
-    () => loadCatalog(client, versionId),
+    async () => {
+      if (isVersionIdDecidablyUnusable(versionId)) throwUnusableBibleVersion();
+      if (getVersionFilterSnapshot().permittedLanguageTags !== undefined) {
+        await getVersion(apiClient, versionId);
+      }
+      return loadCatalog(client, versionId);
+    },
     // Re-run host selection on refresh even when the catalog contents are identical.
     { enabled, keepPreviousData: false, structuralSharing: false },
   );

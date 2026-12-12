@@ -158,7 +158,10 @@ it('only plays the current clip and releases the old card when ownership transfe
 });
 
 // Exercise the media error → hook selection boundary with the real catalog.
-it('falls back to the next recording after a media failure', async () => {
+it.each([
+  { failure: 'unsupported media', retries: 0 },
+  { failure: 'repeated network errors', retries: 1 },
+])('falls back to the next recording after $failure', async ({ retries }) => {
   const server = mockAudioApi();
   server.use(
     http.get(catalog, () =>
@@ -179,16 +182,38 @@ it('falls back to the next recording after a media failure', async () => {
   });
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
-  const play = vi
-    .spyOn(HTMLMediaElement.prototype, 'play')
-    .mockRejectedValueOnce(new DOMException('Unavailable media', 'NotSupportedError'))
-    .mockResolvedValue(undefined);
+  const attemptedSources: string[] = [];
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    attemptedSources.push(this.src);
+    return Promise.resolve();
+  });
+  const firstSource = 'https://example.test/a.mp3';
+  const nextSource = 'https://example.test/b.mp3';
+  if (!retries) {
+    play.mockImplementationOnce(function (this: HTMLMediaElement) {
+      attemptedSources.push(this.src);
+      return Promise.reject(new DOMException('Unavailable media', 'NotSupportedError'));
+    });
+  }
   const select = vi.fn<AudioBibleSelection>((_, recordings) => recordings);
   const { container } = renderCards(<Card reference="GEN.1.8" audioBibleSelection={select} />);
   const firstPlay = await screen.findByRole('button', { name: 'Play' });
   await act(async () => {
     fireEvent.click(firstPlay);
   });
+  if (retries) {
+    const media = container.querySelector('audio');
+    if (!media) throw new Error('Expected the first recording');
+    const networkError = { code: 2, MEDIA_ERR_NETWORK: 2 };
+    Object.defineProperty(media, 'error', { configurable: true, value: networkError });
+    fireEvent.error(media);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    });
+    fireEvent.error(media);
+  }
   const nextPlay = await screen.findByRole('button', { name: 'Play' });
   await act(async () => {
     fireEvent.click(nextPlay);
@@ -197,6 +222,8 @@ it('falls back to the next recording after a media failure', async () => {
     recording('a'),
     recording('b'),
   ]);
-  expect(play).toHaveBeenCalledTimes(2);
-  expect(container.querySelector('audio')).toHaveAttribute('src', 'https://example.test/b.mp3');
+  expect(attemptedSources).toEqual(
+    retries ? [firstSource, firstSource, nextSource] : [firstSource, nextSource],
+  );
+  expect(container.querySelector('audio')).toHaveAttribute('src', nextSource);
 });

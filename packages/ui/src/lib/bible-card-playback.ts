@@ -20,6 +20,7 @@ export function createBibleCardPlayback(
   const window = document.defaultView;
   let phase: 'idle' | 'playing' | 'paused' = 'idle';
   let started = false;
+  let networkRetryUsed = false;
   let revision = 0;
   let frame: number | undefined;
 
@@ -30,6 +31,7 @@ export function createBibleCardPlayback(
 
   function finish(event: 'completed' | 'stopped') {
     if (phase === 'idle') return;
+    if (event === 'completed') networkRetryUsed = false;
     const wasPlaying = phase === 'playing';
     phase = 'idle';
     revision++;
@@ -103,9 +105,10 @@ export function createBibleCardPlayback(
   function unavailable() {
     if (phase === 'idle') return;
     const error = media.error;
-    const retryable = !!error && error.code === error.MEDIA_ERR_NETWORK;
+    const canRetry = !networkRetryUsed && !!error && error.code === error.MEDIA_ERR_NETWORK;
+    if (canRetry) networkRetryUsed = true;
     stop();
-    if (!retryable) report('unavailable');
+    if (!canRetry) report('unavailable');
   }
 
   function toggle() {
