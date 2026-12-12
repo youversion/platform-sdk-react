@@ -47,7 +47,10 @@ type UseApiDataResult<TData> = {
 export function useApiData<TData>(
   queryKey: readonly unknown[],
   fetchFn: () => Promise<TData>,
-  options: UseApiDataOptions & { restartInitialFetchOnRefetch?: boolean } = {},
+  options: UseApiDataOptions & {
+    restartInitialFetchOnRefetch?: boolean;
+    structuralSharing?: boolean;
+  } = {},
 ): UseApiDataResult<TData> {
   const { enabled = true, keepPreviousData = true, restartInitialFetchOnRefetch } = options;
   const queryClient = useInternalQueryClient();
@@ -66,6 +69,7 @@ export function useApiData<TData>(
         }
       },
       enabled,
+      ...(options.structuralSharing === false && { structuralSharing: false }),
       placeholderData: keepPreviousData ? keepPreviousDataPlaceholder : undefined,
     },
     queryClient,

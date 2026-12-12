@@ -5,7 +5,22 @@ import { readableReference } from '@/components/passage-label';
 import { SAMPLE_BIBLE_VERSION_ID } from '@/reader-command';
 import { SegmentedControl } from '@/components/segmented-control';
 
-const passages = ['JHN.3.16', 'PSA.23.1-3', 'ROM.8.28'] as const;
+const passages = ['JHN.3.16', 'PSA.23.1-3', 'ROM.8.28', 'JHN.1.1', 'GEN.1.8-9'] as const;
+const NIV_BIBLE_VERSION_ID = 111;
+function isAudioExample(id: string) {
+  return id === 'JHN.1.1' || id === 'GEN.1.8-9';
+}
+
+const customAudioColors = {
+  backgroundColor: '#3A3164',
+  foregroundColor: '#FFF6C4',
+  progressColor: '#FFC551',
+  progressTrackColor: '#71638A',
+};
+const audioChoices = [
+  { value: 'default', label: 'Default' },
+  { value: 'custom', label: 'Custom colors' },
+] as const;
 
 /** The card's two widths: a sidebar-sized card and the component's default 700px. */
 const sizes = [
@@ -24,11 +39,15 @@ const pickerChoices = [
 ] as const;
 
 /** Shows `BibleCard` beside the options a host app can set on it. */
-export function BibleCardPage() {
+export function BibleCardPage({ active }: { active: boolean }) {
   const [passage, setPassage] = useState<(typeof passages)[number]>(passages[0]);
   const [size, setSize] = useState<(typeof sizes)[number]>(sizes[1]);
   const [background, setBackground] = useState<(typeof backgrounds)[number]['value']>('light');
   const [showVersionPicker, setShowVersionPicker] = useState(true);
+  const [customAudio, setCustomAudio] = useState(false);
+  // The sample keeps visited screens mounted. Release playback when this screen is left.
+  const versionId = isAudioExample(passage) ? NIV_BIBLE_VERSION_ID : SAMPLE_BIBLE_VERSION_ID;
+  const audio = active && (customAudio ? customAudioColors : true);
 
   return (
     <ExamplePage>
@@ -42,7 +61,9 @@ export function BibleCardPage() {
           >
             <BibleCard
               reference={passage}
-              versionId={SAMPLE_BIBLE_VERSION_ID}
+              key={versionId}
+              defaultVersionId={versionId}
+              audio={audio}
               background={background}
               showVersionPicker={showVersionPicker}
               maxWidth={size.maxWidth}
@@ -54,16 +75,22 @@ export function BibleCardPage() {
             Options
           </h2>
           <Option label="Passage">
-            <SegmentedControl
+            <select
               aria-label="Passage"
-              className="w-full"
-              items={passages.map((id) => ({ value: id, label: readableReference(id) }))}
+              className="h-9 w-full rounded-full bg-muted ps-3 pe-2 text-sm font-semibold"
               value={passage}
-              onValueChange={(value) => {
-                const next = passages.find((id) => id === value);
+              onChange={(event) => {
+                const next = passages.find((id) => id === event.currentTarget.value);
                 if (next) setPassage(next);
               }}
-            />
+            >
+              {passages.map((id) => (
+                <option key={id} value={id}>
+                  {readableReference(id)}
+                  {isAudioExample(id) ? ' (NIV)' : ''}
+                </option>
+              ))}
+            </select>
           </Option>
           <Option label="Size">
             <SegmentedControl
@@ -87,6 +114,15 @@ export function BibleCardPage() {
                 const next = backgrounds.find((entry) => entry.value === value);
                 if (next) setBackground(next.value);
               }}
+            />
+          </Option>
+          <Option label="Audio button">
+            <SegmentedControl
+              aria-label="Audio button colors"
+              className="w-full"
+              items={[...audioChoices]}
+              value={customAudio ? 'custom' : 'default'}
+              onValueChange={(value) => setCustomAudio(value === 'custom')}
             />
           </Option>
           <Option label="Version picker">
