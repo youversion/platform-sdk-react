@@ -64,7 +64,9 @@ it('plays the first host-selected recording that covers the whole passage across
   const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
-  onTestFinished(() => vi.restoreAllMocks());
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
   const { container } = renderCards(<Card reference="GEN.1.8-9" audioBibleSelection={pick} />);
   const playButton = await screen.findByRole('button', { name: 'Play' });
   await act(async () => {
