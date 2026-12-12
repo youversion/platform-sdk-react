@@ -45,46 +45,60 @@ function parseCue(
   return { timing, verses: [...verses].sort((a, b) => a - b) };
 }
 
-function intersects(cues: Cue[], start: number, end: number): boolean {
-  return start < end && cues.some(({ timing }) => timing.start_ms < end && timing.end_ms > start);
+function intersects(cues: readonly Cue[], startMs: number, endMs: number): boolean {
+  if (startMs >= endMs) return false;
+  return cues.some(({ timing }) => timing.start_ms < endMs && timing.end_ms > startMs);
 }
 
-// Alternative grouped cues can form many unusable combinations on malformed data.
+function indexCuesByVerse(cues: readonly Cue[]): Map<number, Cue[]> {
+  const byVerse = new Map<number, Cue[]>();
+  for (const cue of cues) {
+    for (const verse of cue.verses) {
+      const candidates = byVerse.get(verse);
+      if (candidates) candidates.push(cue);
+      else byVerse.set(verse, [cue]);
+    }
+  }
+  return byVerse;
+}
+
+// Malformed groups can produce exponentially many combinations. Give up after
+// this many failed states so the caller can try another recording.
 const MAX_CUE_SEARCH_STATES = 4096;
 
-function coverVerses(cues: Cue[], requested: readonly number[], outside: Cue[]): Cue[] | null {
-  const byVerse = new Map<number, number[]>();
-  cues.forEach(({ verses }, index) => {
-    for (const verse of verses) {
-      const indices = byVerse.get(verse) ?? [];
-      indices.push(index);
-      byVerse.set(verse, indices);
-    }
-  });
+function coverVerses(
+  cues: readonly Cue[],
+  requested: readonly number[],
+  blocking: readonly Cue[],
+): Cue[] | null {
+  const byVerse = indexCuesByVerse(cues);
   if (!requested.every((verse) => byVerse.has(verse))) return null;
+
+  // Groups may overlap. Starts must stay in order, but an earlier group can
+  // extend beyond the last one. Only gaps in coverage need a new overlap check.
+  function canFollow(cue: Cue, previousStart: number | undefined, coveredThrough: number): boolean {
+    if (previousStart === undefined) return true;
+    const start = cue.timing.start_ms;
+    return start >= previousStart && !intersects(blocking, coveredThrough, start);
+  }
 
   const failed = new Set<string>();
   function search(
     remaining: readonly number[],
-    previousIndex: number,
+    previousStart: number | undefined,
     coveredThrough: number,
   ): Cue[] | null {
     const [first] = remaining;
     if (first === undefined) return [];
-    const key = `${previousIndex}:${coveredThrough}:${remaining.join(',')}`;
+    const key = `${previousStart}:${coveredThrough}:${remaining.join(',')}`;
     if (failed.has(key) || failed.size >= MAX_CUE_SEARCH_STATES) return null;
 
-    const previous = cues[previousIndex]?.timing;
-    for (const index of byVerse.get(first) ?? []) {
-      const cue = cues[index];
-      if (!cue) continue;
-      if (previous) {
-        if (cue.timing.start_ms < previous.start_ms) continue;
-        if (intersects(outside, coveredThrough, cue.timing.start_ms)) continue;
-      }
+    // Always cover the first missing verse. A grouped cue can also cover later verses.
+    for (const cue of byVerse.get(first) ?? []) {
+      if (!canFollow(cue, previousStart, coveredThrough)) continue;
       const tail = search(
         remaining.filter((verse) => !cue.verses.includes(verse)),
-        index,
+        cue.timing.start_ms,
         Math.max(coveredThrough, cue.timing.end_ms),
       );
       if (tail) return [cue, ...tail];
@@ -93,7 +107,50 @@ function coverVerses(cues: Cue[], requested: readonly number[], outside: Cue[]):
     failed.add(key);
     return null;
   }
-  return search(requested, -1, 0);
+
+  return search(requested, undefined, 0);
+}
+
+function findBlockingCues(cues: readonly Cue[], requested: ReadonlySet<number>): Cue[] {
+  const isOutside = ({ verses }: Cue) => verses.every((verse) => !requested.has(verse));
+  const outsideOnly = cues.filter(isOutside);
+
+  // A mixed cue blocks its entire span unless outside cues locate every unwanted verse.
+  function blocksPlayback(cue: Cue): boolean {
+    if (isOutside(cue)) return true;
+    for (const verse of cue.verses) {
+      if (requested.has(verse)) continue;
+      const located = outsideOnly.some(
+        ({ timing, verses }) =>
+          verses.includes(verse) &&
+          timing.start_ms >= cue.timing.start_ms &&
+          timing.end_ms <= cue.timing.end_ms,
+      );
+      if (!located) return true;
+    }
+    return false;
+  }
+
+  return cues.filter(blocksPlayback);
+}
+
+// Verse one plays from zero, so its introduction must also be clear.
+function clipStartMs(cue: Cue): number {
+  return cue.verses[0] === 1 ? 0 : cue.timing.start_ms;
+}
+
+function findEligibleCues(
+  cues: readonly Cue[],
+  requested: ReadonlySet<number>,
+  blocking: readonly Cue[],
+): Cue[] {
+  return cues
+    .filter(
+      (cue) =>
+        cue.verses.every((verse) => requested.has(verse)) &&
+        !intersects(blocking, clipStartMs(cue), cue.timing.end_ms),
+    )
+    .sort((a, b) => a.timing.start_ms - b.timing.start_ms);
 }
 
 export function resolveAudioBibleClip(
@@ -106,45 +163,22 @@ export function resolveAudioBibleClip(
     (supportsHls ? chapter.playback_sources.find(({ format }) => format === 'hls') : undefined);
   if (!source || !chapter.timings || !Number.isFinite(chapter.duration_ms)) return null;
 
-  const timings = chapter.timings
+  const cues = chapter.timings
     .map((timing) => parseCue(timing, reference, chapter.duration_ms))
     .filter((cue) => cue !== null);
   const requested = new Set(reference.verses);
-  const isOutside = ({ verses }: Cue) => verses.every((verse) => !requested.has(verse));
-  const outsideOnly = timings.filter(isOutside);
-  const blockingCues = timings.filter((candidate) => {
-    if (isOutside(candidate)) return true;
-    const { timing, verses } = candidate;
-    return verses.some((verse) => {
-      if (requested.has(verse)) return false;
-      // A precise outside cue locates that verse within an overlapping aggregate cue.
-      return !outsideOnly.some(
-        (cue) =>
-          cue.verses.includes(verse) &&
-          cue.timing.start_ms >= timing.start_ms &&
-          cue.timing.end_ms <= timing.end_ms,
-      );
-    });
-  });
-  const startsAtBeginning = reference.verses[0] === 1;
-  const cues = timings
-    .filter(({ timing, verses }) => {
-      if (verses.some((verse) => !requested.has(verse))) return false;
-      const start = startsAtBeginning && verses[0] === 1 ? 0 : timing.start_ms;
-      return !intersects(blockingCues, start, timing.end_ms);
-    })
-    .sort((a, b) => a.timing.start_ms - b.timing.start_ms);
-  const fullRangeCue = cues.find(({ verses }) => verses.length === reference.verses.length);
-  const coverage = fullRangeCue
-    ? [fullRangeCue]
-    : coverVerses(cues, reference.verses, blockingCues);
-  const first = coverage?.[0]?.timing;
+  const blocking = findBlockingCues(cues, requested);
+  const eligible = findEligibleCues(cues, requested, blocking);
+
+  const fullRange = eligible.find(({ verses }) => verses.length === reference.verses.length);
+  const coverage = fullRange ? [fullRange] : coverVerses(eligible, reference.verses, blocking);
+  const first = coverage?.[0];
   if (!coverage || !first) return null;
   const end = coverage.reduce((latest, { timing }) => Math.max(latest, timing.end_ms), 0);
 
   return {
     url: source.url,
-    start: startsAtBeginning ? 0 : first.start_ms / 1000,
+    start: clipStartMs(first) / 1000,
     end: end / 1000,
   };
 }
