@@ -39,13 +39,17 @@ async function mockBibleCard(context, recordings = ['narrator']) {
     }),
   );
   await context.route('**/v1/audio-bibles/*/books/*/chapters/1', (route) => {
-    const isGenesis = route.request().url().includes('/GEN/');
+    const [, id, book] = route
+      .request()
+      .url()
+      .match(/audio-bibles\/([^/]+)\/books\/([^/]+)/);
+    const isGenesis = book === 'GEN';
     return route.fulfill({
       json: {
         id: '1',
         passage_id: isGenesis ? 'GEN.1' : 'JHN.1',
         duration_ms: 9000,
-        playback_sources: [{ format: 'mp3', url }],
+        playback_sources: [{ format: 'mp3', url: `${url}#${id}` }],
         timings: isGenesis
           ? [{ passage_id: 'GEN.1.8-9', start_ms: 2500, end_ms: 5500 }]
           : [{ passage_id: 'JHN.1.1', start_ms: 1500, end_ms: 5500 }],
@@ -82,6 +86,89 @@ async function mockBibleCard(context, recordings = ['narrator']) {
   });
 }
 
+async function openVerse(page) {
+  await page.goto('/#/examples/bible-card');
+  const passage = page.getByRole('combobox', { name: 'Passage' });
+  await passage.selectOption('JHN.1.1');
+  const play = page.getByRole('button', { name: 'Play', exact: true });
+  await expect(play).toBeVisible();
+  const media = page.locator('audio');
+  async function playRecording(id) {
+    await play.click();
+    await expect
+      .poll(() => media.evaluate((element) => new URL(element.src, document.baseURI).hash))
+      .toBe('#' + id);
+    await expect.poll(() => media.evaluate((element) => element.currentTime)).toBeGreaterThan(0);
+  }
+  return { passage, play, media, playRecording };
+}
+
+async function rejectPlayback(media) {
+  await media.evaluate((element) => {
+    element.play = () => Promise.reject(new DOMException('Unsupported', 'NotSupportedError'));
+  });
+}
+
+async function expectReleased(media) {
+  expect(await media.evaluate((element) => element.paused && !element.hasAttribute('src'))).toBe(
+    true,
+  );
+}
+
+test('retries a network failure once, plays the alternate and restores exhausted recordings online', async ({
+  page,
+  context,
+}) => {
+  await mockBibleCard(context, ['narrator', 'alternate']);
+  const { play, media, playRecording } = await openVerse(page);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await playRecording('narrator');
+    await media.evaluate((element) => {
+      Object.defineProperty(element, 'error', {
+        configurable: true,
+        value: { code: 2, MEDIA_ERR_NETWORK: 2 },
+      });
+      element.dispatchEvent(new Event('error'));
+    });
+  }
+  await playRecording('alternate');
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await rejectPlayback(media);
+  await play.click();
+  await expect(media).toHaveCount(0);
+  await expect(play).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await playRecording('narrator');
+});
+
+test('stops cached playback when the fallback is withdrawn during a failed refresh', async ({
+  page,
+  context,
+}) => {
+  await mockBibleCard(context, ['first', 'fallback']);
+  await context.route('**/audio-bibles/first/books/JHN/chapters/1', (route) =>
+    route.fulfill({ status: 503, json: {} }),
+  );
+  const { passage, play } = await openVerse(page);
+  await passage.selectOption('GEN.1.8-9');
+  await expect(page.getByRole('heading', { name: /GEN\.1\.8-9/ })).toBeVisible();
+
+  const withdrawn = Promise.withResolvers();
+  await context.route('**/audio-bibles/fallback/books/JHN/chapters/1', async (route) => {
+    await withdrawn.promise;
+    await route.fulfill({ status: 404, json: {} });
+  });
+  await passage.selectOption('JHN.1.1');
+  await expect(page.getByRole('heading', { name: /JHN\.1\.1/ })).toBeVisible();
+  await play.click();
+  const media = await page.locator('audio').elementHandle();
+  await expect.poll(() => media.evaluate((element) => element.currentTime)).toBeGreaterThan(0);
+  withdrawn.resolve();
+  await expect(page.locator('audio')).toHaveCount(0);
+  await expect(play).toHaveCount(0);
+  await expectReleased(media);
+});
+
 for (const moveFocus of [false, true]) {
   test(
     moveFocus
@@ -96,14 +183,8 @@ for (const moveFocus of [false, true]) {
         await release.promise;
         await route.fallback();
       });
-      await page.goto('/#/examples/bible-card');
-      const passage = page.getByRole('combobox', { name: 'Passage' });
-      await passage.selectOption('JHN.1.1');
-      const play = page.getByRole('button', { name: 'Play', exact: true });
-      await expect(play).toBeVisible();
-      await page.locator('audio').evaluate((media) => {
-        media.play = () => Promise.reject(new DOMException('Unsupported', 'NotSupportedError'));
-      });
+      const { passage, play, media, playRecording } = await openVerse(page);
+      await rejectPlayback(media);
       await play.focus();
       await page.keyboard.press('Enter');
       await fallback.promise;
@@ -111,6 +192,7 @@ for (const moveFocus of [false, true]) {
       release.resolve();
       await expect(play).toBeVisible();
       await expect(moveFocus ? passage : play).toBeFocused();
+      await playRecording('alternate');
     },
   );
 }
@@ -134,10 +216,13 @@ test('matches picker styling, plays verse and range cues, and releases audio on 
   await passage.selectOption('JHN.1.1');
   await expect(play).toBeVisible();
   const picker = page.getByRole('button', { name: 'Change Bible version' });
-  const pickerStyle = await picker.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return { background: style.backgroundColor, color: style.color, height: style.height };
-  });
+  const readPickerStyle = () =>
+    picker.evaluate(async (element) => {
+      await Promise.all(element.getAnimations().map((animation) => animation.finished));
+      const style = getComputedStyle(element);
+      return { background: style.backgroundColor, color: style.color, height: style.height };
+    });
+  const pickerStyle = await readPickerStyle();
   await expect(play).toHaveCSS('height', pickerStyle.height);
   await expect(play).toHaveCSS('background-color', pickerStyle.background);
   await expect(play).toHaveCSS('color', pickerStyle.color);
@@ -169,7 +254,20 @@ test('matches picker styling, plays verse and range cues, and releases audio on 
     });
   await expect(track).toHaveCSS('stroke', 'rgb(224, 222, 222)');
   expect(await ringColor()).toEqual([242, 59, 34, 255]);
+  await expect(ring).toHaveCSS('stroke-width', '2px');
+  await expect(ring).toHaveCSS('vector-effect', 'non-scaling-stroke');
   await expect(pause).toHaveCSS('transition-property', 'none');
+  const arc = await ring.evaluate((element) => {
+    const point = element.getPointAtLength(element.getTotalLength() / 4);
+    const position = new DOMPoint(point.x, point.y).matrixTransform(element.getScreenCTM());
+    const bounds = element.getBoundingClientRect();
+    return {
+      x: (position.x - bounds.left) / bounds.width,
+      y: (position.y - bounds.top) / bounds.height,
+    };
+  });
+  expect(arc.x).toBeCloseTo(1);
+  expect(arc.y).toBeCloseTo(0.5);
   await expect.poll(async () => (await clock()).current).toBeGreaterThan(0);
   expect((await clock()).current).toBeLessThan(1.5);
   await pause.click();
@@ -178,37 +276,45 @@ test('matches picker styling, plays verse and range cues, and releases audio on 
   await play.click();
   await expect.poll(async () => (await clock()).current).toBeGreaterThan(pausedAt);
 
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 820, height: 420 });
+  await page
+    .getByRole('radio', { name: 'Hidden' })
+    .evaluate((element) => element.scrollIntoView({ block: 'end' }));
+  await expect(pause).not.toBeInViewport();
+  const offscreenAt = (await clock()).current;
+  await expect.poll(async () => (await clock()).current).toBeGreaterThan(offscreenAt);
+  await page.setViewportSize(viewport);
   const previousMedia = await media.elementHandle();
   expect(
     await previousMedia.evaluate((element) => !element.paused && element.hasAttribute('src')),
   ).toBe(true);
   await passage.selectOption('GEN.1.8-9');
   await expect(play).toBeVisible();
-  expect(
-    await previousMedia.evaluate((element) => element.paused && !element.hasAttribute('src')),
-  ).toBe(true);
+  await expectReleased(previousMedia);
   await expect(media).not.toHaveAttribute('src');
   await page.getByRole('radio', { name: 'Dark', exact: true }).click();
-  const darkPicker = await picker.evaluate(async (element) => {
-    await Promise.all(element.getAnimations().map((animation) => animation.finished));
-    const style = getComputedStyle(element);
-    return { background: style.backgroundColor, color: style.color };
-  });
+  const darkPicker = await readPickerStyle();
   await page.getByRole('radio', { name: 'Hidden' }).click();
   await expect(picker).toHaveCount(0);
   await expect(play).toHaveCSS('background-color', darkPicker.background);
   await expect(playIcon).toHaveCSS('fill', darkPicker.color);
   await play.click();
   await expect(track).toHaveCSS('stroke', 'rgb(79, 77, 77)');
+  expect(await ringColor()).toEqual([242, 59, 34, 255]);
   await pause.click();
 
   await page.getByRole('radio', { name: 'Custom colors' }).click();
   await page.getByRole('radio', { name: 'Light', exact: true }).click();
-  await expect(play).toHaveCSS('background-color', 'rgb(58, 49, 100)');
-  await expect(playIcon).toHaveCSS('fill', 'rgb(255, 246, 196)');
-  await play.click();
-  await expect(track).toHaveCSS('stroke', 'rgb(113, 99, 138)');
-  await expect(ring).toHaveCSS('stroke', 'rgb(255, 197, 81)');
+  const playWithCustomColors = async () => {
+    await expect(play).toHaveCSS('background-color', 'rgb(58, 49, 100)');
+    await expect(playIcon).toHaveCSS('fill', 'rgb(255, 246, 196)');
+    await play.click();
+    await expect(pause).toHaveCSS('color', 'rgb(255, 246, 196)');
+    await expect(track).toHaveCSS('stroke', 'rgb(113, 99, 138)');
+    await expect(ring).toHaveCSS('stroke', 'rgb(255, 197, 81)');
+  };
+  await playWithCustomColors();
   await pause.click();
   // Reset the paused clip before observing the next fresh seek.
   await passage.selectOption('JHN.1.1');
@@ -230,7 +336,7 @@ test('matches picker styling, plays verse and range cues, and releases audio on 
       { once: true },
     );
   });
-  await play.click();
+  await playWithCustomColors();
   await expect
     .poll(async () => Number(await media.getAttribute('data-started-at')))
     .toBeGreaterThanOrEqual(2.5);
@@ -261,7 +367,5 @@ test('matches picker styling, plays verse and range cues, and releases audio on 
   const activeMedia = await media.elementHandle();
   await page.getByRole('link', { name: 'Examples', exact: true }).first().click();
   await expect(media).toHaveCount(0);
-  expect(
-    await activeMedia.evaluate((element) => element.paused && !element.hasAttribute('src')),
-  ).toBe(true);
+  await expectReleased(activeMedia);
 });

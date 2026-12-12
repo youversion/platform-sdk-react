@@ -44,11 +44,16 @@ it('distinguishes starting, pausing, resuming and reaching the end of a verse-on
   expect(media.currentTime).toBe(2.001);
   media.currentTime = 4.5;
   media.dispatchEvent(new Event('timeupdate'));
-  expect(vi.mocked(report).mock.calls).toEqual([['started'], ['paused'], ['resumed'], ['completed']]);
+  expect(vi.mocked(report).mock.calls).toEqual([
+    ['started'],
+    ['paused'],
+    ['resumed'],
+    ['completed'],
+  ]);
 });
 
 it.each(['reject', 'cancel', 'dispose', 'handoff'])(
-  'keeps the paused position and reports no extra stop when a pending resume ends by %s',
+  'reports no extra stop when a pending resume ends by %s',
   async (action) => {
     const range = { start: 5, end: 9 };
     const { media, update, report, playback } = setup(range);
@@ -89,10 +94,22 @@ it('starts the next card on the first click even when the previous stop callback
   expect(reportError).toHaveBeenCalledExactlyOnceWith(error);
 });
 
+async function expectOneNetworkRetry({ media, report, playback }: ReturnType<typeof setup>) {
+  playback.toggle();
+  await Promise.resolve();
+  failMedia(media, 2);
+  expect(report).not.toHaveBeenCalledWith('unavailable');
+  playback.toggle();
+  await Promise.resolve();
+  failMedia(media, 2);
+  expect(report).toHaveBeenLastCalledWith('unavailable');
+}
+
 it('stops without reporting the recording unavailable or spending the retry while offline', async () => {
   const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
   onTestFinished(() => onLine.mockRestore());
-  const { media, report, playback } = setup();
+  const session = setup();
+  const { media, report, playback } = session;
   for (const code of [4, 2, 2]) {
     playback.toggle();
     await Promise.resolve();
@@ -103,20 +120,14 @@ it('stops without reporting the recording unavailable or spending the retry whil
 
   // Back online, the network retry budget is still intact.
   onLine.mockReturnValue(true);
-  playback.toggle();
-  await Promise.resolve();
-  failMedia(media, 2);
-  expect(report).not.toHaveBeenCalledWith('unavailable');
-  playback.toggle();
-  await Promise.resolve();
-  failMedia(media, 2);
-  expect(report).toHaveBeenLastCalledWith('unavailable');
+  await expectOneNetworkRetry(session);
 });
 
 it.each(['handoff', 'pagehide'])(
   'renews the network retry after %s but only once per session',
   async (action) => {
-    const { media, report, playback } = setup();
+    const session = setup();
+    const { media, report, playback } = session;
     playback.toggle();
     await Promise.resolve();
     failMedia(media, 2);
@@ -130,13 +141,6 @@ it.each(['handoff', 'pagehide'])(
       window.dispatchEvent(new Event('pagehide'));
     }
     expect(media).not.toHaveAttribute('src');
-    playback.toggle();
-    await Promise.resolve();
-    failMedia(media, 2);
-    expect(report).not.toHaveBeenCalledWith('unavailable');
-    playback.toggle();
-    await Promise.resolve();
-    failMedia(media, 2);
-    expect(report).toHaveBeenLastCalledWith('unavailable');
+    await expectOneNetworkRetry(session);
   },
 );

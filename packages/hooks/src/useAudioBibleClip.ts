@@ -55,7 +55,7 @@ async function findClip(
   let firstFailure: Error | undefined;
   let denial: Error | undefined;
   const unavailable = new Set<string>();
-  const transientFailures = new Map<string, Error>();
+  let cachedFailure: Error | undefined;
   for (const id of candidates) {
     let chapter: AudioBibleChapter | null;
     try {
@@ -64,7 +64,7 @@ async function findClip(
       const failure =
         error instanceof Error ? error : new Error('Audio Bible chapter request failed');
       if (getHttpStatus(failure) === 403) denial ??= failure;
-      else transientFailures.set(id, failure);
+      else if (id === cachedClip?.recordingId) cachedFailure = failure;
       firstFailure ??= failure;
       continue;
     }
@@ -72,8 +72,7 @@ async function findClip(
     if (clip) {
       // A revalidation shared with a newly mounted card must not swap the
       // narrator another card may be playing over a transient failure.
-      const cachedFailure = cachedClip && transientFailures.get(cachedClip.recordingId);
-      if (cachedFailure && cachedClip.recordingId !== id) throw cachedFailure;
+      if (cachedFailure) throw cachedFailure;
       return { ...clip, recordingId: id };
     }
     unavailable.add(id);

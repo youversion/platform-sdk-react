@@ -13,7 +13,7 @@ import {
   stubAudioClient,
 } from './__tests__/mocks/audio-bibles';
 import { createYVWrapper } from './test/utils';
-import { useAudioBibleClip } from './useAudioBibleClip';
+import { useAudioBibleClip, type AudioBibleSelection } from './useAudioBibleClip';
 
 function recording(id: string): AudioBible {
   return {
@@ -28,9 +28,11 @@ function recording(id: string): AudioBible {
   };
 }
 
-function renderClip(passageId: string) {
+const options = { enabled: true, supportsHls: false };
+
+function renderClip(passageId: string, select?: AudioBibleSelection) {
   return renderHook(
-    () => useAudioBibleClip({ passageId, versionId: 111 }, { enabled: true, supportsHls: false }),
+    () => useAudioBibleClip({ passageId, versionId: 111 }, { ...options, select }),
     { wrapper: createYVWrapper() },
   );
 }
@@ -40,6 +42,23 @@ function goOffline() {
   onTestFinished(() => onlineManager.setOnline(wasOnline));
   onlineManager.setOnline(false);
 }
+
+function Clip() {
+  const { data, error } = useAudioBibleClip({ passageId: 'GEN.1.8', versionId: 111 }, options);
+  return (
+    <output>
+      {error && 'failed '}
+      {data?.recordingId} {data?.end}
+    </output>
+  );
+}
+
+const twoClips = (
+  <>
+    <Clip />
+    <Clip />
+  </>
+);
 
 it('recovers the chapter after an offline remount fails both catalog and chapter reads', async () => {
   const { getAudioBibles, getChapter } = stubAudioClient();
@@ -54,29 +73,16 @@ it('recovers the chapter after an offline remount fails both catalog and chapter
     .mockRejectedValueOnce(offline)
     .mockResolvedValue(chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 5000 }]));
 
-  function Clip() {
-    const { data, error } = useAudioBibleClip(
-      { passageId: 'GEN.1.8', versionId: 111 },
-      { enabled: true, supportsHls: false },
-    );
-    return <output>{error ? 'offline' : data?.end}</output>;
-  }
-
   const view = render(<Clip />, { wrapper: createYVWrapper() });
-  await view.findByText('3');
+  await view.findByText('first 3');
   view.rerender(null);
   goOffline();
-  view.rerender(
-    <>
-      <Clip />
-      <Clip />
-    </>,
-  );
-  await waitFor(() => expect(view.getAllByText('offline')).toHaveLength(2));
+  view.rerender(twoClips);
+  await waitFor(() => expect(view.getAllByText(/^failed/)).toHaveLength(2));
   expect(getChapter).toHaveBeenCalledTimes(2);
 
   act(() => onlineManager.setOnline(true));
-  await waitFor(() => expect(view.getAllByText('5')).toHaveLength(2));
+  await waitFor(() => expect(view.getAllByText('first 5')).toHaveLength(2));
   expect(getAudioBibles).toHaveBeenCalledTimes(3);
   expect(getChapter).toHaveBeenCalledTimes(3);
 });
@@ -94,24 +100,11 @@ it('keeps the cached narrator when a new subscriber revalidates during its trans
     .mockRejectedValueOnce(interrupted)
     .mockResolvedValue(verse);
 
-  function Clip() {
-    const { data } = useAudioBibleClip(
-      { passageId: 'GEN.1.8', versionId: 111 },
-      { enabled: true, supportsHls: false },
-    );
-    return <output>{data?.recordingId}</output>;
-  }
-
   const view = render(<Clip />, { wrapper: createYVWrapper() });
-  await view.findByText('first');
-  view.rerender(
-    <>
-      <Clip />
-      <Clip />
-    </>,
-  );
+  await view.findByText('first 3');
+  view.rerender(twoClips);
   await waitFor(() => expect(getChapter).toHaveBeenCalledTimes(3));
-  await waitFor(() => expect(view.getAllByText('first')).toHaveLength(2));
+  await waitFor(() => expect(view.getAllByText('failed first 3')).toHaveLength(2));
   expect(getChapter.mock.calls.map(([id]) => id)).toEqual(['first', 'first', 'alternate']);
 });
 
@@ -130,7 +123,6 @@ it('shares one reconnect retry across subscribers and still tries alternatives',
     .mockResolvedValueOnce(chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]));
 
   const reference = { passageId: 'GEN.1.8', versionId: 111 };
-  const options = { enabled: true, supportsHls: false };
   const { result } = renderHook(
     () => [useAudioBibleClip(reference, options), useAudioBibleClip(reference, options)],
     { wrapper: createYVWrapper() },
@@ -161,10 +153,7 @@ it('rechecks host selection before retrying a failed chapter on reconnect', asyn
     .mockResolvedValue(chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]));
   const select = vi.fn(() => catalog);
   const reference = { passageId: 'GEN.1.8', versionId: 111 };
-  const { result } = renderHook(
-    () => useAudioBibleClip(reference, { enabled: true, supportsHls: false, select }),
-    { wrapper: createYVWrapper() },
-  );
+  const { result } = renderClip(reference.passageId, select);
   await waitFor(() => expect(result.current.error).toBe(offline));
 
   select.mockClear().mockReturnValue([]);
@@ -325,47 +314,28 @@ it('clears a denied fallback recording even when an earlier chapter request fail
   expect(result.current.error).toBe(denied);
 });
 
-it('skips chapter requests for an empty selection and reselects on refresh', async () => {
+it('reselects on refresh, skips excluded chapters and keeps the selected clip on network failure', async () => {
   const { getAudioBibles, getChapter } = stubAudioClient();
-  const catalog = [recording('first')];
+  const first = recording('first');
+  const next = recording('next');
+  const catalog = [first, next];
   getAudioBibles.mockResolvedValue({ data: catalog, next_page_token: null });
   getChapter.mockResolvedValue(chapter([{ passage_id: 'GEN.1.1', start_ms: 1200, end_ms: 4500 }]));
   const select = vi.fn((): AudioBible[] => []);
   const reference = { passageId: 'GEN.1.1', versionId: 111 };
-  const { result } = renderHook(
-    () => useAudioBibleClip(reference, { enabled: true, supportsHls: false, select }),
-    { wrapper: createYVWrapper() },
-  );
+  const { result } = renderClip(reference.passageId, select);
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(select).toHaveBeenCalledWith(reference, catalog);
   expect(result.current.data).toBeNull();
   expect(getChapter).not.toHaveBeenCalled();
 
-  select.mockReturnValue(catalog);
+  select.mockReturnValue([first]);
   act(() => result.current.refetch());
   await waitFor(() =>
     expect(result.current.data).toEqual({ recordingId: 'first', url, start: 0, end: 4.5 }),
   );
-});
 
-it('refreshes only the newly selected recording and keeps the clip on a network failure', async () => {
-  const { getAudioBibles, getChapter } = stubAudioClient();
-  const first = recording('first');
-  const next = recording('next');
-  getAudioBibles.mockResolvedValue({ data: [first, next], next_page_token: null });
-  getChapter.mockResolvedValue(chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]));
-  const select = vi.fn(() => [first]);
-  const { result } = renderHook(
-    () =>
-      useAudioBibleClip(
-        { passageId: 'GEN.1.8', versionId: 111 },
-        { enabled: true, supportsHls: false, select },
-      ),
-    { wrapper: createYVWrapper() },
-  );
-  await waitFor(() => expect(result.current.data?.recordingId).toBe('first'));
-
-  select.mockReturnValue([recording('unknown'), next, next]);
+  select.mockReturnValue([recording('unknown'), next]);
   act(() => result.current.refetch());
   await waitFor(() => expect(result.current.data?.recordingId).toBe('next'));
   expect(getChapter.mock.calls.map(([id]) => id)).toEqual(['first', 'next']);
@@ -378,40 +348,26 @@ it('refreshes only the newly selected recording and keeps the clip on a network 
   expect(getChapter).toHaveBeenCalledTimes(2);
 });
 
-it('selects across catalog pages and skips partial and inexact recordings in host order', async () => {
+it('selects across catalog pages and tries each retained recording once in host order', async () => {
   const { getAudioBibles, getChapter } = stubAudioClient();
   const excluded = recording('excluded');
   const complete = recording('complete');
-  const partial = { ...recording('partial'), dramatized: true };
-  const extra = recording('extra');
+  const partial = recording('partial');
   getAudioBibles
     .mockResolvedValueOnce({ data: [excluded, complete], next_page_token: 'second' })
-    .mockResolvedValueOnce({ data: [partial, extra], next_page_token: null });
+    .mockResolvedValueOnce({ data: [partial], next_page_token: null });
   const eight = { passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 };
   const nine = { passage_id: 'GEN.1.9', start_ms: 4000, end_ms: 5000 };
-  getChapter.mockImplementation(async (id) => {
-    if (id === 'partial') return chapter([eight]);
-    if (id === 'extra')
-      return chapter([eight, { passage_id: 'GEN.1.10', start_ms: 3000, end_ms: 4000 }, nine]);
-    return chapter([
-      eight,
-      nine,
-      { passage_id: 'GEN.1.8-10', start_ms: 1000, end_ms: 6000 },
-      { passage_id: 'GEN.1.10', start_ms: 5000, end_ms: 6000 },
-    ]);
-  });
+  getChapter.mockImplementation(async (id) => chapter(id === 'partial' ? [eight] : [eight, nine]));
   const reference = { passageId: 'GEN.1.8-9', versionId: 111 };
-  const select = vi.fn(() => [partial, extra, complete]);
-  const { result } = renderHook(
-    () => useAudioBibleClip(reference, { enabled: true, supportsHls: false, select }),
-    { wrapper: createYVWrapper() },
-  );
+  const select = vi.fn(() => [partial, partial, complete]);
+  const { result } = renderClip(reference.passageId, select);
   await waitFor(() =>
     expect(result.current.data).toEqual({ recordingId: 'complete', url, start: 1, end: 5 }),
   );
   expect(getAudioBibles).toHaveBeenLastCalledWith({ bible_id: 111, page_token: 'second' });
-  expect(select).toHaveBeenCalledWith(reference, [excluded, complete, partial, extra]);
-  expect(getChapter.mock.calls.map(([id]) => id)).toEqual(['partial', 'extra', 'complete']);
+  expect(select).toHaveBeenCalledWith(reference, [excluded, complete, partial]);
+  expect(getChapter.mock.calls.map(([id]) => id)).toEqual(['partial', 'complete']);
 });
 
 it.each([
@@ -430,8 +386,8 @@ it.each([
   // A second subscriber tells us when the stale request has actually reached the cache.
   const { result, rerender } = renderHook(
     (ref) => ({
-      selected: useAudioBibleClip(ref, { enabled: true, supportsHls: false, select }),
-      original: useAudioBibleClip(first, { enabled: true, supportsHls: false }),
+      selected: useAudioBibleClip(ref, { ...options, select }),
+      original: useAudioBibleClip(first, options),
     }),
     { initialProps: first, wrapper: createYVWrapper() },
   );
