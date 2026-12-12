@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { onlineManager } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import {
   AudioBiblesClient,
   getHttpStatus,
@@ -17,7 +18,7 @@ import { resolveAudioBibleClip, type AudioBibleClip } from './internal/audio-bib
 import { useApiClient } from './internal/useApiClient';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
 import { useHookOverride } from './useHookOverride';
-import { useApiData } from './useApiData';
+import { useApiData, type DiscardCachedData } from './useApiData';
 
 export type ResolvedAudioBibleClip = AudioBibleClip & Readonly<{ recordingId: string }>;
 
@@ -48,9 +49,11 @@ async function findClip(
   reference: UsfmReference,
   candidates: readonly string[],
   supportsHls: boolean,
+  discardCachedClip: DiscardCachedData<ResolvedAudioBibleClip | null>,
 ): Promise<ResolvedAudioBibleClip | null> {
   let firstFailure: Error | undefined;
   let denial: Error | undefined;
+  const unavailable = new Set<string>();
   for (const id of candidates) {
     let chapter: AudioBibleChapter | null;
     try {
@@ -61,13 +64,18 @@ async function findClip(
         error instanceof Error ? error : new Error('Audio Bible chapter request failed');
       continue;
     }
-    if (!chapter) continue;
-    const clip = resolveAudioBibleClip(reference, chapter, supportsHls);
+    const clip = chapter && resolveAudioBibleClip(reference, chapter, supportsHls);
     if (clip) return { ...clip, recordingId: id };
+    unavailable.add(id);
   }
   // A transport failure must not hide a denial and leave a cached clip playable.
   if (denial) throw denial;
-  if (firstFailure) throw firstFailure;
+  if (firstFailure) {
+    // A transient failure for one narrator cannot keep a different,
+    // definitively unavailable narrator playable.
+    discardCachedClip((clip) => unavailable.has(clip.recordingId));
+    throw firstFailure;
+  }
   return null;
 }
 
@@ -89,25 +97,27 @@ function selectCandidates(
 
 function useAudioData<T>(
   key: readonly unknown[],
-  fetchData: () => Promise<T>,
-  options: { enabled: boolean; structuralSharing?: false },
+  fetchData: (discardCachedData: DiscardCachedData<T>) => Promise<T>,
+  options: {
+    enabled: boolean;
+    structuralSharing?: false;
+    refetchOnReconnect?: false;
+    cancelRefetch?: false;
+  },
 ) {
-  const { data, error, loading, refetch } = useApiData(
+  return useApiData<T>(
     key,
-    async () => {
+    async (discardCachedData) => {
       try {
-        return await fetchData();
+        return await fetchData(discardCachedData);
       } catch (error) {
-        // A 403 replaces cached audio so a later network failure cannot restore it.
-        // Transport errors stay query failures for automatic reconnect recovery.
-        if (error instanceof Error && getHttpStatus(error) === 403) return error;
+        // Keep the query errored for retry, without restoring denied audio.
+        if (error instanceof Error && getHttpStatus(error) === 403) discardCachedData();
         throw error;
       }
     },
     { ...options, keepPreviousData: false },
   );
-  if (data instanceof Error) return { data: null, error: error ?? data, loading, refetch };
-  return { data, error, loading, refetch };
 }
 
 export type UseAudioBibleClipOptions = {
@@ -132,7 +142,7 @@ export function useAudioBibleClip(
   const keyBase = useQueryKeyBase();
   const reference = parseUsfmReference(passageId);
   const enabled = !override && options.enabled && !!reference?.verses.length;
-  const catalog = useAudioData(
+  const catalog = useAudioData<AudioBible[]>(
     [...keyBase, 'audioBibleCatalog', versionId],
     async () => {
       if (isVersionIdDecidablyUnusable(versionId)) throwUnusableBibleVersion();
@@ -144,9 +154,13 @@ export function useAudioBibleClip(
     // Re-run host selection on refresh even when the catalog contents are identical.
     { enabled, structuralSharing: false },
   );
-  const candidates = useMemo(
-    () => selectCandidates(catalog.data, passageId, versionId, options.select),
-    [catalog.data, passageId, versionId, options.select],
+  const [reconnect, retrySelection] = useReducer((count: number) => count + 1, 0);
+  const { candidates, attempt } = useMemo(
+    () => ({
+      candidates: selectCandidates(catalog.data, passageId, versionId, options.select),
+      attempt: reconnect,
+    }),
+    [catalog.data, passageId, versionId, options.select, reconnect],
   );
   const clipKey = [
     ...keyBase,
@@ -156,28 +170,40 @@ export function useAudioBibleClip(
     options.supportsHls,
     ...candidates,
   ];
-  const clip = useAudioData(
+  const clip = useAudioData<ResolvedAudioBibleClip | null>(
     clipKey,
-    () =>
+    (discardCachedClip) =>
       reference
-        ? findClip(client, reference, candidates, options.supportsHls)
+        ? findClip(client, reference, candidates, options.supportsHls, discardCachedClip)
         : Promise.resolve(null),
-    { enabled: enabled && candidates.length > 0 },
+    // Multiple cards may select the same clip. Join its in-flight retry.
+    { enabled: enabled && candidates.length > 0, refetchOnReconnect: false, cancelRefetch: false },
   );
   const { refetch: refetchCatalog } = catalog;
   const { refetch: refetchClip } = clip;
   const clipIdentity = JSON.stringify(clipKey);
-  const refresh = useRef({ key: clipIdentity, pending: false });
+  const refresh = useRef({ key: clipIdentity, attempt, pending: false });
   useEffect(() => {
     const previous = refresh.current;
-    refresh.current = { key: clipIdentity, pending: false };
+    refresh.current = { key: clipIdentity, attempt, pending: false };
     // A new selection fetches automatically. Only refresh the same key explicitly.
-    if (previous.pending && previous.key === clipIdentity && catalog.data) refetchClip();
-  }, [catalog.data, clipIdentity, refetchClip]);
+    const needsRefresh = previous.pending || previous.attempt !== attempt;
+    if (needsRefresh && previous.key === clipIdentity && candidates.length > 0) refetchClip();
+  }, [catalog.data, clipIdentity, refetchClip, attempt, candidates.length]);
   const refetch = useCallback(() => {
     refresh.current.pending = true;
     refetchCatalog();
   }, [refetchCatalog]);
+  useEffect(() => {
+    if (!clip.error) return;
+    return onlineManager.subscribe((online) => {
+      if (!online) return;
+      // TanStack retries a failed catalog once for all cards. Wait for it before
+      // reselecting, or reselect immediately from a healthy catalog.
+      if (catalog.error) refresh.current.pending = true;
+      else retrySelection();
+    });
+  }, [clip.error, catalog.error]);
   if (override) return override({ passageId, versionId }, options);
   return {
     data: clip.data,

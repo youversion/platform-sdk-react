@@ -19,6 +19,8 @@ export type UseApiDataOptions = {
   keepPreviousData?: boolean;
 };
 
+export type DiscardCachedData<T> = (matches?: (data: NonNullable<T>) => boolean) => void;
+
 type UseApiDataResult<TData> = {
   data: TData | null;
   loading: boolean;
@@ -46,13 +48,20 @@ type UseApiDataResult<TData> = {
  */
 export function useApiData<TData>(
   queryKey: readonly unknown[],
-  fetchFn: () => Promise<TData>,
+  fetchFn: (discardCachedData: DiscardCachedData<TData>) => Promise<TData>,
   options: UseApiDataOptions & {
     restartInitialFetchOnRefetch?: boolean;
     structuralSharing?: boolean;
+    refetchOnReconnect?: false;
+    cancelRefetch?: false;
   } = {},
 ): UseApiDataResult<TData> {
-  const { enabled = true, keepPreviousData = true, restartInitialFetchOnRefetch } = options;
+  const {
+    enabled = true,
+    keepPreviousData = true,
+    restartInitialFetchOnRefetch,
+    cancelRefetch = true,
+  } = options;
   const queryClient = useInternalQueryClient();
 
   // The client goes to `useQuery` as an explicit argument, so this hook never
@@ -60,15 +69,23 @@ export function useApiData<TData>(
   const query = useQuery(
     {
       queryKey,
-      queryFn: async () => {
+      queryFn: async (context) => {
         try {
-          return await fetchFn();
+          return await fetchFn((matches) => {
+            // A failed revalidation normally retains data. Only discard it when
+            // this request has established that it is no longer valid.
+            if (context.signal.aborted) return;
+            queryClient.setQueryData<TData | null>(queryKey, (cached) =>
+              cached != null && (!matches || matches(cached)) ? null : undefined,
+            );
+          });
         } catch (err) {
           // Consumers are promised `Error | null`; normalize non-Error throws.
           throw err instanceof Error ? err : new Error('Request failed');
         }
       },
       enabled,
+      ...(options.refetchOnReconnect === false && { refetchOnReconnect: false }),
       ...(options.structuralSharing === false && { structuralSharing: false }),
       placeholderData: keepPreviousData ? keepPreviousDataPlaceholder : undefined,
     },
@@ -94,8 +111,8 @@ export function useApiData<TData>(
         .then(() => queryClient.invalidateQueries(filters));
       return;
     }
-    void queryClient.invalidateQueries(filters);
-  }, [queryClient, restartInitialFetchOnRefetch]);
+    void queryClient.invalidateQueries(filters, { cancelRefetch });
+  }, [queryClient, restartInitialFetchOnRefetch, cancelRefetch]);
 
   // If `enabled` is false, `data` and `error` are `null`.
   // The cache can still hold a value.

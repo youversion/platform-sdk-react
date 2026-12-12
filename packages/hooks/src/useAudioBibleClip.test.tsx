@@ -1,5 +1,5 @@
 import { onlineManager } from '@tanstack/react-query';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import {
   ApiClient,
   YouVersionPlatformConfiguration,
@@ -43,11 +43,78 @@ function chapter(timings: AudioBibleChapter['timings']): AudioBibleChapter {
   };
 }
 
-it('recovers after reconnect when every recording request fails and still tries alternatives', async () => {
-  const { getAudioBibles, getChapter } = stubAudioClient();
+function goOffline() {
   const wasOnline = onlineManager.isOnline();
   onTestFinished(() => onlineManager.setOnline(wasOnline));
   onlineManager.setOnline(false);
+}
+
+it('recovers the chapter after an offline remount fails both catalog and chapter reads', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  const catalog = { data: [recording('first')], next_page_token: null };
+  const offline = new Error('Offline');
+  getAudioBibles
+    .mockResolvedValueOnce(catalog)
+    .mockRejectedValueOnce(offline)
+    .mockResolvedValue(catalog);
+  getChapter
+    .mockResolvedValueOnce(chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]))
+    .mockRejectedValueOnce(offline)
+    .mockResolvedValue(chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 5000 }]));
+
+  function Clip() {
+    const { data, error } = useAudioBibleClip(
+      { passageId: 'GEN.1.8', versionId: 111 },
+      { enabled: true, supportsHls: false },
+    );
+    return <output>{error ? 'offline' : data?.end}</output>;
+  }
+
+  const view = render(<Clip />, { wrapper: createYVWrapper() });
+  await view.findByText('3');
+  view.rerender(null);
+  goOffline();
+  view.rerender(
+    <>
+      <Clip />
+      <Clip />
+    </>,
+  );
+  await waitFor(() => expect(view.getAllByText('offline')).toHaveLength(2));
+  expect(getChapter).toHaveBeenCalledTimes(2);
+
+  act(() => onlineManager.setOnline(true));
+  await waitFor(() => expect(view.getAllByText('5')).toHaveLength(2));
+  expect(getAudioBibles).toHaveBeenCalledTimes(3);
+  expect(getChapter).toHaveBeenCalledTimes(3);
+});
+
+it('shares one chapter retry across subscribers without reloading a healthy catalog', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  goOffline();
+  const catalog = [recording('first')];
+  getAudioBibles.mockResolvedValue({ data: catalog, next_page_token: null });
+  const offline = new Error('Offline');
+  getChapter
+    .mockRejectedValueOnce(offline)
+    .mockResolvedValue(chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]));
+  const reference = { passageId: 'GEN.1.8', versionId: 111 };
+  const options = { enabled: true, supportsHls: false };
+  const { result } = renderHook(
+    () => [useAudioBibleClip(reference, options), useAudioBibleClip(reference, options)],
+    { wrapper: createYVWrapper() },
+  );
+  await waitFor(() => expect(result.current.map((clip) => clip.error)).toEqual([offline, offline]));
+
+  act(() => onlineManager.setOnline(true));
+  await waitFor(() => expect(result.current.map((clip) => clip.data?.end)).toEqual([3, 3]));
+  expect(getAudioBibles).toHaveBeenCalledTimes(1);
+  expect(getChapter).toHaveBeenCalledTimes(2);
+});
+
+it('recovers after reconnect when every recording request fails and still tries alternatives', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  goOffline();
   const failure = new Error('Connection interrupted');
   getAudioBibles.mockResolvedValue({
     data: [recording('first'), recording('alternate')],
@@ -77,6 +144,51 @@ it('recovers after reconnect when every recording request fails and still tries 
     'first',
     'alternate',
   ]);
+});
+
+it('rechecks host selection before retrying a failed chapter on reconnect', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  goOffline();
+  const catalog = [recording('first')];
+  getAudioBibles.mockResolvedValue({ data: catalog, next_page_token: null });
+  const offline = new Error('Offline');
+  getChapter
+    .mockRejectedValueOnce(offline)
+    .mockResolvedValue(chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]));
+  const select = vi.fn(() => catalog);
+  const reference = { passageId: 'GEN.1.8', versionId: 111 };
+  const { result } = renderHook(
+    () => useAudioBibleClip(reference, { enabled: true, supportsHls: false, select }),
+    { wrapper: createYVWrapper() },
+  );
+  await waitFor(() => expect(result.current.error).toBe(offline));
+
+  select.mockClear().mockReturnValue([]);
+  act(() => onlineManager.setOnline(true));
+  await waitFor(() => expect(select).toHaveBeenCalledWith(reference, catalog));
+  await waitFor(() => expect(result.current.error).toBeNull());
+  expect(result.current.data).toBeNull();
+  expect(result.current.loading).toBe(false);
+  expect(getChapter).toHaveBeenCalledTimes(1);
+});
+
+it('reports loading while retrying a denied catalog and recovers the clip', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  const denied = Object.assign(new Error('Forbidden'), { status: 403 });
+  const retry = Promise.withResolvers<{ data: AudioBible[]; next_page_token: null }>();
+  getAudioBibles.mockRejectedValueOnce(denied).mockReturnValueOnce(retry.promise);
+  getChapter.mockResolvedValue(chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]));
+  const { result } = renderClip('GEN.1.8');
+  await waitFor(() => expect(result.current.error).toBe(denied));
+
+  act(() => result.current.refetch());
+  await waitFor(() => expect(getAudioBibles).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(result.current.loading).toBe(true));
+  expect(result.current.data).toBeNull();
+  retry.resolve({ data: [recording('first')], next_page_token: null });
+  await waitFor(() => expect(result.current.data?.recordingId).toBe('first'));
+  expect(result.current.error).toBeNull();
+  expect(result.current.loading).toBe(false);
 });
 
 it.each([
@@ -185,6 +297,47 @@ it('refreshes an empty catalog and refreshes the clip once a recording is availa
   expect(getAudioBibles).toHaveBeenCalledTimes(3);
   expect(getChapter).toHaveBeenCalledTimes(2);
 });
+
+it.each([
+  { reason: 'missing', replacement: null },
+  {
+    reason: 'partial',
+    replacement: chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 2000 }]),
+  },
+])(
+  'clears a $reason fallback despite another recording failing offline',
+  async ({ replacement }) => {
+    const { getAudioBibles, getChapter } = stubAudioClient();
+    getAudioBibles.mockResolvedValue({
+      data: [recording('first'), recording('fallback')],
+      next_page_token: null,
+    });
+    const offline = new Error('Offline');
+    const later = new Error('Still offline');
+    getChapter
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(chapter([{ passage_id: 'GEN.1.8-9', start_ms: 1000, end_ms: 3000 }]))
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(offline)
+      .mockRejectedValueOnce(later)
+      .mockResolvedValueOnce(replacement)
+      .mockRejectedValue(offline);
+    const { result } = renderClip('GEN.1.8-9');
+    await waitFor(() => expect(result.current.data?.recordingId).toBe('fallback'));
+
+    act(() => result.current.refetch());
+    await waitFor(() => expect(result.current.error).toBe(offline));
+    expect(result.current.data?.recordingId).toBe('fallback');
+
+    act(() => result.current.refetch());
+    await waitFor(() => expect(result.current.error).toBe(later));
+    expect(result.current.data).toBeNull();
+
+    act(() => result.current.refetch());
+    await waitFor(() => expect(result.current.error).toBe(offline));
+    expect(result.current.data).toBeNull();
+  },
+);
 
 it('clears a denied fallback recording even when an earlier chapter request failed offline', async () => {
   const { getAudioBibles, getChapter } = stubAudioClient();

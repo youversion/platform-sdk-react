@@ -82,6 +82,40 @@ async function mockBibleCard(context, recordings = ['narrator']) {
   });
 }
 
+test('stops cached playback when the fallback is withdrawn during a failed refresh', async ({
+  page,
+  context,
+}) => {
+  await mockBibleCard(context, ['first', 'fallback']);
+  await context.route('**/audio-bibles/first/books/JHN/chapters/1', (route) =>
+    route.fulfill({ status: 503, json: {} }),
+  );
+  await page.goto('/#/examples/bible-card');
+  const passage = page.getByRole('combobox', { name: 'Passage' });
+  const play = page.getByRole('button', { name: 'Play', exact: true });
+  await passage.selectOption('JHN.1.1');
+  await expect(play).toBeVisible();
+  await passage.selectOption('GEN.1.8-9');
+  await expect(page.getByRole('heading', { name: /GEN\.1\.8-9/ })).toBeVisible();
+
+  const withdrawn = Promise.withResolvers();
+  await context.route('**/audio-bibles/fallback/books/JHN/chapters/1', async (route) => {
+    await withdrawn.promise;
+    await route.fulfill({ status: 404, json: {} });
+  });
+  await passage.selectOption('JHN.1.1');
+  await expect(page.getByRole('heading', { name: /JHN\.1\.1/ })).toBeVisible();
+  await play.click();
+  const media = await page.locator('audio').elementHandle();
+  await expect.poll(() => media.evaluate((element) => element.currentTime)).toBeGreaterThan(0);
+  withdrawn.resolve();
+  await expect(page.locator('audio')).toHaveCount(0);
+  await expect(play).toHaveCount(0);
+  expect(await media.evaluate((element) => element.paused && !element.hasAttribute('src'))).toBe(
+    true,
+  );
+});
+
 for (const moveFocus of [false, true]) {
   test(
     moveFocus
