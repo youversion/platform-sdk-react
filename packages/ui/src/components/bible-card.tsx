@@ -31,7 +31,7 @@ import { useResolvedScriptureDirection } from '@/lib/scripture-direction';
 import { ReuseShadowBoundary, ShadowIsolationBoundary } from '@/lib/shadow-isolation';
 import { useHighlightsControlledLatch } from '@/lib/use-highlights-controlled-latch';
 
-export type { AudioBibleSelection, BibleCardAudioOptions };
+export type { BibleCardAudioOptions };
 
 type PassageResult = ReturnType<typeof usePassage>;
 type VersionResult = ReturnType<typeof useVersion>;

@@ -125,8 +125,17 @@ test('matches picker styling, plays verse and range cues, and releases audio on 
   await expect(media).toHaveAttribute('data-user-active', 'true');
   const track = pause.locator('circle').first();
   const ring = pause.locator('circle').last();
+  // Compare sRGB pixels regardless of how the browser serializes the theme color.
+  const ringColor = () =>
+    ring.evaluate((element) => {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = getComputedStyle(element).stroke;
+      ctx.fillRect(0, 0, 1, 1);
+      return [...ctx.getImageData(0, 0, 1, 1).data];
+    });
   await expect(track).toHaveCSS('stroke', 'rgb(224, 222, 222)');
-  await expect(ring).toHaveCSS('stroke', 'rgb(242, 59, 34)');
+  expect(await ringColor()).toEqual([242, 59, 34, 255]);
   await expect(ring).toHaveCSS('stroke-width', '2px');
   await expect(ring).toHaveCSS('vector-effect', 'non-scaling-stroke');
   await expect(pause).toHaveCSS('transition-property', 'none');
@@ -180,7 +189,7 @@ test('matches picker styling, plays verse and range cues, and releases audio on 
   await expect(playIcon).toHaveCSS('fill', darkPicker.color);
   await play.click();
   await expect(track).toHaveCSS('stroke', 'rgb(79, 77, 77)');
-  await expect(ring).toHaveCSS('stroke', 'rgb(242, 59, 34)');
+  expect(await ringColor()).toEqual([242, 59, 34, 255]);
   await pause.click();
 
   await page.getByRole('radio', { name: 'Custom colors' }).click();

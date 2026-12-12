@@ -10,6 +10,8 @@ import {
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { createBibleCardPlayback } from '@/lib/bible-card-playback';
+import { PauseIcon } from './icons/pause';
+import { PlayIcon } from './icons/play';
 import { Button } from './ui/button';
 
 export type BibleCardAudioOptions = Readonly<{
@@ -36,16 +38,17 @@ export function BibleCardAudio({
   options: BibleCardAudioOptions;
   selection?: AudioBibleSelection;
 }): React.ReactNode {
-  const [supportsHls, setSupportsHls] = useState(false);
+  const [supportsHls] = useState(
+    () =>
+      typeof document !== 'undefined' &&
+      !!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl'),
+  );
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const select = useMemo<AudioBibleSelection | undefined>(() => {
     if (!unavailable.length) return selection;
     return (passage, catalog) =>
       (selection?.(passage, catalog) ?? catalog).filter(({ id }) => !unavailable.includes(id));
   }, [selection, unavailable]);
-  useEffect(() => {
-    setSupportsHls(!!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl'));
-  }, []);
   const { data: clip } = useAudioBibleClip(reference, {
     enabled: true,
     supportsHls,
@@ -78,10 +81,8 @@ function AudioControl({
   const media = useRef<HTMLAudioElement>(null);
   const session = useRef<ReturnType<typeof createBibleCardPlayback>>(null);
   const callbacks = useRef({ options, onUnavailable });
-  const [state, update] = useState<{ playing: boolean; progress: number | null }>({
-    playing: false,
-    progress: null,
-  });
+  const [progress, setProgress] = useState<number | null>(null);
+  const playing = progress !== null;
   const { url, start, end } = clip;
 
   useEffect(() => {
@@ -93,7 +94,7 @@ function AudioControl({
     const playback = createBibleCardPlayback(
       media.current,
       { url, start, end },
-      update,
+      setProgress,
       (event) => {
         if (event === 'started' || event === 'resumed') callbacks.current.options.onStart?.();
         else if (event === 'unavailable') callbacks.current.onUnavailable();
@@ -123,25 +124,15 @@ function AudioControl({
         size="icon"
         className="yv:relative yv:rounded-full yv:motion-safe:active:scale-[0.97] yv:motion-reduce:transition-none"
         style={style}
-        aria-label={state.playing ? t('audio.pause', 'Pause') : t('audio.play', 'Play')}
+        aria-label={playing ? t('audio.pause', 'Pause') : t('audio.play', 'Play')}
         onClick={() => session.current?.toggle()}
       >
-        {state.playing ? (
-          <svg viewBox="0 0 16 16" aria-hidden="true" className="yv:size-4" fill="currentColor">
-            <rect x="3.5" y="2.5" width="3" height="11" rx="1" />
-            <rect x="9.5" y="2.5" width="3" height="11" rx="1" />
-          </svg>
+        {playing ? (
+          <PauseIcon className="yv:size-4" />
         ) : (
-          <svg
-            viewBox="0 0 15.4176 15.4176"
-            aria-hidden="true"
-            className="yv:size-[15.4176px]"
-            fill="currentColor"
-          >
-            <path d="M12.0495 5.56689C13.4474 6.37399 14.1464 6.77754 14.2979 7.34299C14.3621 7.58262 14.3621 7.83493 14.2979 8.07456C14.1464 8.64001 13.4474 9.04356 12.0495 9.85066L6.91252 12.8165C5.51459 13.6236 4.81562 14.0271 4.25017 13.8756C4.01054 13.8114 3.79204 13.6852 3.61662 13.5098C3.20268 13.0959 3.20268 12.2888 3.20268 10.6746L3.20268 4.74296C3.20268 3.12876 3.20268 2.32166 3.61662 1.90773C3.79204 1.73231 4.01054 1.60615 4.25017 1.54194C4.81562 1.39043 5.51459 1.79398 6.91253 2.60108L12.0495 5.56689Z" />
-          </svg>
+          <PlayIcon className="yv:size-[15.4176px]" />
         )}
-        {state.progress !== null && (
+        {playing && (
           <svg
             className="yv:absolute yv:inset-0 yv:size-full"
             viewBox="0 0 36 36"
@@ -165,18 +156,18 @@ function AudioControl({
               strokeWidth="2"
               stroke={options.progressColor ?? 'var(--yv-bible-card-audio-progress)'}
               pathLength="100"
-              strokeDasharray={`${state.progress * 100} 100`}
+              strokeDasharray={`${progress} 100`}
               transform="rotate(-90 18 18)"
             />
           </svg>
         )}
       </Button>
-      {state.progress !== null && (
+      {playing && (
         <progress
           className="yv:sr-only"
           aria-label={t('audio.progress', 'Playback progress')}
           max={100}
-          value={Math.round(state.progress * 100)}
+          value={progress}
         />
       )}
     </>

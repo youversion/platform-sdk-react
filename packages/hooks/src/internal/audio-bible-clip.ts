@@ -110,11 +110,11 @@ export function resolveAudioBibleClip(
     .map((timing) => parseCue(timing, reference, chapter.duration_ms))
     .filter((cue) => cue !== null);
   const requested = new Set(reference.verses);
-  const outsideOnly = timings.filter(({ verses }) =>
-    verses.every((verse) => !requested.has(verse)),
-  );
-  const blockingCues = timings.filter(({ timing, verses }) => {
-    if (verses.every((verse) => !requested.has(verse))) return true;
+  const isOutside = ({ verses }: Cue) => verses.every((verse) => !requested.has(verse));
+  const outsideOnly = timings.filter(isOutside);
+  const blockingCues = timings.filter((candidate) => {
+    if (isOutside(candidate)) return true;
+    const { timing, verses } = candidate;
     return verses.some((verse) => {
       if (requested.has(verse)) return false;
       // A precise outside cue locates that verse within an overlapping aggregate cue.

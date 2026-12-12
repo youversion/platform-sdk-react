@@ -2,18 +2,16 @@ import type { ResolvedAudioBibleClip } from '@youversion/platform-react-hooks';
 
 type Clip = Pick<ResolvedAudioBibleClip, 'url' | 'start' | 'end'>;
 type PlaybackEvent = 'started' | 'paused' | 'resumed' | 'completed' | 'stopped' | 'unavailable';
-type PlaybackState = Readonly<{ playing: boolean; progress: number | null }>;
 
 type PlaybackSession = { toggle: () => void; dispose: () => void };
 
-const idle = { playing: false, progress: null };
 const playingInDocument = new WeakMap<Document, () => void>();
 
 /** One active clip per host document. A paused clip still owns its position. */
 export function createBibleCardPlayback(
   media: HTMLAudioElement,
   clip: Clip,
-  update: (state: PlaybackState) => void,
+  update: (percent: number | null) => void,
   report: (event: PlaybackEvent) => void,
 ): PlaybackSession {
   const document = media.ownerDocument;
@@ -23,6 +21,13 @@ export function createBibleCardPlayback(
   let networkRetryUsed = false;
   let revision = 0;
   let frame: number | undefined;
+  let lastPercent: number | null = null;
+
+  function setProgress(percent: number | null) {
+    if (percent === lastPercent) return;
+    lastPercent = percent;
+    update(percent);
+  }
 
   function cancelFrame() {
     if (frame !== undefined) window?.cancelAnimationFrame(frame);
@@ -40,7 +45,7 @@ export function createBibleCardPlayback(
     media.pause();
     media.removeAttribute('src');
     media.load();
-    update(idle);
+    setProgress(null);
     if (started) {
       started = false;
       if (wasPlaying) report(event);
@@ -58,7 +63,7 @@ export function createBibleCardPlayback(
       return;
     }
     const progress = Math.max(0, (media.currentTime - clip.start) / (clip.end - clip.start));
-    update({ playing: true, progress });
+    setProgress(Math.round(progress * 100));
   }
 
   function tick() {
@@ -71,13 +76,12 @@ export function createBibleCardPlayback(
     finish('completed');
   }
 
-  function paused(fromControl = false) {
+  function paused() {
     if (phase !== 'playing' || media.ended) return;
     phase = 'paused';
     revision++;
     cancelFrame();
-    if (fromControl) media.pause();
-    update(idle);
+    setProgress(null);
     if (started) report('paused');
   }
 
@@ -111,9 +115,25 @@ export function createBibleCardPlayback(
     if (!canRetry) report('unavailable');
   }
 
+  async function handlePlaybackStart(play: Promise<void>, attempt: number) {
+    try {
+      await play;
+    } catch (error) {
+      if (attempt !== revision) return;
+      if (media.error || (error instanceof DOMException && error.name === 'NotSupportedError')) {
+        unavailable();
+      } else {
+        stop();
+      }
+      return;
+    }
+    if (attempt === revision) reportPlaying();
+  }
+
   function toggle() {
     if (phase === 'playing') {
-      paused(true);
+      media.pause();
+      paused();
       return;
     }
 
@@ -126,30 +146,14 @@ export function createBibleCardPlayback(
       previous?.();
       if (attempt !== revision) return;
     }
-    update({ playing: true, progress: 0 });
+    setProgress(0);
 
     try {
       if (isFresh) {
         media.src = clip.url;
         media.currentTime = clip.start;
       }
-      void media.play().then(
-        () => {
-          if (attempt !== revision) return;
-          reportPlaying();
-        },
-        (error: DOMException) => {
-          if (attempt !== revision) return;
-          if (
-            media.error ||
-            (error instanceof DOMException && error.name === 'NotSupportedError')
-          ) {
-            unavailable();
-          } else {
-            stop();
-          }
-        },
-      );
+      void handlePlaybackStart(media.play(), attempt);
     } catch {
       stop();
     }

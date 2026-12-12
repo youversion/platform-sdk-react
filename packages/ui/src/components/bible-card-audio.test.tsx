@@ -61,7 +61,9 @@ const resolveClip: NonNullable<HookOverrides['useAudioBibleClip']> = ({ passageI
   refetch: vi.fn(),
 });
 
-it('skips audio lookups when audio is omitted or disabled and hides Play without coverage', () => {
+it('waits for audio opt-in and HLS detection before lookup and hides Play without coverage', () => {
+  const canPlay = vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably');
+  onTestFinished(() => canPlay.mockRestore());
   const lookup = vi.fn(resolveClip);
   const { rerender } = renderCards(<BibleCard reference="GEN.1.1" />, lookup);
   rerender(
@@ -76,7 +78,14 @@ it('skips audio lookups when audio is omitted or disabled and hides Play without
       <Card reference="GEN.1.1" />
     </ReuseShadowBoundary>,
   );
-  expect(lookup).toHaveBeenCalled();
+  expect(lookup).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ enabled: true, supportsHls: true }),
+  );
+  expect(lookup).not.toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ enabled: true, supportsHls: false }),
+  );
   expect(screen.queryByRole('button', { name: 'Play' })).not.toBeInTheDocument();
 });
 

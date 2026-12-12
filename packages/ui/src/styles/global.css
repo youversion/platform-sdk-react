@@ -187,9 +187,9 @@
 
 @layer yv-sdk-theme {
   [data-yv-sdk] {
-    --yv-bible-card-audio-progress: #f23b22;
+    --yv-bible-card-audio-progress: var(--yv-orange-30-dm);
     --yv-bible-card-audio-track: #e0dede;
-    --yv-bible-card-audio-custom-foreground: #fff;
+    --yv-bible-card-audio-custom-foreground: var(--yv-white);
 
     &[data-yv-theme='dark'] {
       --yv-bible-card-audio-track: #4f4d4d;
