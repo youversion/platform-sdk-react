@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   AudioBiblesClient,
+  getHttpStatus,
   getVersion,
   getVersionFilterSnapshot,
   isVersionIdDecidablyUnusable,
@@ -48,21 +49,25 @@ async function findClip(
   candidates: readonly string[],
   supportsHls: boolean,
 ): Promise<ResolvedAudioBibleClip | null> {
-  let failure: Error | undefined;
+  let firstFailure: Error | undefined;
+  let denial: Error | undefined;
   for (const id of candidates) {
     let chapter: AudioBibleChapter | null;
     try {
       chapter = await client.getChapter(id, reference.book, reference.chapter);
     } catch (error) {
-      failure ??= error instanceof Error ? error : new Error('Audio Bible chapter request failed');
+      if (error instanceof Error && getHttpStatus(error) === 403) denial ??= error;
+      firstFailure ??=
+        error instanceof Error ? error : new Error('Audio Bible chapter request failed');
       continue;
     }
     if (!chapter) continue;
     const clip = resolveAudioBibleClip(reference, chapter, supportsHls);
     if (clip) return { ...clip, recordingId: id };
   }
-  // An incomplete lookup needs the query's error-only reconnect recovery.
-  if (failure) throw failure;
+  // A transport failure must not hide a denial and leave a cached clip playable.
+  if (denial) throw denial;
+  if (firstFailure) throw firstFailure;
   return null;
 }
 
@@ -73,9 +78,36 @@ function selectCandidates(
   select: AudioBibleSelection | undefined,
 ): string[] {
   if (!catalog) return [];
-  const allowed = new Set(catalog.map(({ id }) => id));
+  const allowedIds = new Set(catalog.map(({ id }) => id));
   const selected = select ? select({ passageId, versionId }, catalog) : catalog;
-  return [...new Set(selected.map(({ id }) => id).filter((id) => allowed.has(id)))];
+  const candidates = new Set<string>();
+  for (const { id } of selected) {
+    if (allowedIds.has(id)) candidates.add(id);
+  }
+  return [...candidates];
+}
+
+function useAudioData<T>(
+  key: readonly unknown[],
+  fetchData: () => Promise<T>,
+  options: { enabled: boolean; structuralSharing?: false },
+) {
+  const { data, error, loading, refetch } = useApiData(
+    key,
+    async () => {
+      try {
+        return await fetchData();
+      } catch (error) {
+        // A 403 replaces cached audio so a later network failure cannot restore it.
+        // Transport errors stay query failures for automatic reconnect recovery.
+        if (error instanceof Error && getHttpStatus(error) === 403) return error;
+        throw error;
+      }
+    },
+    { ...options, keepPreviousData: false },
+  );
+  if (data instanceof Error) return { data: null, error: error ?? data, loading, refetch };
+  return { data, error, loading, refetch };
 }
 
 export type UseAudioBibleClipOptions = {
@@ -100,7 +132,7 @@ export function useAudioBibleClip(
   const keyBase = useQueryKeyBase();
   const reference = parseUsfmReference(passageId);
   const enabled = !override && options.enabled && !!reference?.verses.length;
-  const catalog = useApiData(
+  const catalog = useAudioData(
     [...keyBase, 'audioBibleCatalog', versionId],
     async () => {
       if (isVersionIdDecidablyUnusable(versionId)) throwUnusableBibleVersion();
@@ -110,26 +142,42 @@ export function useAudioBibleClip(
       return loadCatalog(client, versionId);
     },
     // Re-run host selection on refresh even when the catalog contents are identical.
-    { enabled, keepPreviousData: false, structuralSharing: false },
+    { enabled, structuralSharing: false },
   );
   const candidates = useMemo(
     () => selectCandidates(catalog.data, passageId, versionId, options.select),
     [catalog.data, passageId, versionId, options.select],
   );
-  const clip = useApiData(
-    [...keyBase, 'audioBibleClip', versionId, passageId, options.supportsHls, ...candidates],
+  const clipKey = [
+    ...keyBase,
+    'audioBibleClip',
+    versionId,
+    passageId,
+    options.supportsHls,
+    ...candidates,
+  ];
+  const clip = useAudioData(
+    clipKey,
     () =>
       reference
         ? findClip(client, reference, candidates, options.supportsHls)
         : Promise.resolve(null),
-    { enabled: enabled && candidates.length > 0, keepPreviousData: false },
+    { enabled: enabled && candidates.length > 0 },
   );
   const { refetch: refetchCatalog } = catalog;
   const { refetch: refetchClip } = clip;
+  const clipIdentity = JSON.stringify(clipKey);
+  const refresh = useRef({ key: clipIdentity, pending: false });
+  useEffect(() => {
+    const previous = refresh.current;
+    refresh.current = { key: clipIdentity, pending: false };
+    // A new selection fetches automatically. Only refresh the same key explicitly.
+    if (previous.pending && previous.key === clipIdentity && catalog.data) refetchClip();
+  }, [catalog.data, clipIdentity, refetchClip]);
   const refetch = useCallback(() => {
+    refresh.current.pending = true;
     refetchCatalog();
-    refetchClip();
-  }, [refetchCatalog, refetchClip]);
+  }, [refetchCatalog]);
   if (override) return override({ passageId, versionId }, options);
   return {
     data: clip.data,

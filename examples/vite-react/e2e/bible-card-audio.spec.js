@@ -19,32 +19,26 @@ function silentAudio(seconds) {
   return `data:audio/wav;base64,${wav.toString('base64')}`;
 }
 
-test('matches picker styling, plays verse and range cues, and releases audio on replacement, completion and navigation', async ({
-  page,
-  context,
-}, testInfo) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+async function mockBibleCard(context, recordings = ['narrator']) {
   const url = silentAudio(9);
   await context.route('**/v1/audio-bibles**', (route) =>
     route.fulfill({
       json: {
-        data: [
-          {
-            id: 'narrator',
-            title: 'NIV',
-            dramatized: false,
-            has_timings: true,
-            copyright: null,
-            organization_id: null,
-            bible_ids: [111],
-            language_tag: 'en',
-          },
-        ],
-        total_size: 1,
+        data: recordings.map((id) => ({
+          id,
+          title: 'NIV',
+          dramatized: false,
+          has_timings: true,
+          copyright: null,
+          organization_id: null,
+          bible_ids: [111],
+          language_tag: 'en',
+        })),
+        total_size: recordings.length,
       },
     }),
   );
-  await context.route('**/v1/audio-bibles/narrator/books/*/chapters/1', (route) => {
+  await context.route('**/v1/audio-bibles/*/books/*/chapters/1', (route) => {
     const isGenesis = route.request().url().includes('/GEN/');
     return route.fulfill({
       json: {
@@ -86,7 +80,47 @@ test('matches picker styling, plays verse and range cues, and releases audio on 
     }
     return route.fulfill({ status: 404, json: {} });
   });
+}
 
+for (const moveFocus of [false, true]) {
+  test(
+    moveFocus
+      ? 'respects focus moved during audio fallback'
+      : 'keeps keyboard focus on the fallback recording',
+    async ({ page, context }) => {
+      await mockBibleCard(context, ['narrator', 'alternate']);
+      const fallback = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      await context.route('**/audio-bibles/alternate/books/JHN/chapters/1', async (route) => {
+        fallback.resolve();
+        await release.promise;
+        await route.fallback();
+      });
+      await page.goto('/#/examples/bible-card');
+      const passage = page.getByRole('combobox', { name: 'Passage' });
+      await passage.selectOption('JHN.1.1');
+      const play = page.getByRole('button', { name: 'Play', exact: true });
+      await expect(play).toBeVisible();
+      await page.locator('audio').evaluate((media) => {
+        media.play = () => Promise.reject(new DOMException('Unsupported', 'NotSupportedError'));
+      });
+      await play.focus();
+      await page.keyboard.press('Enter');
+      await fallback.promise;
+      if (moveFocus) await passage.focus();
+      release.resolve();
+      await expect(play).toBeVisible();
+      await expect(moveFocus ? passage : play).toBeFocused();
+    },
+  );
+}
+
+test('matches picker styling, plays verse and range cues, and releases audio on replacement, completion and navigation', async ({
+  page,
+  context,
+}, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockBibleCard(context);
   await page.goto('/#/examples/bible-card');
   const play = page.getByRole('button', { name: 'Play', exact: true });
   const pause = page.getByRole('button', { name: 'Pause', exact: true });
@@ -236,6 +270,21 @@ test('matches picker styling, plays verse and range cues, and releases audio on 
   expect(Number(await media.getAttribute('data-paused-at'))).toBeLessThan(5.8);
   await expect(media).not.toHaveAttribute('src');
 
+  await play.click();
+  await expect.poll(async () => (await clock()).current).toBeGreaterThan(2.5);
+  // Simulate an external seek before the selected range during playback and pause.
+  const seekBeforeClip = () =>
+    media.evaluate((element) => {
+      element.currentTime = 0;
+    });
+  await seekBeforeClip();
+  await expect
+    .poll(async () => (await clock()).current, { timeout: 1500 })
+    .toBeGreaterThanOrEqual(2.5);
+  await pause.click();
+  await seekBeforeClip();
+  await expect.poll(async () => (await clock()).current).toBe(2.5);
+  expect((await clock()).paused).toBe(true);
   await play.click();
   await expect.poll(async () => (await clock()).current).toBeGreaterThan(2.5);
   const activeMedia = await media.elementHandle();

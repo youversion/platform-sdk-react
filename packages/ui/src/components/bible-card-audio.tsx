@@ -1,6 +1,14 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type Ref,
+} from 'react';
 import {
   useAudioBibleClip,
   type AudioBibleReference,
@@ -43,36 +51,55 @@ export function BibleCardAudio({
       typeof document !== 'undefined' &&
       !!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl'),
   );
-  const [unavailable, setUnavailable] = useState<string[]>([]);
+  const [unavailableRecordingIds, setUnavailableRecordingIds] = useState<string[]>([]);
   const select = useMemo<AudioBibleSelection | undefined>(() => {
-    if (!unavailable.length) return selection;
+    if (!unavailableRecordingIds.length) return selection;
     return (passage, catalog) =>
-      (selection?.(passage, catalog) ?? catalog).filter(({ id }) => !unavailable.includes(id));
-  }, [selection, unavailable]);
-  const { data: clip } = useAudioBibleClip(reference, {
+      (selection?.(passage, catalog) ?? catalog).filter(
+        ({ id }) => !unavailableRecordingIds.includes(id),
+      );
+  }, [selection, unavailableRecordingIds]);
+  const { data: clip, loading } = useAudioBibleClip(reference, {
     enabled: true,
     supportsHls,
     select,
   });
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!restoreFocus.current || (loading && !clip)) return;
+    restoreFocus.current = false;
+    const button = buttonRef.current;
+    // A fallback can arrive after the user has moved to another control.
+    if (button && button.ownerDocument.activeElement === button.ownerDocument.body) {
+      button.focus({ preventScroll: true });
+    }
+  }, [clip, loading]);
   if (!clip) return null;
 
   return (
     <AudioControl
       key={JSON.stringify([clip.recordingId, clip.url, clip.start, clip.end])}
+      buttonRef={buttonRef}
       clip={clip}
       options={options}
-      onUnavailable={() =>
-        setUnavailable((ids) => (ids.includes(clip.recordingId) ? ids : [...ids, clip.recordingId]))
-      }
+      onUnavailable={() => {
+        restoreFocus.current = buttonRef.current?.matches(':focus') ?? false;
+        setUnavailableRecordingIds((ids) =>
+          ids.includes(clip.recordingId) ? ids : [...ids, clip.recordingId],
+        );
+      }}
     />
   );
 }
 
 function AudioControl({
+  buttonRef,
   clip,
   options,
   onUnavailable,
 }: {
+  buttonRef: Ref<HTMLButtonElement>;
   clip: ResolvedAudioBibleClip;
   options: BibleCardAudioOptions;
   onUnavailable: () => void;
@@ -96,9 +123,21 @@ function AudioControl({
       { url, start, end },
       setProgress,
       (event) => {
-        if (event === 'started' || event === 'resumed') callbacks.current.options.onStart?.();
-        else if (event === 'unavailable') callbacks.current.onUnavailable();
-        else callbacks.current.options.onStop?.();
+        switch (event) {
+          case 'started':
+          case 'resumed':
+            return callbacks.current.options.onStart?.();
+          case 'paused':
+          case 'completed':
+          case 'stopped':
+            return callbacks.current.options.onStop?.();
+          case 'unavailable':
+            return callbacks.current.onUnavailable();
+          default: {
+            const _exhaustive: never = event;
+            return _exhaustive;
+          }
+        }
       },
     );
     session.current = playback;
@@ -119,6 +158,7 @@ function AudioControl({
     <>
       <audio ref={media} preload="none" hidden />
       <Button
+        ref={buttonRef}
         type="button"
         variant="secondary"
         size="icon"
@@ -133,33 +173,11 @@ function AudioControl({
           <PlayIcon className="yv:size-[15.4176px]" />
         )}
         {playing && (
-          <svg
-            className="yv:absolute yv:inset-0 yv:size-full"
-            viewBox="0 0 36 36"
-            aria-hidden="true"
-          >
-            <circle
-              cx="18"
-              cy="18"
-              r="17"
-              fill="none"
-              vectorEffect="non-scaling-stroke"
-              strokeWidth="2"
-              stroke={options.progressTrackColor ?? 'var(--yv-bible-card-audio-track)'}
-            />
-            <circle
-              cx="18"
-              cy="18"
-              r="17"
-              fill="none"
-              vectorEffect="non-scaling-stroke"
-              strokeWidth="2"
-              stroke={options.progressColor ?? 'var(--yv-bible-card-audio-progress)'}
-              pathLength="100"
-              strokeDasharray={`${progress} 100`}
-              transform="rotate(-90 18 18)"
-            />
-          </svg>
+          <AudioProgressRing
+            progress={progress}
+            color={options.progressColor}
+            trackColor={options.progressTrackColor}
+          />
         )}
       </Button>
       {playing && (
@@ -171,5 +189,41 @@ function AudioControl({
         />
       )}
     </>
+  );
+}
+
+function AudioProgressRing({
+  progress,
+  color,
+  trackColor,
+}: {
+  progress: number;
+  color?: string;
+  trackColor?: string;
+}): React.ReactNode {
+  return (
+    <svg className="yv:absolute yv:inset-0 yv:size-full" viewBox="0 0 36 36" aria-hidden="true">
+      <circle
+        cx="18"
+        cy="18"
+        r="17"
+        fill="none"
+        vectorEffect="non-scaling-stroke"
+        strokeWidth="2"
+        stroke={trackColor ?? 'var(--yv-bible-card-audio-track)'}
+      />
+      <circle
+        cx="18"
+        cy="18"
+        r="17"
+        fill="none"
+        vectorEffect="non-scaling-stroke"
+        strokeWidth="2"
+        stroke={color ?? 'var(--yv-bible-card-audio-progress)'}
+        pathLength="100"
+        strokeDasharray={`${progress} 100`}
+        transform="rotate(-90 18 18)"
+      />
+    </svg>
   );
 }

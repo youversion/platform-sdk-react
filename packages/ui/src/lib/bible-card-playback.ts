@@ -12,16 +12,30 @@ export function createBibleCardPlayback(
   media: HTMLAudioElement,
   clip: Clip,
   update: (percent: number | null) => void,
-  report: (event: PlaybackEvent) => void,
+  onEvent: (event: PlaybackEvent) => void,
 ): PlaybackSession {
   const document = media.ownerDocument;
   const window = document.defaultView;
-  let phase: 'idle' | 'playing' | 'paused' = 'idle';
-  let started = false;
+  let phase: 'idle' | 'pending' | 'playing' | 'paused' = 'idle';
+  let hasPlayed = false;
   let networkRetryUsed = false;
-  let revision = 0;
+  // Ignore late play() results after a pause, stop, or ownership change.
+  let playbackRevision = 0;
   let frame: number | undefined;
   let lastPercent: number | null = null;
+
+  function report(event: PlaybackEvent) {
+    try {
+      onEvent(event);
+    } catch (error) {
+      // Surface host callback failures without interrupting handoff or fallback.
+      if (window?.reportError) window.reportError(error);
+      else
+        queueMicrotask(() => {
+          throw error;
+        });
+    }
+  }
 
   function setProgress(percent: number | null) {
     if (percent === lastPercent) return;
@@ -39,31 +53,46 @@ export function createBibleCardPlayback(
     if (event === 'completed') networkRetryUsed = false;
     const wasPlaying = phase === 'playing';
     phase = 'idle';
-    revision++;
+    playbackRevision++;
     cancelFrame();
     if (playingInDocument.get(document) === stop) playingInDocument.delete(document);
     media.pause();
     media.removeAttribute('src');
     media.load();
     setProgress(null);
-    if (started) {
-      started = false;
-      if (wasPlaying) report(event);
-    }
+    hasPlayed = false;
+    if (wasPlaying) report(event);
   }
 
   function stop() {
+    networkRetryUsed = false;
     finish('stopped');
   }
 
+  function claimPlayback() {
+    const previous = playingInDocument.get(document);
+    playingInDocument.set(document, stop);
+    previous?.();
+  }
+
+  function handleSeek() {
+    if (phase === 'idle') return;
+    if (media.currentTime < clip.start) media.currentTime = clip.start;
+    else if (media.currentTime >= clip.end) finish('completed');
+  }
+
+  function progressPercent() {
+    const fraction = (media.currentTime - clip.start) / (clip.end - clip.start);
+    return Math.round(Math.max(0, Math.min(1, fraction)) * 100);
+  }
+
   function updatePosition() {
-    if (phase !== 'playing' || !started) return;
+    if (phase !== 'playing') return;
     if (media.currentTime >= clip.end) {
       finish('completed');
       return;
     }
-    const progress = Math.max(0, (media.currentTime - clip.start) / (clip.end - clip.start));
-    setProgress(Math.round(progress * 100));
+    setProgress(progressPercent());
   }
 
   function tick() {
@@ -77,12 +106,13 @@ export function createBibleCardPlayback(
   }
 
   function paused() {
-    if (phase !== 'playing' || media.ended) return;
+    if ((phase !== 'playing' && phase !== 'pending') || media.ended) return;
+    const wasPlaying = phase === 'playing';
     phase = 'paused';
-    revision++;
+    playbackRevision++;
     cancelFrame();
     setProgress(null);
-    if (started) report('paused');
+    if (wasPlaying) report('paused');
   }
 
   function mediaPaused() {
@@ -90,16 +120,21 @@ export function createBibleCardPlayback(
   }
 
   function reportPlaying() {
-    const event = started ? 'resumed' : 'started';
-    started = true;
-    tick();
-    if (phase === 'playing') report(event);
+    if (media.currentTime >= clip.end) {
+      finish('completed');
+      return;
+    }
+    const event = hasPlayed ? 'resumed' : 'started';
+    hasPlayed = true;
+    phase = 'playing';
+    setProgress(progressPercent());
+    frame = window?.requestAnimationFrame(tick);
+    report(event);
   }
 
   function mediaPlayed() {
     if (media.paused) return;
     if (phase === 'paused' && playingInDocument.get(document) === stop) {
-      phase = 'playing';
       reportPlaying();
     } else if (phase === 'idle') {
       media.pause();
@@ -110,8 +145,9 @@ export function createBibleCardPlayback(
     if (phase === 'idle') return;
     const error = media.error;
     const canRetry = !networkRetryUsed && !!error && error.code === error.MEDIA_ERR_NETWORK;
-    if (canRetry) networkRetryUsed = true;
-    stop();
+    // Only a retry of this failed source carries its retry budget forward.
+    networkRetryUsed = canRetry;
+    finish('stopped');
     if (!canRetry) report('unavailable');
   }
 
@@ -119,7 +155,7 @@ export function createBibleCardPlayback(
     try {
       await play;
     } catch (error) {
-      if (attempt !== revision) return;
+      if (attempt !== playbackRevision) return;
       if (media.error || (error instanceof DOMException && error.name === 'NotSupportedError')) {
         unavailable();
       } else {
@@ -127,38 +163,36 @@ export function createBibleCardPlayback(
       }
       return;
     }
-    if (attempt === revision) reportPlaying();
+    if (attempt === playbackRevision) reportPlaying();
   }
 
   function toggle() {
-    if (phase === 'playing') {
+    if (phase === 'playing' || phase === 'pending') {
       media.pause();
       paused();
       return;
     }
 
     const isFresh = phase === 'idle';
-    phase = 'playing';
-    const attempt = ++revision;
+    phase = 'pending';
+    const attempt = ++playbackRevision;
     if (isFresh) {
-      const previous = playingInDocument.get(document);
-      playingInDocument.set(document, stop);
-      previous?.();
-      if (attempt !== revision) return;
+      claimPlayback();
+      // The previous owner's onStop can synchronously start a third card.
+      if (attempt !== playbackRevision) return;
     }
-    setProgress(0);
+    setProgress(isFresh ? 0 : progressPercent());
 
     try {
-      if (isFresh) {
-        media.src = clip.url;
-        media.currentTime = clip.start;
-      }
+      if (isFresh) media.src = clip.url;
+      if (isFresh || media.currentTime < clip.start) media.currentTime = clip.start;
       void handlePlaybackStart(media.play(), attempt);
     } catch {
       stop();
     }
   }
 
+  media.addEventListener('seeking', handleSeek);
   media.addEventListener('timeupdate', updatePosition);
   media.addEventListener('pause', mediaPaused);
   media.addEventListener('playing', mediaPlayed);
@@ -169,6 +203,7 @@ export function createBibleCardPlayback(
   return {
     toggle,
     dispose(): void {
+      media.removeEventListener('seeking', handleSeek);
       media.removeEventListener('timeupdate', updatePosition);
       media.removeEventListener('pause', mediaPaused);
       media.removeEventListener('playing', mediaPlayed);

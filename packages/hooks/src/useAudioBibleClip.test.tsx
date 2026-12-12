@@ -112,7 +112,9 @@ it('refuses audio for an excluded Bible version or a version outside the permitt
   const getMetadata = vi
     .spyOn(ApiClient.prototype, 'get')
     .mockResolvedValueOnce({ id: 111, language_tag: 'es' })
-    .mockResolvedValueOnce({ id: 111, language_tag: 'en' });
+    .mockResolvedValueOnce({ id: 111, language_tag: 'en' })
+    .mockResolvedValueOnce({ id: 111, language_tag: 'es' })
+    .mockResolvedValue({ id: 111, language_tag: 'en' });
   const config = YouVersionPlatformConfiguration;
   const { excludedVersionIds, permittedLanguageTags } = config;
   onTestFinished(() => {
@@ -142,6 +144,23 @@ it('refuses audio for an excluded Bible version or a version outside the permitt
     expect(result.current.data).toEqual({ recordingId: 'first', url, start: 1, end: 3 }),
   );
   expect(result.current.error).toBeNull();
+
+  act(() => result.current.refetch());
+  await waitFor(() => expect(result.current.error).toMatchObject({ status: 403 }));
+  expect(result.current.data).toBeNull();
+  expect(getChapter).toHaveBeenCalledTimes(1);
+
+  const offline = new Error('Offline');
+  getMetadata.mockRejectedValueOnce(offline);
+  act(() => result.current.refetch());
+  await waitFor(() => expect(result.current.error).toBe(offline));
+  expect(result.current.data).toBeNull();
+  expect(getChapter).toHaveBeenCalledTimes(1);
+
+  act(() => result.current.refetch());
+  await waitFor(() => expect(result.current.data?.recordingId).toBe('first'));
+  expect(result.current.error).toBeNull();
+  await waitFor(() => expect(getChapter).toHaveBeenCalledTimes(2));
 });
 
 it('refreshes an empty catalog and refreshes the clip once a recording is available', async () => {
@@ -164,6 +183,28 @@ it('refreshes an empty catalog and refreshes the clip once a recording is availa
   act(() => result.current.refetch());
   await waitFor(() => expect(result.current.data?.end).toBe(4));
   expect(getAudioBibles).toHaveBeenCalledTimes(3);
+  expect(getChapter).toHaveBeenCalledTimes(2);
+});
+
+it('clears a denied fallback recording even when an earlier chapter request failed offline', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  const denied = Object.assign(new Error('Forbidden'), { status: 403 });
+  getAudioBibles.mockResolvedValue({
+    data: [recording('first'), recording('fallback')],
+    next_page_token: null,
+  });
+  getChapter
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce(chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]))
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockRejectedValueOnce(denied);
+  const { result } = renderClip('GEN.1.8');
+  await waitFor(() => expect(result.current.data?.recordingId).toBe('fallback'));
+
+  act(() => result.current.refetch());
+  await waitFor(() => expect(result.current.error).not.toBeNull());
+  expect(result.current.data).toBeNull();
+  expect(result.current.error).toBe(denied);
 });
 
 it('rejects a clip containing another verse even when that verse has duplicate cues', async () => {
@@ -204,6 +245,36 @@ it('skips chapter requests for an empty selection and reselects on refresh', asy
   await waitFor(() =>
     expect(result.current.data).toEqual({ recordingId: 'first', url, start: 0, end: 4.5 }),
   );
+});
+
+it('refreshes only the newly selected recording and keeps the clip on a network failure', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  const first = recording('first');
+  const next = recording('next');
+  getAudioBibles.mockResolvedValue({ data: [first, next], next_page_token: null });
+  getChapter.mockResolvedValue(chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]));
+  const select = vi.fn(() => [first]);
+  const { result } = renderHook(
+    () =>
+      useAudioBibleClip(
+        { passageId: 'GEN.1.8', versionId: 111 },
+        { enabled: true, supportsHls: false, select },
+      ),
+    { wrapper: createYVWrapper() },
+  );
+  await waitFor(() => expect(result.current.data?.recordingId).toBe('first'));
+
+  select.mockReturnValue([recording('unknown'), next, next]);
+  act(() => result.current.refetch());
+  await waitFor(() => expect(result.current.data?.recordingId).toBe('next'));
+  expect(getChapter.mock.calls.map(([id]) => id)).toEqual(['first', 'next']);
+
+  const offline = new Error('Offline');
+  getAudioBibles.mockRejectedValueOnce(offline);
+  act(() => result.current.refetch());
+  await waitFor(() => expect(result.current.error).toBe(offline));
+  expect(result.current.data?.recordingId).toBe('next');
+  expect(getChapter).toHaveBeenCalledTimes(2);
 });
 
 it('selects across catalog pages and skips partial and inexact recordings in host order', async () => {
