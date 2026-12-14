@@ -115,9 +115,14 @@ export const HostileHost: Story = {
     const heading = requiredElement(canvasElement, 'sdk-heading');
     const input = requiredElement(canvasElement, 'sdk-input');
 
+    // A previous story can leave the browser pointer over the SDK button.
+    if (__YV_STORYBOOK_VITEST__) {
+      const { userEvent } = await import('vitest/browser');
+      await userEvent.hover(paragraph);
+    }
+
     await waitFor(async () => {
-      // The button's `transition-all` animates from host styles when the SDK sheet applies
-      // late, and mid-transition colors read as oklab(), so check the settled values.
+      // Finish any transition from hover or a late SDK stylesheet before reading colors.
       for (const animation of button.getAnimations()) animation.finish();
       const buttonStyle = getComputedStyle(button);
       await expect(buttonStyle.paddingTop).toBe('8px');
