@@ -2,7 +2,7 @@
 
 Numbered records stay `NNNN-kebab-case.md` and ticket-keyed records stay `YPE-<id>-kebab-case.md`; do not renumber either set.
 
-An accepted record is the current rule. A PR that changes what a record decides, or adds an exception to it, edits that record in the same PR with the reason. Otherwise the next contributor follows the record and undoes the change.
+Follow the decision currently in force, including any partial replacements. If a PR changes a decision or adds an exception, explain why in the same PR. Amend the record or link it to a replacement that identifies which parts it supersedes.
 
 - [`0001-revert-brand-fonts-pending-licensing.md`](./0001-revert-brand-fonts-pending-licensing.md) — Revert brand fonts to Inter / Source Serif 4
 - [`0002-sdk-version-dev-suffix-on-build.md`](./0002-sdk-version-dev-suffix-on-build.md) — Suffix the X-YVP-Sdk version with `-dev` for non-published builds
