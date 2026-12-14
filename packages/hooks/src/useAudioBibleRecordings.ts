@@ -22,8 +22,8 @@ export type AudioBibleRecording = NonNullable<ReturnType<typeof resolveRecording
 
 type Options = {
   supportsHls: boolean;
-  /** Set false to check availability only, stopping at the first playable recording. */
-  all?: boolean;
+  /** Load all candidates in parallel by default. Set false to stop at the first playable recording. */
+  loadAllRecordings?: boolean;
   select?: AudioBibleSelection;
   /** Pass recordingKey from a previous result to retain an eligible narrator. */
   preferred?: string;
@@ -45,7 +45,7 @@ export function useAudioBibleRecordings(
     'readerAudioCatalog',
   );
   const timedOnly = !!reference?.verses.length;
-  const { supportsHls, exclude, preferred, all = true } = options;
+  const { supportsHls, exclude, preferred, loadAllRecordings = true } = options;
   const candidates = useMemo(
     () => selectCandidates(catalog.data, passageId, versionId, options.select, timedOnly),
     [catalog.data, passageId, versionId, options.select, timedOnly],
@@ -54,10 +54,10 @@ export function useAudioBibleRecordings(
     const available = exclude?.length
       ? candidates.filter(({ recordingKey }) => !exclude.includes(recordingKey))
       : candidates;
-    if (all || !preferred) return available;
+    if (loadAllRecordings || !preferred) return available;
     const first = available.find(({ recordingKey }) => recordingKey === preferred);
     return first ? [first, ...available.filter((row) => row !== first)] : available;
-  }, [all, candidates, exclude, preferred]);
+  }, [loadAllRecordings, candidates, exclude, preferred]);
   const [limit, setLimit] = useState(1);
   // A slower narrator settling shouldn't reparse chapters already resolved for this passage.
   const resolve = useMemo(() => {
@@ -80,7 +80,7 @@ export function useAudioBibleRecordings(
       let active: AudioBibleRecording | undefined;
       let checked = 0;
       for (const [index, { recording, recordingKey }] of selected.entries()) {
-        if (!all && (waiting || active)) break;
+        if (!loadAllRecordings && (waiting || active)) break;
         checked++;
         const result = results[index];
         if (result?.isError && result.isFetching) retrying = true;
@@ -99,7 +99,7 @@ export function useAudioBibleRecordings(
           waiting = false;
         } else active ??= choice;
       }
-      const observed = all ? results : results.slice(0, checked);
+      const observed = loadAllRecordings ? results : results.slice(0, checked);
       return {
         checked,
         data: active && !waiting ? { active, choices } : null,
@@ -108,13 +108,13 @@ export function useAudioBibleRecordings(
         failed: observed.filter((result) => result.isError).map((result) => result.refetch),
       };
     },
-    [selected, preferred, resolve, all],
+    [selected, preferred, resolve, loadAllRecordings],
   );
   const requestedTokens = useRef(new Map<string, string>());
   const queries = useMemo(
     () =>
       selected.map(({ recordingKey }, index) => ({
-        enabled: all || index < limit,
+        enabled: loadAllRecordings || index < limit,
         queryKey: [...catalogKey, 'recording', recordingKey, reference?.book, reference?.chapter],
         queryFn: async (context: QueryFunctionContext) => {
           if (!reference) return null;
@@ -142,11 +142,12 @@ export function useAudioBibleRecordings(
           }
         },
       })),
-    [selected, all, limit, catalogKey, reference, queryClient, client],
+    [selected, loadAllRecordings, limit, catalogKey, reference, queryClient, client],
   );
   const recordings = useQueries({ queries, combine }, queryClient);
   // Disabled queries are pending. Enable the next one only after earlier candidates miss.
-  if (!all && recordings.checked && limit !== recordings.checked) setLimit(recordings.checked);
+  if (!loadAllRecordings && recordings.checked && limit !== recordings.checked)
+    setLimit(recordings.checked);
   useEffect(() => {
     // Refresh only reads issued with a retired token, including pending reads.
     const tokens = requestedTokens.current;

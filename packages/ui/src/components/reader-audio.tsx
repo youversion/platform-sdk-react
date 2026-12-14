@@ -11,12 +11,12 @@ import {
   type AudioBibleSelection,
 } from '@youversion/platform-react-hooks';
 import i18n from '@/i18n';
-import { canPlayHls, createClipPlayback, seekTolerance } from '@/lib/bible-card-playback';
+import { canPlayHls, createClipPlayback, seekTolerance } from '@/lib/clip-playback';
 import { useResolvedScriptureDirection } from '@/lib/scripture-direction';
 import { readerFontStack } from '@/lib/verse-html-utils';
 import { useBibleReaderContext } from './bible-reader-context';
 import { getCleanVerseText } from './verse';
-import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
+import { Dialog, DialogContent } from './ui/dialog';
 import { Button } from './ui/button';
 import { PlayIcon } from './icons/play';
 import { ChevronBackwardIcon } from './icons/chevron-backward';
@@ -56,7 +56,7 @@ export function ReaderAudio({
   );
   const { data, loading, error, refetch } = useAudioBibleRecordings(
     { versionId, passageId },
-    { supportsHls, select: selection, preferred, exclude, all: open },
+    { supportsHls, select: selection, preferred, exclude, loadAllRecordings: open },
   );
   const retry = !data && !loading && error && getHttpStatus(error) !== 403 ? refetch : undefined;
   const recording = data?.active.recordingKey;
@@ -161,18 +161,13 @@ function Lyrics({
   const [speed, setSpeed] = useState(1);
   const [offset, setOffset] = useState(clip?.start ?? 0);
   const media = useRef<HTMLAudioElement>(null);
-  const { previous, next, title, chapterTitle } = useMemo(() => {
+  const { previous, next, chapterTitle } = useMemo(() => {
     const chapterTitle = (booksData.find((row) => row.id === book)?.title ?? book) + ' ' + chapter;
     const canNavigate = wholeChapter && !booksLoading;
     return {
       previous: canNavigate ? getAdjacentChapter(booksData, book, chapter, 'previous') : null,
       next: canNavigate ? getAdjacentChapter(booksData, book, chapter, 'next') : null,
       chapterTitle,
-      title: (
-        <DialogTitle className="yv:text-[13px] yv:font-bold yv:truncate">
-          {chapterTitle}
-        </DialogTitle>
-      ),
     };
   }, [wholeChapter, booksLoading, booksData, book, chapter]);
   const navigate = useCallback(
@@ -314,7 +309,7 @@ function Lyrics({
           {...controls}
           clip={clip}
           choices={choices}
-          title={title}
+          title={chapterTitle}
           version={version?.localized_abbreviation ?? version?.abbreviation}
           playing={!!clip && playing}
           speed={speed}

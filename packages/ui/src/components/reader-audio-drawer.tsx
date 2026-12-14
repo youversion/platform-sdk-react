@@ -20,7 +20,7 @@ type DrawerProps = {
   clip?: AudioBibleRecording;
   choices: AudioBibleRecording[];
   select: (choice: AudioBibleRecording) => void;
-  title: ReactNode;
+  title: string;
   version?: string;
   playing: boolean;
   toggle: () => void;
@@ -182,7 +182,7 @@ export const AudioDrawer = memo(function AudioDrawer({
           />
         </Button>
         <div className="yv:pt-2 yv:short:pt-0">
-          {title}
+          <DialogTitle className="yv:text-[13px] yv:font-bold yv:truncate">{title}</DialogTitle>
           <p className="yv:text-[11px] yv:font-bold yv:text-muted-foreground yv:mt-1">{version}</p>
         </div>
         {compact && play}

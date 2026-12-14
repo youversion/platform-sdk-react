@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { createClipPlayback } from './bible-card-playback';
+import { createClipPlayback } from './clip-playback';
 
 const url = 'https://example.test/chapter.mp3';
 

@@ -9,7 +9,7 @@ import {
 } from '@youversion/platform-react-hooks';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
-import { canPlayHls, createClipPlayback } from '@/lib/bible-card-playback';
+import { canPlayHls, createClipPlayback } from '@/lib/clip-playback';
 import { PauseIcon } from './icons/pause';
 import { PlayIcon } from './icons/play';
 import { Button } from './ui/button';
