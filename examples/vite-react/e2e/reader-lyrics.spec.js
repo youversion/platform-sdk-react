@@ -1,7 +1,7 @@
 import { expect, test } from 'playwright/test';
 import { silentAudio } from './silent-audio.js';
 
-async function openLyrics(page, { hold, gap, broken } = {}) {
+async function openLyrics(page, { hold, gap, broken, booksReady } = {}) {
   const url = silentAudio(12);
   const books = ['JHN', 'ACT'].map((id) => ({
     id,
@@ -19,7 +19,10 @@ async function openLyrics(page, { hold, gap, broken } = {}) {
   await page.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     const reply = (json) => route.fulfill({ json });
-    if (path === '/v1/bibles/3034/books') return reply({ data: books, total_size: 2 });
+    if (path === '/v1/bibles/3034/books') {
+      await booksReady;
+      return reply({ data: books, total_size: 2 });
+    }
     if (path === '/v1/bibles/3034')
       return reply({
         id: 3034,
@@ -212,10 +215,18 @@ test('keeps chapter controls during rapid navigation and continues across books 
 });
 
 test('ends Lyrics at the first adjacent coverage gap', async ({ page }) => {
-  const { media, dialog } = await openLyrics(page, { gap: 'JHN.2' });
-  await media.evaluate((el) => {
-    el.currentTime = 11.9;
-  });
+  const books = Promise.withResolvers();
+  const { media, dialog } = await openLyrics(page, { gap: 'JHN.2', booksReady: books.promise });
+  await media.evaluate(
+    (el) =>
+      new Promise((resolve) => {
+        el.addEventListener('ended', () => resolve(), { once: true });
+        el.currentTime = 11.9;
+      }),
+  );
+  // A pending book index is not the end of the Bible.
+  await expect(dialog.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  books.resolve();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change Bible book and chapter' })).toContainText(
     '2',
@@ -252,7 +263,8 @@ test('replaces a wall-clock timer and pauses a pending chapter even while collap
   await expect(timer).toHaveValue('0');
   await expect(dialog.getByRole('slider')).toBeEnabled();
   await expect(dialog.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
-  expect(await media.evaluate((el) => el.paused)).toBe(true);
+  // Pausing an already started chapter would leave its source attached.
+  expect(await media.evaluate((el) => el.paused && !el.hasAttribute('src'))).toBe(true);
 });
 
 test('continues with the next narrator when the preferred media cannot play', async ({ page }) => {

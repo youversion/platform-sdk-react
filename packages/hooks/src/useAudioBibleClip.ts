@@ -12,7 +12,7 @@ import {
 } from '@youversion/platform-core';
 import { resolveAudioBibleClip, type AudioBibleClip } from './internal/audio-bible-clip';
 import { useInternalQueryClient } from './internal/QueryClientContext';
-import { useAudioCatalog, selectCandidates } from './internal/useAudioCatalog';
+import { useAudioCatalog, selectCandidates, recordingKeys } from './internal/useAudioCatalog';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
 import { useHookOverride } from './useHookOverride';
 import { useApiData } from './useApiData';
@@ -135,20 +135,11 @@ function eligibleRecordings(
   selected: readonly AudioBible[],
   exclude: UseAudioBibleClipOptions['exclude'],
 ) {
-  const byId = new Map<string, string>();
-  const seen = new Set<string>();
-  const ambiguous = new Set<string>();
-  for (const { id, ...metadata } of catalog) {
-    const key = JSON.stringify(metadata);
-    if (seen.has(key)) ambiguous.add(key);
-    seen.add(key);
-    byId.set(id, key);
-  }
+  const byId = recordingKeys(catalog);
   const candidates: string[] = [];
   const keys: string[] = [];
   for (const { id } of selected) {
-    const identity = byId.get(id);
-    const key = !identity || ambiguous.has(identity) ? 'id:' + id : identity;
+    const key = byId.get(id) ?? 'id:' + id;
     if (exclude?.some((item) => item.recordingId === id || item.recordingKey === key)) continue;
     candidates.push(id);
     keys.push(key);

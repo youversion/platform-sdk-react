@@ -52,6 +52,23 @@ export function selectCandidates(
   return [...candidates.values()];
 }
 
+/** Match narrators by metadata only when it identifies exactly one catalog row. */
+export function recordingKeys(catalog: readonly AudioBible[]): Map<string, string> {
+  const byId = new Map<string, string>();
+  const seen = new Set<string>();
+  const ambiguous = new Set<string>();
+  for (const { id, ...metadata } of catalog) {
+    const key = JSON.stringify(metadata);
+    if (seen.has(key)) ambiguous.add(key);
+    seen.add(key);
+    byId.set(id, key);
+  }
+  for (const [id, key] of byId) {
+    if (ambiguous.has(key)) byId.delete(id);
+  }
+  return byId;
+}
+
 // Even byte-identical rows can carry tokens reissued by a later listing.
 let nextListing = 0;
 

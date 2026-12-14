@@ -746,12 +746,12 @@ it('offers the first eligible Reader choice before slower alternatives and restr
   expect(result.current.data).toBeNull();
 });
 
-it('retains a Reader preference only within its listing and falls back in retained order', async () => {
+it('retains an unambiguous narrator across token rotation and falls back in retained order', async () => {
   const { getChapter, getAudioBibles } = stubCatalog('first', 'second', 'third');
   getChapter.mockImplementation(async (id, _, number) =>
     number === '2' && id === 'second' ? null : chapter(null),
   );
-  type SelectionProps = { passageId: string; preferred?: AudioBible; select?: AudioBibleSelection };
+  type SelectionProps = { passageId: string; preferred?: string; select?: AudioBibleSelection };
   const initialProps: SelectionProps = { passageId: 'GEN.1' };
   const { result, rerender } = renderHook(
     ({ passageId, preferred, select }) =>
@@ -759,7 +759,7 @@ it('retains a Reader preference only within its listing and falls back in retain
     { wrapper: createYVWrapper(), initialProps },
   );
   await waitFor(() => expect(result.current.data?.choices).toHaveLength(3));
-  const preferred = result.current.data?.choices[1]?.recording;
+  const preferred = result.current.data?.choices[1]?.recordingKey;
   rerender({ passageId: 'GEN.3', preferred });
   await waitFor(() => expect(result.current.data?.active.recording.id).toBe('second'));
   rerender({ passageId: 'GEN.3', preferred, select: (_, rows) => rows.slice(2) });
@@ -770,7 +770,7 @@ it('retains a Reader preference only within its listing and falls back in retain
   expect(result.current.data).toBeNull();
   rerender({ passageId: 'GEN.1', preferred });
   getAudioBibles.mockResolvedValue({
-    data: ['first', 'second', 'third'].map(recording),
+    data: [recording('first'), { ...recording('second'), id: 'rotated' }, recording('third')],
     next_page_token: null,
   });
   getChapter.mockResolvedValue(
@@ -779,7 +779,7 @@ it('retains a Reader preference only within its listing and falls back in retain
   act(() => result.current.refetch());
   await waitFor(() =>
     expect(result.current.data?.active).toMatchObject({
-      recording: { id: 'first' },
+      recording: { id: 'rotated' },
       url: 'https://example.test/refreshed.mp3',
     }),
   );

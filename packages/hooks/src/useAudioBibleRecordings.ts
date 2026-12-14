@@ -5,22 +5,24 @@ import { useQueries, type QueryFunctionContext } from '@tanstack/react-query';
 import { getHttpStatus, parseUsfmReference, type AudioBible } from '@youversion/platform-core';
 import type { AudioBibleReference, AudioBibleSelection } from './useAudioBibleClip';
 import { useInternalQueryClient } from './internal/QueryClientContext';
-import { selectCandidates, useAudioCatalog } from './internal/useAudioCatalog';
+import { recordingKeys, selectCandidates, useAudioCatalog } from './internal/useAudioCatalog';
 import { resolveRecording } from './internal/audio-bible-clip';
 import type { useApiData } from './useApiData';
 import { useHookOverride } from './useHookOverride';
 
 export type AudioBibleRecording = NonNullable<ReturnType<typeof resolveRecording>> & {
   recording: AudioBible;
+  /** Opaque narrator preference. Never use this as an API recording ID. */
+  recordingKey: string;
 };
 
 type Options = {
   supportsHls: boolean;
   select?: AudioBibleSelection;
-  /** Pass the recording object from a previous result. IDs alone cannot identify a listing. */
-  preferred?: AudioBible;
+  /** Pass recordingKey from a previous result to retain an eligible narrator. */
+  preferred?: string;
   /** Recordings that failed native playback for this reference and listing. */
-  exclude?: readonly AudioBible[];
+  exclude?: readonly string[];
 };
 
 /** Playable chapter or exact-range recordings in host order, as chapters become available. */
@@ -47,6 +49,7 @@ export function useAudioBibleRecordings(
     () => selectCandidates(catalog.data, passageId, versionId, options.select, timedOnly),
     [catalog.data, passageId, versionId, options.select, timedOnly],
   );
+  const keys = useMemo(() => recordingKeys(catalog.data ?? []), [catalog.data]);
   const results = useQueries(
     {
       queries: selected.map((recording) => ({
@@ -82,19 +85,21 @@ export function useAudioBibleRecordings(
   let active: AudioBibleRecording | undefined;
   for (const [index, recording] of selected.entries()) {
     const result = results[index];
-    if (options.exclude?.includes(recording)) continue;
+    // Ambiguous metadata can only identify a row inside this exact listing.
+    const recordingKey = keys.get(recording.id) ?? JSON.stringify([listing, recording.id]);
+    if (options.exclude?.includes(recordingKey)) continue;
     if (result?.isError && result.isFetching) retrying = true;
     if (
       (result?.isPending || (result?.isError && result.isFetching && !result.data)) &&
-      (!active || recording === options.preferred)
+      (!active || recordingKey === options.preferred)
     )
       waiting = true;
     if (!reference || !result?.data) continue;
     const clip = resolveRecording(reference, result.data, options.supportsHls);
     if (!clip) continue;
-    const choice = { ...clip, recording };
+    const choice = { ...clip, recording, recordingKey };
     choices.push(choice);
-    if (recording === options.preferred) {
+    if (recordingKey === options.preferred) {
       active = choice;
       waiting = false;
     } else active ??= choice;
