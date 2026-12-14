@@ -142,16 +142,15 @@ function AudioControl({
   const active = sessionState?.clip;
   const progress = sessionState?.progress;
   const playing = progress !== undefined && progress !== 'paused';
-  const { url, start, end, recordingId } =
-    active && !clip.unavailableRecordingIds?.includes(active.recordingId) ? active : clip;
+  const { url, start, end, recordingId, withdrawal } = active ?? clip;
 
   useEffect(() => {
     callbacks.current = { options, onUnavailable };
   }, [options, onUnavailable]);
 
   useEffect(() => {
-    if (!media.current) return;
-    const source = { url, start, end, recordingId };
+    if (!media.current || withdrawal?.aborted) return;
+    const source = { url, start, end, recordingId, withdrawal };
     const playback = createBibleCardPlayback(
       media.current,
       source,
@@ -175,11 +174,14 @@ function AudioControl({
       },
     );
     session.current = playback;
-    return () => {
+    function release() {
+      withdrawal?.removeEventListener('abort', release);
       session.current = null;
       playback.dispose();
-    };
-  }, [url, start, end, recordingId]);
+    }
+    withdrawal?.addEventListener('abort', release);
+    return release;
+  }, [url, start, end, recordingId, withdrawal]);
 
   const style: CSSProperties = {
     backgroundColor: options.backgroundColor,

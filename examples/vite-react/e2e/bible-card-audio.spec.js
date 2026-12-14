@@ -115,6 +115,25 @@ async function expectReleased(media) {
   );
 }
 
+test('keeps valid playback when the host delays the play promise', async ({ page, context }) => {
+  await mockBibleCard(context);
+  const { play, media } = await openVerse(page);
+  await media.evaluate((element) => {
+    const play = element.play.bind(element);
+    element.play = async () => {
+      await play();
+      while (element.currentTime < 0.5) {
+        await new Promise((resolve) =>
+          element.addEventListener('timeupdate', resolve, { once: true }),
+        );
+      }
+    };
+  });
+  await play.click();
+  await expect.poll(() => media.evaluate((element) => element.currentTime)).toBeGreaterThan(1);
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+});
+
 test('retries a network failure once, plays the alternate and restores exhausted recordings online', async ({
   page,
   context,

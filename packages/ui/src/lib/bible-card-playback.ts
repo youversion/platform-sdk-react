@@ -92,11 +92,20 @@ export function createBibleCardPlayback(
 
   function handleSeek() {
     if (phase === 'idle') return false;
-    if (Number.isFinite(media.duration) && media.duration <= clip.start) {
+    if (
+      Number.isFinite(media.duration) &&
+      (media.duration <= clip.start || media.duration + seekTolerance < clip.end)
+    ) {
       unavailable();
       return false;
     }
-    if (!hasPlayed && media.currentTime > clip.start + 0.25) {
+    // The media clock can advance while play() waits for the main thread.
+    // Check where playback actually began before rejecting a clamped seek.
+    if (
+      !hasPlayed &&
+      media.currentTime > clip.start + 0.25 &&
+      (!media.played.length || media.played.start(0) > clip.start + 0.25)
+    ) {
       unavailable();
       return false;
     }
@@ -169,7 +178,9 @@ export function createBibleCardPlayback(
   }
 
   function complete() {
-    finish('completed');
+    // A stream can end early even when its initial metadata looked complete.
+    if (media.currentTime + seekTolerance < clip.end) unavailable();
+    else finish('completed');
   }
 
   function paused() {
@@ -209,7 +220,12 @@ export function createBibleCardPlayback(
 
   function mediaPlayed() {
     if (media.paused) return;
-    if (phase === 'paused' && playingInDocument.get(document) === stop) {
+    if (phase === 'pending' && deadline === undefined) {
+      // Start tracking and unmute at native playback even if a host wraps
+      // play() with a slower promise. Ignore that promise's later result.
+      playbackRevision++;
+      reportPlaying();
+    } else if (phase === 'paused' && playingInDocument.get(document) === stop) {
       reportPlaying();
     } else if (phase === 'idle') {
       media.pause();

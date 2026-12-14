@@ -145,7 +145,7 @@ it.each(['handoff', 'pagehide'])(
   },
 );
 
-it.each([0.9, 1])(
+it.each([0.9, 1, 2])(
   'releases a source with duration %s that cannot reach the clip',
   async (duration) => {
     const { media, playback, report } = setup();
@@ -154,9 +154,19 @@ it.each([0.9, 1])(
     media.dispatchEvent(new Event('loadedmetadata'));
     await Promise.resolve();
     expect(media).not.toHaveAttribute('src');
-    expect(report).not.toHaveBeenCalledWith('started');
+    expect(report).toHaveBeenCalledExactlyOnceWith('unavailable');
   },
 );
+
+it('rejects an early end even when the original duration covered the clip', async () => {
+  const { media, playback, report } = setup();
+  Object.defineProperty(media, 'duration', { value: 5 });
+  playback.toggle();
+  await Promise.resolve();
+  media.currentTime = 2;
+  media.dispatchEvent(new Event('ended'));
+  expect(vi.mocked(report).mock.calls).toEqual([['started'], ['stopped'], ['unavailable']]);
+});
 
 it('does not repeat a seek rounded just below the start', async () => {
   const { media, playback } = setup();
@@ -271,4 +281,17 @@ it('keeps a cold source silent until the browser can apply the initial seek', as
   expect(position).toBe(1);
   expect(media.muted).toBe(false);
   expect(report).toHaveBeenCalledExactlyOnceWith('started');
+});
+
+it('unmutes a range on native playback without waiting for a delayed play promise', async () => {
+  const { media, playback, report } = setup();
+  Object.defineProperty(media, 'paused', { value: false });
+  playback.toggle();
+  expect(media.muted).toBe(true);
+  media.dispatchEvent(new Event('playing'));
+  expect(media.muted).toBe(false);
+  expect(report).toHaveBeenCalledExactlyOnceWith('started');
+  media.currentTime = 1.5;
+  await Promise.resolve();
+  expect(report).toHaveBeenCalledOnce();
 });

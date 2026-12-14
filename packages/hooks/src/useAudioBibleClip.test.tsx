@@ -152,7 +152,14 @@ it('shares one reconnect retry across subscribers and still tries alternatives',
   await waitFor(() => expect(result.current.map((clip) => clip.error)).toEqual([failure, failure]));
 
   act(() => onlineManager.setOnline(true));
-  const clip = { recordingId: 'alternate', url, start: 1, end: 3 };
+  const clip = {
+    recordingId: 'alternate',
+    url,
+    start: 1,
+    end: 3,
+    withdrawal: expect.any(AbortSignal),
+    selectionKey: expect.any(String),
+  };
   await waitFor(() => expect(result.current.map(({ data }) => data)).toEqual([clip, clip]));
   expect(result.current.map(({ error }) => error)).toEqual([null, null]);
   expect(getAudioBibles).toHaveBeenCalledTimes(1);
@@ -241,7 +248,7 @@ it('refuses audio for an excluded Bible version or a version outside the permitt
 
   act(() => result.current.refetch());
   await waitFor(() =>
-    expect(result.current.data).toEqual({ recordingId: 'first', url, start: 1, end: 3 }),
+    expect(result.current.data).toMatchObject({ recordingId: 'first', url, start: 1, end: 3 }),
   );
   expect(result.current.error).toBeNull();
 
@@ -390,7 +397,6 @@ it('selects across catalog pages and tries each retained recording once in host 
       url,
       start: 1,
       end: 5,
-      unavailableRecordingIds: ['partial'],
     }),
   );
   expect(getAudioBibles).toHaveBeenLastCalledWith({ bible_id: 111, page_token: 'second' });
@@ -633,4 +639,37 @@ it('keeps an unrelated pending narrator when a lower-priority recording is denie
   await waitFor(() => expect(result.current.second.error).toBe(denied));
   pending.resolve(chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]));
   await waitFor(() => expect(result.current.first.data?.recordingId).toBe('a'));
+});
+
+it('withdraws an earlier fallback after a refresh has already restored the preferred narrator', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  const verse = chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]);
+  const denied = Object.assign(new Error('Forbidden'), { status: 403 });
+  getAudioBibles.mockResolvedValue({
+    data: [recording('a'), recording('b')],
+    next_page_token: null,
+  });
+  getChapter
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce(verse)
+    .mockResolvedValueOnce(verse)
+    .mockRejectedValueOnce(denied);
+  const ref = { passageId: 'GEN.1.8', versionId: 111 };
+  const { result, rerender } = renderHook(
+    (enabled: boolean) => ({
+      first: useAudioBibleClip(ref, options),
+      second: useAudioBibleClip(ref, { ...options, enabled, select: (_, rows) => rows.slice(1) }),
+    }),
+    { wrapper: createYVWrapper(), initialProps: false },
+  );
+  await waitFor(() => expect(result.current.first.data?.recordingId).toBe('b'));
+  const fallback = result.current.first.data;
+  act(() => result.current.first.refetch());
+  await waitFor(() => expect(result.current.first.data?.recordingId).toBe('a'));
+  expect(fallback?.withdrawal?.aborted).toBe(false);
+  rerender(true);
+  await waitFor(() => expect(result.current.second.error).toBe(denied));
+  expect(fallback?.withdrawal?.aborted).toBe(true);
+  expect(result.current.first.data?.withdrawal?.aborted).toBe(false);
+  expect(getChapter.mock.calls.map(([id]) => id)).toEqual(['a', 'b', 'a', 'b']);
 });

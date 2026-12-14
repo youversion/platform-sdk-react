@@ -19,8 +19,6 @@ export type UseApiDataOptions = {
   keepPreviousData?: boolean;
 };
 
-export type DiscardCachedData<T> = (matches?: (data: NonNullable<T>) => boolean) => void;
-
 type UseApiDataResult<TData> = {
   data: TData | null;
   loading: boolean;
@@ -49,9 +47,7 @@ type UseApiDataResult<TData> = {
 export function useApiData<TData>(
   queryKey: readonly unknown[],
   fetchFn: (
-    discardCachedData: DiscardCachedData<TData>,
-    /** The data cached for this key when the request started, if any. */
-    cachedData: TData | null,
+    discardCachedData: () => void,
     /** Read lazily so only multi-stage fetches opting in consume the abort signal. */
     getSignal: () => AbortSignal,
   ) => Promise<TData>,
@@ -78,15 +74,14 @@ export function useApiData<TData>(
       queryFn: async (context) => {
         try {
           return await fetchFn(
-            (matches) => {
+            () => {
               // A failed revalidation normally retains data. Only discard it when
               // this request has established that it is no longer valid.
               if (context.signal.aborted) return;
               queryClient.setQueryData<TData | null>(queryKey, (cached) =>
-                cached != null && (!matches || matches(cached)) ? null : undefined,
+                cached != null ? null : undefined,
               );
             },
-            queryClient.getQueryData<TData>(queryKey) ?? null,
             () => context.signal,
           );
         } catch (err) {
