@@ -539,23 +539,34 @@ it('keeps a cached fallback on its transient error when a different recording is
   expect(result.current.data?.recordingId).toBe('b');
 });
 
-it.each(['settled', 'pending'])(
-  'replaces a %s recording with an allowed fallback when another selection denies access',
-  async (state) => {
+it.each([
+  ['settled', 403],
+  ['pending', 403],
+  ['settled', 404],
+  ['pending', 404],
+] as const)(
+  'replaces a %s recording when another selection receives a %i',
+  async (state, status) => {
     const { getChapter } = stubCatalog('a', 'b');
-    const denied = forbidden();
+    const denied = status === 403 ? forbidden() : null;
     const verse = verseEight();
     const pending = Promise.withResolvers<AudioBibleChapter>();
     const fallback = Promise.withResolvers<AudioBibleChapter>();
     getChapter
       .mockReturnValueOnce(state === 'pending' ? pending.promise : Promise.resolve(verse))
-      .mockRejectedValueOnce(denied)
+      .mockImplementationOnce(async () => {
+        if (denied) throw denied;
+        return null;
+      })
       .mockReturnValueOnce(fallback.promise);
     const { result, rerender } = renderSelections('a');
     await waitFor(() => expect(getChapter).toHaveBeenCalledTimes(1));
     if (state === 'settled')
       await waitFor(() => expect(result.current.first.data?.recordingId).toBe('a'));
+    const signal = result.current.first.data?.withdrawal;
     rerender(true);
+    await waitFor(() => expect(getChapter).toHaveBeenCalledTimes(3));
+    if (state === 'settled') expect(signal?.aborted).toBe(true);
     await waitFor(() => expect(result.current.second.error).toBe(denied));
     await act(async () => {
       pending.resolve(verse);
@@ -628,4 +639,28 @@ it('withdraws an earlier fallback after a refresh has already restored the prefe
   expect(fallback?.withdrawal?.aborted).toBe(true);
   expect(result.current.first.data?.withdrawal?.aborted).toBe(false);
   expect(requestedIds(getChapter)).toEqual(['a', 'b', 'a', 'b']);
+});
+
+it('uses the pending fallback when a shared denial supersedes a transient failure', async () => {
+  const { getChapter } = stubCatalog('a', 'b');
+  const fallback = Promise.withResolvers<AudioBibleChapter>();
+  const denied = forbidden();
+  getChapter
+    .mockResolvedValueOnce(verseEight())
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockReturnValueOnce(fallback.promise)
+    .mockRejectedValueOnce(denied);
+  const { result, rerender } = renderSelections('a');
+  await waitFor(() => expect(result.current.first.data?.recordingId).toBe('a'));
+  const signal = result.current.first.data?.withdrawal;
+  act(() => result.current.first.refetch());
+  await waitFor(() => expect(requestedIds(getChapter)).toEqual(['a', 'a', 'b']));
+  rerender(true);
+  await waitFor(() => expect(result.current.second.error).toBe(denied));
+  expect(signal?.aborted).toBe(true);
+  expect(result.current.first.data).toBeNull();
+  fallback.resolve(verseEight());
+  await waitFor(() => expect(result.current.first.loading).toBe(false));
+  expect(result.current.first.error).toBeNull();
+  expect(result.current.first.data?.recordingId).toBe('b');
 });

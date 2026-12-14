@@ -94,7 +94,7 @@ async function findClip(
     withdraw(request, key);
     if (index === cached?.index) discard();
   }
-  let cachedFailure: Error | undefined;
+  let cachedFailure: { key: string; error: Error } | undefined;
   for (const [index, id] of candidates.entries()) {
     const key = request.keys[index] ?? 'id:' + id;
     if (request.denied.has(key)) {
@@ -114,7 +114,7 @@ async function findClip(
         request.denied.add(key);
         markUnavailable(index, key);
         denyChapter(key);
-      } else if (index === cached?.index) cachedFailure = failure;
+      } else if (index === cached?.index) cachedFailure = { key, error: failure };
       firstFailure ??= failure;
       continue;
     }
@@ -123,7 +123,7 @@ async function findClip(
     if (clip) {
       // A revalidation shared with a newly mounted card must not swap the
       // narrator another card may be playing over a transient failure.
-      if (cachedFailure) throw cachedFailure;
+      if (cachedFailure && !request.denied.has(cachedFailure.key)) throw cachedFailure.error;
       const recording = request.recordings.get(key) ?? new AbortController();
       request.recordings.set(key, recording);
       return {
@@ -138,6 +138,7 @@ async function findClip(
       };
     }
     markUnavailable(index, key);
+    if (chapter === null) denyChapter(key);
   }
   // A transport failure must not hide a denial and leave a cached clip playable.
   if (denial) throw denial;
@@ -170,7 +171,11 @@ function selectCandidates(
 
 // Catalog IDs are request tokens. Only equate unambiguous listings while
 // refreshing the same scoped passage. Always fetch with the latest token.
-function recordingKeys(catalog: readonly AudioBible[], candidates: readonly string[]) {
+function eligibleRecordings(
+  catalog: readonly AudioBible[],
+  selected: readonly string[],
+  exclude: UseAudioBibleClipOptions['exclude'],
+) {
   const byId = new Map<string, string>();
   const seen = new Set<string>();
   const ambiguous = new Set<string>();
@@ -180,10 +185,16 @@ function recordingKeys(catalog: readonly AudioBible[], candidates: readonly stri
     seen.add(key);
     byId.set(id, key);
   }
-  return candidates.map((id) => {
-    const key = byId.get(id);
-    return !key || ambiguous.has(key) ? 'id:' + id : key;
-  });
+  const candidates: string[] = [];
+  const keys: string[] = [];
+  for (const id of selected) {
+    const identity = byId.get(id);
+    const key = !identity || ambiguous.has(identity) ? 'id:' + id : identity;
+    if (exclude?.some((item) => item.recordingId === id || item.recordingKey === key)) continue;
+    candidates.push(id);
+    keys.push(key);
+  }
+  return { candidates, keys };
 }
 
 export type UseAudioBibleClipOptions = {
@@ -193,6 +204,10 @@ export type UseAudioBibleClipOptions = {
   supportsHls: boolean;
   /** Filter and order recordings before checking their chapter timings. */
   select?: AudioBibleSelection;
+  /** Skip failed media across equivalent catalog listings. */
+  exclude?: readonly Pick<ResolvedAudioBibleClip, 'recordingId' | 'recordingKey'>[];
+  /** Keep this session visible while the same selection rechecks its fallback. */
+  activeClip?: ResolvedAudioBibleClip | null;
 };
 
 export type UseAudioBibleClipResult = ReturnType<typeof useApiData<ResolvedAudioBibleClip | null>>;
@@ -227,17 +242,13 @@ export function useAudioBibleClip(
     { enabled, keepPreviousData: false, structuralSharing: false },
   );
   const [reconnect, retrySelection] = useReducer((count: number) => count + 1, 0);
-  const { candidates, attempt } = useMemo(
-    () => ({
-      candidates: selectCandidates(catalog.data, passageId, versionId, options.select),
+  const { candidates, keys, attempt } = useMemo(() => {
+    const selected = selectCandidates(catalog.data, passageId, versionId, options.select);
+    return {
+      ...eligibleRecordings(catalog.data ?? [], selected, options.exclude),
       attempt: reconnect,
-    }),
-    [catalog.data, passageId, versionId, options.select, reconnect],
-  );
-  const keys = useMemo(
-    () => recordingKeys(catalog.data ?? [], candidates),
-    [catalog.data, candidates],
-  );
+    };
+  }, [catalog.data, passageId, versionId, options.select, options.exclude, reconnect]);
   const chapterKey = [...keyBase, 'audioBibleClip', versionId, reference?.book, reference?.chapter];
   const clipKey = [...chapterKey, passageId, options.supportsHls, ...keys];
   const clipIdentity = JSON.stringify(clipKey);
@@ -261,7 +272,7 @@ export function useAudioBibleClip(
       const signal = getSignal();
       const isActive = () => !signal.aborted && !!query?.isActive();
       function denyChapter(denied: string) {
-        // A chapter denial applies to the same recording across host selections.
+        // A missing or denied chapter applies to the same recording across host selections.
         // Cancel stale reads before they can restore a withdrawn chapter.
         for (const other of queryClient.getQueryCache().findAll({ queryKey: chapterKey })) {
           if (other === query) continue;
@@ -349,8 +360,19 @@ export function useAudioBibleClip(
   const refreshingCatalog = useIsFetching({ queryKey: catalogKey, exact: true }, queryClient) > 0;
   const refreshingClip = useIsFetching({ queryKey: clipKey, exact: true }, queryClient) > 0;
   if (override) return override({ passageId, versionId }, options);
+  // Only retain a player owned by this exact query. A host selection change
+  // or withdrawal must release it even if the next chapter read is pending.
+  const active = options.activeClip;
+  const retain =
+    enabled &&
+    refreshingClip &&
+    currentQuery &&
+    active?.recordingKey &&
+    active.withdrawal &&
+    !active.withdrawal.aborted &&
+    requests.get(currentQuery)?.recordings.get(active.recordingKey)?.signal === active.withdrawal;
   return {
-    data: clip.data?.clip ?? null,
+    data: clip.data?.clip ?? (retain ? active : null),
     loading:
       catalog.loading ||
       clip.loading ||

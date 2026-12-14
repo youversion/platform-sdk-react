@@ -1,10 +1,15 @@
 /** @vitest-environment jsdom */
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { BibleCard, type BibleCardProps } from './bible-card';
 import { ReuseShadowBoundary } from '@/lib/shadow-isolation';
 import { renderWithHookOverrides } from '@/test/hook-overrides';
-import type { HookOverrides, ResolvedAudioBibleClip } from '@youversion/platform-react-hooks';
+import { AudioBiblesClient, type AudioBibleChapter } from '@youversion/platform-core';
+import {
+  useAudioBibleClip,
+  type HookOverrides,
+  type ResolvedAudioBibleClip,
+} from '@youversion/platform-react-hooks';
 
 function stubMedia() {
   onTestFinished(() => {
@@ -195,7 +200,7 @@ it('offers one delayed retry after exhausting the catalog while online', async (
   });
   const { container } = renderCards(<Card reference="GEN.1.1" />, (reference, options) => {
     const result = resolveClip(reference, options);
-    return options.select ? { ...result, data: null } : result;
+    return options.exclude?.length ? { ...result, data: null } : result;
   });
   async function exhaust() {
     await play();
@@ -250,4 +255,112 @@ it('keeps a paused narrator when a cached catalog drops another recording', asyn
   expect(media).toHaveAttribute('src', url);
   act(() => latest.abort());
   expect(media).not.toHaveAttribute('src');
+});
+
+function catalog(suffix = '') {
+  return {
+    data: ['a', 'b'].map((title) => ({
+      id: title + suffix,
+      title,
+      dramatized: false,
+      has_timings: true,
+      copyright: null,
+      organization_id: null,
+      bible_ids: [111],
+      language_tag: 'en',
+    })),
+    next_page_token: null,
+  };
+}
+
+function chapter(source: string): AudioBibleChapter {
+  return {
+    id: '1',
+    passage_id: 'GEN.1',
+    duration_ms: 10000,
+    playback_sources: [{ format: 'mp3', url: source }],
+    timings: [{ passage_id: 'GEN.1.1', start_ms: 0, end_ms: 7000 }],
+  };
+}
+
+function stubRecordings() {
+  stubMedia();
+  const listings = vi
+    .spyOn(AudioBiblesClient.prototype, 'getAudioBibles')
+    .mockResolvedValue(catalog());
+  const chapters = vi.spyOn(AudioBiblesClient.prototype, 'getChapter');
+  return { listings, chapters };
+}
+
+function Subscriber({ catalogOnly = false }) {
+  const { data, loading, refetch } = useAudioBibleClip(
+    { passageId: 'GEN.1.1', versionId: 111 },
+    { enabled: true, supportsHls: false, select: catalogOnly ? () => [] : undefined },
+  );
+  return <button onClick={refetch}>{data?.recordingId ?? (loading ? 'pending' : 'empty')}</button>;
+}
+
+it('keeps playing the alternate after a media failure and a catalog ID rotation', async () => {
+  const { listings, chapters } = stubRecordings();
+  chapters.mockImplementation(async (id) => chapter(id.startsWith('a') ? url : alternate.url));
+  const onStop = vi.fn();
+  const card = <Card reference="GEN.1.1" audio={{ onStop }} />;
+  const view = renderCards(card, undefined);
+  await screen.findByRole('button', { name: 'Play' });
+  await play();
+  const first = view.container.querySelector('audio');
+  if (!first) throw new Error('Missing audio');
+  fireEvent.error(first);
+  await screen.findByRole('button', { name: 'Play' });
+  await play();
+  const media = view.container.querySelector('audio');
+  expect(media).toHaveAttribute('src', alternate.url);
+  onStop.mockClear();
+  listings.mockResolvedValue(catalog('-new'));
+  view.rerender(
+    <>
+      {card}
+      <Subscriber catalogOnly />
+    </>,
+  );
+  await waitFor(() => expect(chapters).toHaveBeenCalledWith('b-new', 'GEN', '1'));
+  expect(chapters).not.toHaveBeenCalledWith('a-new', 'GEN', '1');
+  expect(media).toHaveAttribute('src', alternate.url);
+  expect(onStop).not.toHaveBeenCalled();
+});
+
+it('keeps the active fallback through withdrawal of a different cached recording', async () => {
+  const { chapters } = stubRecordings();
+  let finishLookup!: (value: AudioBibleChapter) => void;
+  const pending = new Promise<AudioBibleChapter>((resolve) => {
+    finishLookup = resolve;
+  });
+  chapters.mockImplementation(async (id) => (id === 'a' ? null : chapter(alternate.url)));
+  const onStop = vi.fn();
+  const view = renderCards(
+    <>
+      <Card reference="GEN.1.1" audio={{ onStop }} />
+      <Subscriber />
+    </>,
+    undefined,
+  );
+  await screen.findByText('b');
+  await play();
+  const media = view.container.querySelector('audio');
+  if (!media) throw new Error('Missing audio');
+  media.currentTime = 2;
+  chapters
+    .mockResolvedValueOnce(chapter(url))
+    .mockResolvedValueOnce(null)
+    .mockReturnValueOnce(pending);
+  fireEvent.click(screen.getByText('b'));
+  fireEvent.click(await screen.findByText('a'));
+  await screen.findByText('pending');
+  expect(media).toHaveAttribute('src', alternate.url);
+  expect(onStop).not.toHaveBeenCalled();
+  finishLookup(chapter(alternate.url));
+  await screen.findByText('b');
+  expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+  expect(media.currentTime).toBe(2);
+  expect(onStop).not.toHaveBeenCalled();
 });

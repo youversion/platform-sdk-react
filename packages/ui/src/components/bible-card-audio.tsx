@@ -1,14 +1,6 @@
 'use client';
 
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type Ref,
-} from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
 import {
   useAudioBibleClip,
   type AudioBibleReference,
@@ -51,18 +43,14 @@ export function BibleCardAudio({
       typeof document !== 'undefined' &&
       !!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl'),
   );
-  const [unavailableRecordingIds, setUnavailableRecordingIds] = useState<string[]>([]);
-  const select = useMemo<AudioBibleSelection | undefined>(() => {
-    if (!unavailableRecordingIds.length) return selection;
-    return (passage, catalog) =>
-      (selection?.(passage, catalog) ?? catalog).filter(
-        ({ id }) => !unavailableRecordingIds.includes(id),
-      );
-  }, [selection, unavailableRecordingIds]);
+  const [unavailable, setUnavailable] = useState<ResolvedAudioBibleClip[]>([]);
+  const [activeClip, setActiveClip] = useState<ResolvedAudioBibleClip | null>(null);
   const { data: clip, loading } = useAudioBibleClip(reference, {
     enabled: true,
     supportsHls,
-    select,
+    select: selection,
+    exclude: unavailable,
+    activeClip,
   });
   const buttonRef = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -76,14 +64,14 @@ export function BibleCardAudio({
     }
   }, [clip, loading]);
   const delayedRetryUsed = useRef(false);
-  const hasExcludedRecordings = unavailableRecordingIds.length > 0;
+  const hasExcludedRecordings = unavailable.length > 0;
   useEffect(() => {
     // With no clip left, a recording may have failed only because the network
     // dropped. Reconsider every recording once it returns.
     if (clip || !hasExcludedRecordings || typeof window === 'undefined') return;
     const retry = () => {
       delayedRetryUsed.current = false;
-      setUnavailableRecordingIds([]);
+      setUnavailable([]);
     };
     // CDN outages need not trigger an online event. Offer one more user-initiated
     // attempt without polling permanently broken sources.
@@ -91,7 +79,7 @@ export function BibleCardAudio({
       !loading && !delayedRetryUsed.current && window.navigator.onLine
         ? window.setTimeout(() => {
             delayedRetryUsed.current = true;
-            setUnavailableRecordingIds([]);
+            setUnavailable([]);
           }, 30_000)
         : undefined;
     window.addEventListener('online', retry);
@@ -107,11 +95,10 @@ export function BibleCardAudio({
       buttonRef={buttonRef}
       clip={clip}
       options={options}
-      onUnavailable={(recordingId) => {
+      onActiveChange={setActiveClip}
+      onUnavailable={(failed) => {
         restoreFocus.current = buttonRef.current?.matches(':focus') ?? false;
-        setUnavailableRecordingIds((ids) =>
-          ids.includes(recordingId) ? ids : [...ids, recordingId],
-        );
+        setUnavailable((previous) => [...previous, failed]);
       }}
     />
   );
@@ -122,11 +109,13 @@ function AudioControl({
   clip,
   options,
   onUnavailable,
+  onActiveChange,
 }: {
   buttonRef: Ref<HTMLButtonElement>;
   clip: ResolvedAudioBibleClip;
   options: BibleCardAudioOptions;
-  onUnavailable: (recordingId: string) => void;
+  onUnavailable: (failed: ResolvedAudioBibleClip) => void;
+  onActiveChange: (clip: ResolvedAudioBibleClip | null) => void;
 }): React.ReactNode {
   const { t } = useTranslation(undefined, { i18n });
   const media = useRef<HTMLAudioElement>(null);
@@ -164,7 +153,7 @@ function AudioControl({
           case 'stopped':
             return callbacks.current.options.onStop?.();
           case 'unavailable':
-            return callbacks.current.onUnavailable(eligibility.current.recordingId);
+            return callbacks.current.onUnavailable(eligibility.current);
           default: {
             const _exhaustive: never = event;
             return _exhaustive;
@@ -200,9 +189,13 @@ function AudioControl({
       release();
       return;
     }
+    if (active && withdrawal) onActiveChange(eligibility.current);
     withdrawal?.addEventListener('abort', release);
-    return () => withdrawal?.removeEventListener('abort', release);
-  }, [active, clip]);
+    return () => {
+      withdrawal?.removeEventListener('abort', release);
+      if (active && withdrawal) onActiveChange(null);
+    };
+  }, [active, clip, onActiveChange]);
 
   const style: CSSProperties = {
     backgroundColor: options.backgroundColor,
