@@ -9,12 +9,12 @@ import { useBibleReaderContext } from './bible-reader-context';
 import { PlayIcon } from './icons/play';
 import { PauseIcon } from './icons/pause';
 import { ChevronForwardIcon } from './icons/chevron-forward';
-import timerIcon from './icons/audio/timer.svg';
-import chevron from './icons/audio/chevron.svg';
-import nextChapterIcon from './icons/audio/next-chapter.svg';
-import previousChapterIcon from './icons/audio/previous-chapter.svg';
-import nextVerseIcon from './icons/audio/next-verse.svg';
-import previousVerseIcon from './icons/audio/previous-verse.svg';
+import { TimerIcon } from './icons/timer';
+import { ChevronDownIcon } from './icons/chevron-down';
+import { NextChapterIcon } from './icons/next-chapter';
+import { PreviousChapterIcon } from './icons/previous-chapter';
+import { NextVerseIcon } from './icons/next-verse';
+import { PreviousVerseIcon } from './icons/previous-verse';
 
 type DrawerProps = {
   clip?: AudioBibleRecording;
@@ -54,12 +54,10 @@ function TransportButton({
   label,
   icon,
   action,
-  flip,
 }: {
   label: string;
-  icon: string;
+  icon: ReactNode;
   action?: () => void;
-  flip?: boolean;
 }) {
   return (
     <Button
@@ -70,7 +68,7 @@ function TransportButton({
       disabled={!action}
       onClick={action}
     >
-      <img src={icon} alt="" className={cn('yv:dark:invert', flip && 'yv:-scale-x-100')} />
+      {icon}
     </Button>
   );
 }
@@ -150,10 +148,9 @@ export function AudioDrawer({
           }
           onClick={() => setCompact(!compact)}
         >
-          <img
-            alt=""
-            src={chevron}
-            className={cn('yv:opacity-30 yv:dark:invert', compact && 'yv:rotate-180')}
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={cn('yv:opacity-30', compact && 'yv:rotate-180')}
           />
         </Button>
         <div className="yv:pt-2">
@@ -171,14 +168,14 @@ export function AudioDrawer({
             {wholeChapter && (
               <TransportButton
                 label={t('previousChapterAriaLabel')}
-                icon={previousChapterIcon}
+                icon={<PreviousChapterIcon />}
                 action={previousChapter}
               />
             )}
             {(verses || !clip) && (
               <TransportButton
                 label={t('audio.previousVerse', 'Previous verse')}
-                icon={previousVerseIcon}
+                icon={<PreviousVerseIcon className="yv:size-[26px]" />}
                 action={previousVerse}
               />
             )}
@@ -186,16 +183,15 @@ export function AudioDrawer({
             {(verses || !clip) && (
               <TransportButton
                 label={t('audio.nextVerse', 'Next verse')}
-                icon={nextVerseIcon}
+                icon={<NextVerseIcon className="yv:size-[26px]" />}
                 action={nextVerse}
               />
             )}
             {wholeChapter && (
               <TransportButton
                 label={t('nextChapterAriaLabel')}
-                icon={nextChapterIcon}
+                icon={<NextChapterIcon />}
                 action={nextChapter}
-                flip
               />
             )}
           </div>
@@ -244,11 +240,7 @@ export function AudioDrawer({
               <span>-{clock(duration - elapsed)}</span>
               {wholeChapter && (
                 <label className="yv:relative yv:size-9 yv:grid yv:place-items-center yv:focus-within:ring-2">
-                  {timerMinutes ? (
-                    <span>{timerMinutes}</span>
-                  ) : (
-                    <img src={timerIcon} alt="" className="yv:dark:invert" />
-                  )}
+                  {timerMinutes ? <span>{timerMinutes}</span> : <TimerIcon />}
                   <select
                     aria-label={t('audio.sleepTimer')}
                     className="yv:absolute yv:inset-0 yv:w-full yv:opacity-0 yv:cursor-pointer"
@@ -271,7 +263,7 @@ export function AudioDrawer({
               <span className="yv:max-w-[12rem] yv:truncate">
                 {recording?.title ?? t('audio.switchNarrator')}
               </span>
-              {choices.length > 1 && <img className="yv:w-4 yv:dark:invert" src={chevron} alt="" />}
+              {choices.length > 1 && <ChevronDownIcon aria-hidden="true" className="yv:size-4" />}
               <select
                 aria-label={t('audio.switchNarrator')}
                 value={recording?.id ?? ''}

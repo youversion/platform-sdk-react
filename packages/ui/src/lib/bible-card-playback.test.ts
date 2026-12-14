@@ -1,24 +1,24 @@
 /** @vitest-environment jsdom */
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { createBibleCardPlayback } from './bible-card-playback';
+import { createClipPlayback } from './bible-card-playback';
 
 const url = 'https://example.test/chapter.mp3';
 
 function setup(
   range = { start: 1, end: 4 },
-  report: Parameters<typeof createBibleCardPlayback>[3] = vi.fn(),
+  report: Parameters<typeof createClipPlayback>[3] = vi.fn(),
 ) {
   const media = document.createElement('audio');
   media.play = vi.fn().mockResolvedValue(undefined);
   media.pause = vi.fn();
   media.load = vi.fn();
   const update = vi.fn();
-  const playback = createBibleCardPlayback(media, { url, ...range }, update, report);
+  const playback = createClipPlayback(media, { url, ...range }, update, report);
   onTestFinished(() => playback.dispose());
   return { media, update, report, playback };
 }
 
-async function toggleAndFlush(playback: ReturnType<typeof createBibleCardPlayback>) {
+async function toggleAndFlush(playback: ReturnType<typeof createClipPlayback>) {
   playback.toggle();
   await Promise.resolve();
 }
@@ -76,6 +76,20 @@ it.each(['reject', 'cancel', 'dispose', 'handoff'])(
     expect(vi.mocked(report).mock.calls).toEqual([['started'], ['paused']]);
   },
 );
+
+it('prevents a stale session from reclaiming playback after disposal', async () => {
+  const previous = setup();
+  const current = setup();
+  await toggleAndFlush(previous.playback);
+  vi.mocked(previous.report).mockImplementationOnce(() => previous.playback.toggle());
+  previous.playback.dispose();
+  expect(previous.media).not.toHaveAttribute('src');
+  await toggleAndFlush(current.playback);
+  await toggleAndFlush(previous.playback);
+  expect(previous.update).toHaveBeenLastCalledWith(null);
+  expect(vi.mocked(previous.report).mock.calls).toEqual([['started'], ['stopped']]);
+  expect(current.report).toHaveBeenCalledExactlyOnceWith('started');
+});
 
 it('starts the next card on the first click even when the previous stop callback throws', async () => {
   const error = new Error('Host callback failed');

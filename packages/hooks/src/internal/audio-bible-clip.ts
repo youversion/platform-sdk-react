@@ -14,6 +14,7 @@ export type AudioBibleClip = Readonly<{
 }>;
 
 type Cue = { timing: AudioBibleTiming; verses: number[] };
+type RecordingClip = AudioBibleClip & { cues: Cue[] };
 
 function parseCue(timing: AudioBibleTiming, reference: UsfmReference): Cue | null {
   const { start_ms: start, end_ms: end } = timing;
@@ -147,7 +148,7 @@ export function resolveRecording(
   reference: UsfmReference,
   chapter: AudioBibleChapter,
   supportsHls: boolean,
-): (AudioBibleClip & { cues: Cue[] }) | null {
+): RecordingClip | null {
   const source =
     chapter.playback_sources.find(({ format }) => format === 'mp3') ??
     (supportsHls ? chapter.playback_sources.find(({ format }) => format === 'hls') : undefined);
@@ -156,30 +157,43 @@ export function resolveRecording(
   const cues = (chapter.timings ?? [])
     .map((timing) => parseCue(timing, reference))
     .filter((cue) => cue !== null);
-  const valid = cues.filter((cue) => cue.timing.end_ms <= chapter.duration_ms);
-  if (!reference.verses.length) {
-    return {
-      url: source.url,
-      start: 0,
-      end: chapter.duration_ms / 1000,
-      cues: cues
-        .filter((cue) => cue.timing.start_ms < chapter.duration_ms)
-        .sort((a, b) => a.timing.start_ms - b.timing.start_ms),
-    };
-  }
-  const requested = new Set(reference.verses);
+  return reference.verses.length
+    ? resolveVerseRange(source.url, chapter.duration_ms, cues, reference.verses)
+    : resolveWholeChapter(source.url, chapter.duration_ms, cues);
+}
+
+function resolveWholeChapter(url: string, durationMs: number, cues: readonly Cue[]): RecordingClip {
+  return {
+    url,
+    start: 0,
+    end: durationMs / 1000,
+    // Playback ends with the media, so a cue may extend past the chapter if it starts inside it.
+    cues: cues
+      .filter((cue) => cue.timing.start_ms < durationMs)
+      .sort((a, b) => a.timing.start_ms - b.timing.start_ms),
+  };
+}
+
+function resolveVerseRange(
+  url: string,
+  durationMs: number,
+  cues: readonly Cue[],
+  requestedVerses: readonly number[],
+): RecordingClip | null {
+  const requested = new Set(requestedVerses);
+  // A cut needs an in-bounds end. Overlong cues can still block unwanted verses.
   const blocking = findBlockingCues(cues, requested);
-  // An overlong cue cannot supply a clip but its overlap still matters.
+  const valid = cues.filter((cue) => cue.timing.end_ms <= durationMs);
   const eligible = findEligibleCues(valid, requested, blocking);
 
-  const fullRange = eligible.find(({ verses }) => verses.length === reference.verses.length);
-  const coverage = fullRange ? [fullRange] : coverVerses(eligible, reference.verses, blocking);
+  const fullRange = eligible.find(({ verses }) => verses.length === requestedVerses.length);
+  const coverage = fullRange ? [fullRange] : coverVerses(eligible, requestedVerses, blocking);
   const first = coverage?.[0];
   if (!coverage || !first) return null;
   const end = coverage.reduce((latest, { timing }) => Math.max(latest, timing.end_ms), 0);
 
   return {
-    url: source.url,
+    url,
     start: clipStartMs(first) / 1000,
     end: end / 1000,
     cues: coverage,
@@ -191,6 +205,7 @@ export function resolveAudioBibleClip(
   chapter: AudioBibleChapter,
   supportsHls: boolean,
 ): AudioBibleClip | null {
+  // Bible Card only plays explicit verse selections. Reader can play whole chapters.
   if (!reference.verses.length) return null;
   const clip = resolveRecording(reference, chapter, supportsHls);
   return clip && { url: clip.url, start: clip.start, end: clip.end };

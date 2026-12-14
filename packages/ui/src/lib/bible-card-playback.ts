@@ -1,13 +1,13 @@
 import type { ResolvedAudioBibleClip } from '@youversion/platform-react-hooks';
 
-type Clip = Pick<ResolvedAudioBibleClip, 'url' | 'start' | 'end'> & { wholeChapter?: boolean };
+type Clip = Pick<ResolvedAudioBibleClip, 'url' | 'start' | 'end'> & { endsAtMediaEnd?: boolean };
 type PlaybackEvent = 'started' | 'paused' | 'resumed' | 'completed' | 'stopped' | 'unavailable';
 
 type PlaybackSession = {
   setPlaying: (playing: boolean) => void;
   seek: (seconds: number) => number;
   toggle: () => void;
-  dispose: () => void;
+  dispose: (options?: { silent?: boolean }) => void;
 };
 
 // Native media clocks may round a seek down to the nearest audio frame.
@@ -23,15 +23,19 @@ export function canPlayHls(): boolean {
 }
 
 /** One active clip per host document. A paused clip still owns its position. */
-export function createBibleCardPlayback(
+export function createClipPlayback(
   media: HTMLAudioElement,
   clip: Clip,
   update: (percent: number | null | 'paused') => void,
   onEvent: (event: PlaybackEvent) => void,
 ): PlaybackSession {
+  const boundedEnd = !clip.endsAtMediaEnd;
+  // Encoded duration and API duration may differ by several MP3 frames.
+  const endTolerance = boundedEnd ? seekTolerance : 0.25;
   const document = media.ownerDocument;
   const window = document.defaultView;
   let phase: 'idle' | 'pending' | 'playing' | 'paused' = 'idle';
+  let disposal: 'stopping' | 'disposed' | undefined;
   let hasPlayed = false;
   let startAt = clip.start;
   let networkRetryUsed = false;
@@ -44,6 +48,7 @@ export function createBibleCardPlayback(
   let lastPercent: number | null | 'paused' = null;
 
   function report(event: PlaybackEvent) {
+    if (disposal === 'disposed') return;
     try {
       onEvent(event);
     } catch (error) {
@@ -57,7 +62,7 @@ export function createBibleCardPlayback(
   }
 
   function setProgress(percent: number | null | 'paused') {
-    if (percent === lastPercent) return;
+    if (disposal === 'disposed' || percent === lastPercent) return;
     lastPercent = percent;
     update(percent);
   }
@@ -109,7 +114,7 @@ export function createBibleCardPlayback(
     if (
       Number.isFinite(media.duration) &&
       (media.duration <= clip.start ||
-        (!clip.wholeChapter && media.duration + seekTolerance < clip.end))
+        (boundedEnd && media.duration + seekTolerance < clip.end))
     ) {
       unavailable();
       return false;
@@ -124,7 +129,7 @@ export function createBibleCardPlayback(
       unavailable();
       return false;
     }
-    if (!clip.wholeChapter && media.currentTime >= clip.end) {
+    if (boundedEnd && media.currentTime >= clip.end) {
       if (!hasPlayed) unavailable();
       else finish('completed');
       return false;
@@ -163,7 +168,7 @@ export function createBibleCardPlayback(
   function scheduleEnd() {
     if (phase !== 'playing') return;
     window?.clearTimeout(deadline);
-    if (clip.wholeChapter || media.playbackRate <= 0) return;
+    if (!boundedEnd || media.playbackRate <= 0) return;
     const remaining = (clip.end - media.currentTime) / media.playbackRate;
     if (remaining <= 0) {
       finish('completed');
@@ -179,7 +184,7 @@ export function createBibleCardPlayback(
 
   function updatePosition() {
     if (phase !== 'playing') return;
-    if (!clip.wholeChapter && media.currentTime >= clip.end) {
+    if (boundedEnd && media.currentTime >= clip.end) {
       finish('completed');
       return;
     }
@@ -194,8 +199,7 @@ export function createBibleCardPlayback(
 
   function complete() {
     // A stream can end early even when its initial metadata looked complete.
-    // Encoded chapter duration and API duration may differ by several MP3 frames.
-    if (media.currentTime + (clip.wholeChapter ? 0.25 : seekTolerance) < clip.end) unavailable();
+    if (media.currentTime + endTolerance < clip.end) unavailable();
     else finish('completed');
   }
 
@@ -285,7 +289,7 @@ export function createBibleCardPlayback(
   }
 
   function setPlaying(playing: boolean) {
-    if (playing === isPlaying()) return;
+    if (disposal || playing === isPlaying()) return;
     if (!playing) {
       media.pause();
       paused();
@@ -353,7 +357,10 @@ export function createBibleCardPlayback(
       }
       return seconds;
     },
-    dispose(): void {
+    dispose({ silent = false } = {}): void {
+      if (disposal) return;
+      // Block reentrant playback even while delivering the final stop to the host.
+      disposal = silent ? 'disposed' : 'stopping';
       media.removeEventListener('seeking', handleSeek);
       media.removeEventListener('loadedmetadata', handleSeek);
       media.removeEventListener('seeked', seeked);
@@ -365,6 +372,7 @@ export function createBibleCardPlayback(
       media.removeEventListener('error', unavailable);
       window?.removeEventListener('pagehide', stop);
       stop();
+      disposal = 'disposed';
     },
   };
 }

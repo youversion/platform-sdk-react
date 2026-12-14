@@ -11,7 +11,7 @@ import {
   type AudioBibleSelection,
 } from '@youversion/platform-react-hooks';
 import i18n from '@/i18n';
-import { canPlayHls, createBibleCardPlayback, seekTolerance } from '@/lib/bible-card-playback';
+import { canPlayHls, createClipPlayback, seekTolerance } from '@/lib/bible-card-playback';
 import { useResolvedScriptureDirection } from '@/lib/scripture-direction';
 import { readerFontStack } from '@/lib/verse-html-utils';
 import { useBibleReaderContext } from './bible-reader-context';
@@ -19,7 +19,7 @@ import { getCleanVerseText } from './verse';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
 import { Button } from './ui/button';
 import { PlayIcon } from './icons/play';
-import back from './icons/audio/back.svg';
+import { ChevronBackwardIcon } from './icons/chevron-backward';
 import { AudioDrawer } from './reader-audio-drawer';
 
 export function ReaderAudio({
@@ -127,7 +127,7 @@ function Lyrics({
   const playing =
     'playing' in intent ? intent.playing : 'target' in intent && intent.target === passageId;
   if ('target' in intent && playing) setIntent({ playing: true });
-  const player = useRef<ReturnType<typeof createBibleCardPlayback>>(null);
+  const player = useRef<ReturnType<typeof createClipPlayback>>(null);
   const [timer, setTimer] = useState<{ minutes: number; deadline: number } | null>(null);
   useLayoutEffect(() => {
     if (!timer) return;
@@ -178,15 +178,13 @@ function Lyrics({
   useLayoutEffect(() => {
     const audio = media.current;
     if (!audio || !url || start === undefined || end === undefined) return;
-    const session = createBibleCardPlayback(
+    const session = createClipPlayback(
       audio,
-      { url, start, end, wholeChapter },
+      { url, start, end, endsAtMediaEnd: wholeChapter },
       (value) => {
-        if (player.current !== session) return;
         if (value === null || value === 'paused') setIntent({ playing: false });
       },
       (event) => {
-        if (player.current !== session) return;
         if (event === 'completed') setIntent({ completed: passageId });
         if (event === 'started' || event === 'resumed') setIntent({ playing: true });
         if (event === 'unavailable' && recording) {
@@ -204,7 +202,8 @@ function Lyrics({
     setOffset(session.seek(cue ? cue.timing.start_ms / 1000 : start));
     return () => {
       player.current = null;
-      session.dispose();
+      // Preserve playback intent when replacing a chapter or narrator.
+      session.dispose({ silent: true });
     };
   }, [url, start, end, recording, passageId, wholeChapter, onUnavailable]);
   useLayoutEffect(() => {
@@ -244,7 +243,7 @@ function Lyrics({
         aria-label={t('back')}
         onClick={close}
       >
-        <img alt="" src={back} className="yv:rtl:rotate-180 yv:dark:invert" />
+        <ChevronBackwardIcon aria-hidden="true" />
       </Button>
       <audio
         hidden
