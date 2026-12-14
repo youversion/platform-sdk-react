@@ -73,8 +73,8 @@ export default [
   {
     name: 'ui / tailwind.css',
     path: 'packages/ui/dist/tailwind.css',
-    // Language picker wrap/truncate (whitespace-normal, max-w-full, w-auto).
-    // Measured brotlied size 9502 B; set to measured + ~10% per CONTRIBUTING.
-    limit: '10.5 KB',
+    // Reader Lyrics drawer, compact controls and verse display.
+    // Measured brotlied size 10544 B; set to measured + ~10% per CONTRIBUTING.
+    limit: '11.6 KB',
   },
 ];

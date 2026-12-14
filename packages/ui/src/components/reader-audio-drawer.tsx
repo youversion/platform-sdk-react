@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AudioBibleRecording } from '@youversion/platform-react-hooks';
 import i18n from '@/i18n';
@@ -34,7 +34,8 @@ type DrawerProps = {
   previousChapter?: () => void;
   nextChapter?: () => void;
   wholeChapter: boolean;
-  pause: () => void;
+  timerMinutes: number;
+  setTimerMinutes: (minutes: number) => void;
 };
 
 function timerLabel(minutes: number, language: string) {
@@ -87,25 +88,14 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
     [language],
   );
   const [compact, setCompact] = useState(false);
-  const [timer, setTimer] = useState<{ minutes: number; deadline: number } | null>(null);
-  const { pause } = props;
-  useEffect(() => {
-    if (!timer) return;
-    const timeout = window.setTimeout(
-      () => {
-        setTimer(null);
-        pause();
-      },
-      Math.max(0, timer.deadline - Date.now()),
-    );
-    return () => window.clearTimeout(timeout);
-  }, [timer, pause]);
-  const [details, setDetails] = useState(false);
+  const { timerMinutes, setTimerMinutes } = props;
+  const attribution = useRef<HTMLButtonElement>(null);
+  const [details, setDetails] = useState<AudioBibleRecording['recording']>();
   const { background } = useBibleReaderContext();
   const { clip, choices, playing, position, verses, wholeChapter } = props;
   const recording = clip?.recording;
-  const elapsed = clip ? position - clip.start : 0;
   const duration = clip ? clip.end - clip.start : 0;
+  const elapsed = clip ? Math.max(0, Math.min(duration, position - clip.start)) : 0;
   const play = (
     <Button
       type="button"
@@ -211,13 +201,9 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
               {verses && (
                 <span className="yv:rounded-full yv:bg-[var(--yv-lyrics-canvas)] yv:px-5 yv:py-1">
                   {verses.length === 1
-                    ? t('audio.verseIndicator', {
-                        verse: verses[0],
-                        defaultValue: 'Verse {{verse}}',
-                      })
-                    : t('audio.versesIndicator', {
+                    ? t('verseLabel', { verseNum: verses[0] })
+                    : t('audio.versesIndicator', 'Verses {{verses}}', {
                         verses: verses.join(', '),
-                        defaultValue: 'Verses {{verses}}',
                       })}
                 </span>
               )}
@@ -255,21 +241,16 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
               <span>-{clock(duration - elapsed)}</span>
               {wholeChapter && (
                 <label className="yv:relative yv:size-9 yv:grid yv:place-items-center yv:focus-within:ring-2">
-                  {timer ? (
-                    <span>{timer.minutes}</span>
+                  {timerMinutes ? (
+                    <span>{timerMinutes}</span>
                   ) : (
                     <img src={timerIcon} alt="" className="yv:dark:invert" />
                   )}
                   <select
                     aria-label={t('audio.sleepTimer')}
                     className="yv:absolute yv:inset-0 yv:w-full yv:opacity-0 yv:cursor-pointer"
-                    value={timer?.minutes ?? 0}
-                    onChange={(event) => {
-                      const minutes = Number(event.target.value);
-                      setTimer(
-                        minutes ? { minutes, deadline: Date.now() + minutes * 60000 } : null,
-                      );
-                    }}
+                    value={timerMinutes}
+                    onChange={(event) => setTimerMinutes(Number(event.target.value))}
                   >
                     <option value={0}>{t('audio.sleepTimerOff')}</option>
                     {timerOptions}
@@ -281,7 +262,7 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
           <div className="yv:mt-3.5 yv:mb-4">
             <label className="yv:relative yv:inline-flex yv:gap-2 yv:items-center yv:border yv:border-border yv:rounded-full yv:px-3 yv:py-1 yv:text-[11px] yv:font-medium yv:focus-within:ring-2">
               <span className="yv:max-w-[12rem] yv:truncate">
-                {choices.length === 1 ? recording?.title : t('audio.switchNarrator')}
+                {recording?.title ?? t('audio.switchNarrator')}
               </span>
               {choices.length > 1 && <img className="yv:w-4 yv:dark:invert" src={chevron} alt="" />}
               <select
@@ -297,9 +278,8 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
                 {choices.map(({ recording: row }) => (
                   <option key={row.id} value={row.id}>
                     {row.dramatized
-                      ? t('audio.dramatizedNarrator', {
+                      ? t('audio.dramatizedNarrator', '{{narrator}} (Dramatized)', {
                           narrator: row.title,
-                          defaultValue: '{{narrator}} (Dramatized)',
                         })
                       : row.title}
                   </option>
@@ -310,33 +290,41 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
         </>
       )}
       {recording && (
-        <>
-          <button
-            type="button"
-            className="yv:inline-flex yv:max-w-full yv:items-center yv:text-[13px] yv:font-medium yv:text-muted-foreground yv:cursor-pointer"
-            onClick={() => setDetails(true)}
-          >
-            <span className="yv:truncate yv:max-w-[11rem]">
-              {recording.copyright || recording.title}
-            </span>
-            <ChevronForwardIcon className="yv:size-4" />
-          </button>
-          <Dialog open={details} onOpenChange={setDetails}>
-            <DialogContent
-              theme={background}
-              className="yv:max-h-[80dvh] yv:overflow-auto yv:wrap-anywhere yv:motion-reduce:animate-none!"
-            >
-              <DialogTitle className="yv:font-bold">{recording.title}</DialogTitle>
-              <DialogDescription className="yv:whitespace-pre-line yv:my-4">
-                {recording.copyright}
-              </DialogDescription>
-              <Button type="button" onClick={() => setDetails(false)}>
-                {t('close')}
-              </Button>
-            </DialogContent>
-          </Dialog>
-        </>
+        <button
+          ref={attribution}
+          type="button"
+          className="yv:inline-flex yv:max-w-full yv:items-center yv:text-[13px] yv:font-medium yv:text-muted-foreground yv:cursor-pointer"
+          onClick={() => setDetails(recording)}
+        >
+          <span className="yv:truncate yv:max-w-[11rem]">
+            {recording.copyright || recording.title}
+          </span>
+          <ChevronForwardIcon className="yv:size-4" />
+        </button>
       )}
+      <Dialog
+        open={!!details}
+        onOpenChange={(open) => {
+          if (!open) setDetails(undefined);
+        }}
+      >
+        <DialogContent
+          theme={background}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            attribution.current?.focus({ preventScroll: true });
+          }}
+          className="yv:max-h-[80dvh] yv:overflow-auto yv:wrap-anywhere yv:motion-reduce:[--tw-enter-scale:1]! yv:motion-reduce:[--tw-exit-scale:1]!"
+        >
+          <DialogTitle className="yv:font-bold">{details?.title}</DialogTitle>
+          <DialogDescription className="yv:whitespace-pre-line yv:my-4">
+            {details?.copyright}
+          </DialogDescription>
+          <Button type="button" onClick={() => setDetails(undefined)}>
+            {t('close')}
+          </Button>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import {
   AudioBiblesClient,
   getHttpStatus,
@@ -70,8 +70,10 @@ export function useAudioCatalog(
   const keyBase = useQueryKeyBase();
   const apiClient = useApiClient();
   const client = useMemo(() => new AudioBiblesClient(apiClient), [apiClient]);
-  // A new Card revalidates its catalog on mount. It must not replace a Reader session’s tokens.
+  // Mount revalidation must never rotate another Reader's active listing.
+  const owner = useId();
   const catalogKey = [...keyBase, scope, versionId];
+  if (scope === 'readerAudioCatalog') catalogKey.push(owner);
   const catalog = useApiData<{ listing: number; rows: AudioBible[] }>(
     catalogKey,
     async (discard) => {

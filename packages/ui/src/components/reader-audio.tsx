@@ -11,7 +11,7 @@ import {
   type AudioBibleSelection,
 } from '@youversion/platform-react-hooks';
 import i18n from '@/i18n';
-import { createBibleCardPlayback } from '@/lib/bible-card-playback';
+import { createBibleCardPlayback, seekTolerance } from '@/lib/bible-card-playback';
 import { useResolvedScriptureDirection } from '@/lib/scripture-direction';
 import { readerFontStack } from '@/lib/verse-html-utils';
 import { useBibleReaderContext } from './bible-reader-context';
@@ -46,9 +46,18 @@ export function ReaderAudio({
     verseFocus.verses.length > 0 &&
     !verseFocus.showsFullChapter;
   const passageId = range ? verseFocus.passageId : `${book}.${chapter}`;
+  const [failed, setFailed] = useState<{ passageId: string; rows: AudioBible[] }>();
+  const exclude = failed?.passageId === passageId && open ? failed.rows : undefined;
+  if (failed && !exclude) setFailed(undefined);
+  const onUnavailable = useCallback(
+    (row: AudioBible) => {
+      setFailed((previous) => ({ passageId, rows: [...(previous?.rows ?? []), row] }));
+    },
+    [passageId],
+  );
   const { data, loading } = useAudioBibleRecordings(
     { versionId, passageId },
-    { supportsHls, select: selection, preferred },
+    { supportsHls, select: selection, preferred, exclude },
   );
   const recording = data?.active.recording;
   if (open && !loading && !data) setOpen(false);
@@ -75,7 +84,7 @@ export function ReaderAudio({
             event.preventDefault();
             (trigger.current ?? chapterButton.current)?.focus({ preventScroll: true });
           }}
-          className="yv:flex yv:flex-col yv:w-full yv:max-w-lg yv:h-dvh yv:max-h-[56rem] yv:overflow-hidden yv:p-0 yv:bg-[var(--yv-lyrics-canvas)] yv:rounded-[28px] yv:motion-reduce:animate-none!"
+          className="yv:flex yv:flex-col yv:w-full yv:max-w-lg yv:h-dvh yv:max-h-[56rem] yv:overflow-hidden yv:p-0 yv:bg-[var(--yv-lyrics-canvas)] yv:rounded-[28px] yv:motion-reduce:[--tw-enter-scale:1]! yv:motion-reduce:[--tw-exit-scale:1]!"
         >
           {open && (
             <Lyrics
@@ -84,6 +93,7 @@ export function ReaderAudio({
               clip={data?.active}
               choices={data?.choices ?? []}
               select={setPreferred}
+              onUnavailable={onUnavailable}
               close={() => setOpen(false)}
             />
           )}
@@ -99,6 +109,7 @@ function Lyrics({
   clip,
   choices,
   select,
+  onUnavailable,
   close,
 }: {
   passageId: string;
@@ -106,38 +117,58 @@ function Lyrics({
   clip?: AudioBibleRecording;
   choices: AudioBibleRecording[];
   select: (recording: AudioBible) => void;
+  onUnavailable: (recording: AudioBible) => void;
   close: () => void;
 }) {
   const { t } = useTranslation(undefined, { i18n });
-  const { book, chapter, booksData, versionId, setBook, setChapter } = useBibleReaderContext();
+  const { book, chapter, booksData, booksLoading, versionId, setBook, setChapter } =
+    useBibleReaderContext();
   const { version } = useVersion(versionId);
   // A controlled Reader can defer or decline a chapter request. Don't replay
   // the completed chapter while waiting for its adjacent destination.
   const [intent, setPlaying] = useState<boolean | string>(true);
   const playing = intent === true || intent === passageId;
   if (intent === passageId) setPlaying(true);
-  const pause = useCallback(() => setPlaying(false), []);
+  const player = useRef<ReturnType<typeof createBibleCardPlayback>>(null);
+  const [timer, setTimer] = useState<{ minutes: number; deadline: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!timer) return;
+    const timeout = window.setTimeout(
+      () => {
+        player.current?.setPlaying(false);
+        setTimer(null);
+        setPlaying(false);
+      },
+      Math.max(0, timer.deadline - Date.now()),
+    );
+    return () => window.clearTimeout(timeout);
+  }, [timer]);
   const [speed, setSpeed] = useState(1);
   const [offset, setOffset] = useState(clip?.start ?? 0);
   const media = useRef<HTMLAudioElement>(null);
-  const player = useRef<ReturnType<typeof createBibleCardPlayback>>(null);
-  const previous = wholeChapter ? getAdjacentChapter(booksData, book, chapter, 'previous') : null;
-  const next = wholeChapter ? getAdjacentChapter(booksData, book, chapter, 'next') : null;
-  function navigate(target: NonNullable<typeof next>) {
+  const previous =
+    wholeChapter && !booksLoading ? getAdjacentChapter(booksData, book, chapter, 'previous') : null;
+  const next =
+    wholeChapter && !booksLoading ? getAdjacentChapter(booksData, book, chapter, 'next') : null;
+  function navigate(target: NonNullable<typeof next>, nextIntent: boolean | string = playing) {
+    setPlaying(nextIntent);
     setBook(target.bookId);
     setChapter(target.chapterId);
   }
-  const narratorSeek = useRef<{
-    recording: AudioBible;
-    passageId: string;
-    position: number;
-  } | null>(null);
-  const complete = useRef<() => void>(close);
+  // The source can change through the picker, host selection or media fallback.
+  // Keep a verse anchor across a pending replacement, never across passages.
+  const anchor = useRef<{ passageId: string; verse: number } | null>(null);
+  const playback = useRef({ playing, cues: clip?.cues, complete: close });
   useLayoutEffect(() => {
-    complete.current = () => {
-      if (!next) return close();
-      setPlaying(next.bookId + '.' + next.chapterId);
-      navigate(next);
+    if (anchor.current?.passageId !== passageId) anchor.current = null;
+    playback.current = {
+      playing,
+      cues: clip?.cues,
+      complete() {
+        if (timer && Date.now() >= timer.deadline) return;
+        if (!next) return close();
+        navigate(next, next.bookId + '.' + next.chapterId);
+      },
     };
   });
 
@@ -156,24 +187,27 @@ function Lyrics({
         if (value === null || value === 'paused') setPlaying(false);
       },
       (event) => {
-        if (player.current === session && event === 'completed') {
-          complete.current();
+        if (player.current !== session) return;
+        if (event === 'completed') playback.current.complete();
+        if (event === 'started' || event === 'resumed') setPlaying(true);
+        if (event === 'unavailable' && recording) {
+          onUnavailable(recording);
+          setPlaying(playback.current.playing);
         }
       },
     );
     player.current = session;
-    const target = narratorSeek.current;
-    narratorSeek.current = null;
-    const position =
-      target && target.recording === recording && target.passageId === passageId
-        ? target.position
-        : start;
-    setOffset(session.seek(position));
+    const verse = anchor.current?.verse;
+    const cue =
+      verse === undefined
+        ? undefined
+        : playback.current.cues?.find((item) => item.verses.includes(verse));
+    setOffset(session.seek(cue ? cue.timing.start_ms / 1000 : start));
     return () => {
       player.current = null;
       session.dispose();
     };
-  }, [url, start, end, recording, passageId, wholeChapter]);
+  }, [url, start, end, recording, passageId, wholeChapter, onUnavailable]);
   useLayoutEffect(() => {
     const audio = media.current;
     if (!audio) return;
@@ -181,27 +215,24 @@ function Lyrics({
     audio.playbackRate = speed;
   }, [speed, url, recording]);
   useLayoutEffect(() => {
-    player.current?.setPlaying(playing);
+    // Background tabs can deliver a pending chapter before an overdue timeout.
+    player.current?.setPlaying(playing && (!timer || Date.now() < timer.deadline));
   });
 
   const cues = clip?.cues ?? [];
   // A chapter may have an announcement but no verse-one timing.
   const first = cues[0];
-  const preamble = wholeChapter && first && offset * 1000 < first.timing.start_ms;
-  let index = preamble && !first.verses.includes(1) ? -1 : 0;
-  while (index + 1 < cues.length && cues[index + 1]!.timing.start_ms <= offset * 1000) index++;
+  const preamble = wholeChapter && first && offset < first.timing.start_ms / 1000;
+  // Only a standalone verse-one cue can be skipped during the announcement.
+  let index = preamble && first.verses.some((verse) => verse !== 1) ? -1 : 0;
+  while (index + 1 < cues.length && cues[index + 1]!.timing.start_ms / 1000 <= offset) index++;
   const verses = preamble ? [1] : cues[index]?.verses;
   function seek(value: number) {
     if (player.current) setOffset(player.current.seek(value));
   }
-  function switchNarrator(choice: AudioBibleRecording) {
-    const first = verses?.[0];
-    const cue =
-      first === undefined ? undefined : choice.cues.find((item) => item.verses.includes(first));
-    const position = cue ? cue.timing.start_ms / 1000 : choice.start;
-    narratorSeek.current = { recording: choice.recording, passageId, position };
-    select(choice.recording);
-  }
+  useLayoutEffect(() => {
+    if (clip) anchor.current = verses?.[0] ? { passageId, verse: verses[0] } : null;
+  });
   return (
     <>
       <Button
@@ -219,14 +250,18 @@ function Lyrics({
         ref={media}
         preload="none"
         onTimeUpdate={(event) => {
-          if (event.currentTarget.hasAttribute('src')) setOffset(event.currentTarget.currentTime);
+          const audio = event.currentTarget;
+          if (!audio.hasAttribute('src')) return;
+          // A paused seek may land one audio frame before its requested cue.
+          if (audio.paused && Math.abs(audio.currentTime - offset) <= seekTolerance) return;
+          setOffset(audio.currentTime);
         }}
       />
       <LyricsText passageId={passageId} verses={verses} />
       <AudioDrawer
         clip={clip}
         choices={choices}
-        select={switchNarrator}
+        select={(choice) => select(choice.recording)}
         title={
           <DialogTitle className="yv:text-[13px] yv:font-bold yv:truncate">
             {booksData.find((row) => row.id === book)?.title ?? book} {chapter}
@@ -245,7 +280,10 @@ function Lyrics({
         previousChapter={previous ? () => navigate(previous) : undefined}
         nextChapter={next ? () => navigate(next) : undefined}
         wholeChapter={wholeChapter}
-        pause={pause}
+        timerMinutes={timer?.minutes ?? 0}
+        setTimerMinutes={(minutes) =>
+          setTimer(minutes ? { minutes, deadline: Date.now() + minutes * 60000 } : null)
+        }
       />
     </>
   );

@@ -752,13 +752,14 @@ it('retains a Reader preference only within its listing and falls back in retain
   );
 });
 
-it('keeps Reader playback available while a newly enabled Card refreshes its catalog', async () => {
+it('keeps Reader playback available while another Reader and Card load their catalogs', async () => {
   const { getAudioBibles, getChapter } = stubCatalog('reader');
   getChapter.mockResolvedValue(verseEight());
   const reference = { passageId: 'GEN.1', versionId: 111 };
   const { result, rerender } = renderHook(
     (enabled: boolean) => ({
       reader: useAudioBibleRecordings(reference, options),
+      other: useAudioBibleRecordings({ ...reference, passageId: enabled ? 'GEN.1' : '' }, options),
       card: useAudioBibleClip({ ...reference, passageId: 'GEN.1.8' }, { ...options, enabled }),
     }),
     { wrapper: createYVWrapper(), initialProps: false },
@@ -767,5 +768,38 @@ it('keeps Reader playback available while a newly enabled Card refreshes its cat
   getAudioBibles.mockResolvedValue({ data: [recording('card')], next_page_token: null });
   rerender(true);
   await waitFor(() => expect(result.current.card.data?.recordingId).toBe('card'));
+  await waitFor(() => expect(result.current.other.data?.active.recording.id).toBe('card'));
   expect(result.current.reader.data?.active.recording.id).toBe('reader');
+});
+
+it('keeps a Reader chapter through a transient refresh but discards it after a denial', async () => {
+  const { getChapter, getAudioBibles } = stubCatalog('reader');
+  const offline = new Error('Offline');
+  const denied = forbidden();
+  getChapter.mockResolvedValue(verseEight());
+  const { result, rerender } = renderHook(
+    (passageId: string) => useAudioBibleRecordings({ passageId, versionId: 111 }, options),
+    { wrapper: createYVWrapper(), initialProps: 'GEN.1' },
+  );
+  await waitFor(() => expect(result.current.data?.active.url).toBe(url));
+  for (const [error, available] of [
+    [offline, true],
+    [denied, false],
+    [offline, false],
+  ] as const) {
+    rerender('GEN.2');
+    await waitFor(() => expect(result.current.data).not.toBeNull());
+    getChapter.mockRejectedValueOnce(error);
+    rerender('GEN.1');
+    await waitFor(() => expect(result.current.error).toBe(error));
+    expect(result.current.data?.active.url).toBe(available ? url : undefined);
+  }
+  const retry = Promise.withResolvers<AudioBibleChapter>();
+  getChapter.mockReturnValueOnce(retry.promise);
+  act(() => result.current.refetch());
+  await waitFor(() => expect(result.current.loading).toBe(true));
+  expect(getAudioBibles).toHaveBeenCalledTimes(1);
+  retry.resolve(verseEight());
+  await waitFor(() => expect(result.current.data?.active.url).toBe(url));
+  expect(result.current.error).toBeNull();
 });

@@ -11,7 +11,7 @@ type PlaybackSession = {
 };
 
 // Native media clocks may round a seek down to the nearest audio frame.
-const seekTolerance = 0.025;
+export const seekTolerance = 0.025;
 
 const playingInDocument = new WeakMap<Document, () => void>();
 
@@ -337,7 +337,16 @@ export function createBibleCardPlayback(
       // The scrubber includes its maximum, but clip bounds are exclusive.
       seconds = Math.max(clip.start, Math.min(seconds, clip.end - 0.001));
       if (!hasPlayed) startAt = seconds;
-      if (phase !== 'idle') media.currentTime = seconds;
+      if (phase !== 'idle') {
+        try {
+          media.currentTime = seconds;
+        } catch (error) {
+          // A pending native stream retries startAt when its metadata arrives.
+          if (hasPlayed || !(error instanceof DOMException && error.name === 'InvalidStateError')) {
+            unavailable();
+          }
+        }
+      }
       return seconds;
     },
     dispose(): void {

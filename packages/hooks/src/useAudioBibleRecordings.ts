@@ -1,8 +1,8 @@
 'use client';
 
 import { useMemo } from 'react';
-import { useQueries } from '@tanstack/react-query';
-import { parseUsfmReference, type AudioBible } from '@youversion/platform-core';
+import { useQueries, type QueryFunctionContext } from '@tanstack/react-query';
+import { getHttpStatus, parseUsfmReference, type AudioBible } from '@youversion/platform-core';
 import type { AudioBibleReference, AudioBibleSelection } from './useAudioBibleClip';
 import { useInternalQueryClient } from './internal/QueryClientContext';
 import { selectCandidates, useAudioCatalog } from './internal/useAudioCatalog';
@@ -19,6 +19,8 @@ type Options = {
   select?: AudioBibleSelection;
   /** Pass the recording object from a previous result. IDs alone cannot identify a listing. */
   preferred?: AudioBible;
+  /** Recordings that failed native playback for this reference and listing. */
+  exclude?: readonly AudioBible[];
 };
 
 /** Playable chapter or exact-range recordings in host order, as chapters become available. */
@@ -27,7 +29,13 @@ export function useAudioBibleRecordings(
   options: Options,
 ): ReturnType<typeof useApiData<{ active: AudioBibleRecording; choices: AudioBibleRecording[] }>> {
   const override = useHookOverride('useAudioBibleRecordings');
-  const reference = useMemo(() => parseUsfmReference(passageId), [passageId]);
+  const reference = useMemo(() => {
+    // Reader adjacency includes book introductions outside numeric USFM grammar.
+    const intro = /^([A-Z0-9]{3})\.(INTRO)$/i.exec(passageId);
+    return intro
+      ? { book: intro[1]!, chapter: intro[2]!, verses: [] }
+      : parseUsfmReference(passageId);
+  }, [passageId]);
   const queryClient = useInternalQueryClient();
   const { client, catalog, catalogKey, listing } = useAudioCatalog(
     versionId,
@@ -50,8 +58,18 @@ export function useAudioBibleRecordings(
           reference?.book,
           reference?.chapter,
         ],
-        queryFn: async () =>
-          reference && client.getChapter(recording.id, reference.book, reference.chapter),
+        queryFn: async (context: QueryFunctionContext) => {
+          if (!reference) return null;
+          try {
+            return await client.getChapter(recording.id, reference.book, reference.chapter);
+          } catch (error) {
+            // A denial must also survive a later failed revalidation.
+            if (getHttpStatus(error) === 403 && !context.signal.aborted) {
+              queryClient.setQueryData(context.queryKey, null);
+            }
+            throw error instanceof Error ? error : new Error('Request failed');
+          }
+        },
       })),
     },
     queryClient,
@@ -60,11 +78,18 @@ export function useAudioBibleRecordings(
   const choices: AudioBibleRecording[] = [];
   // A pending higher priority candidate blocks the initial choice only.
   let waiting = false;
+  let retrying = false;
   let active: AudioBibleRecording | undefined;
   for (const [index, recording] of selected.entries()) {
     const result = results[index];
-    if (result?.isPending && (!active || recording === options.preferred)) waiting = true;
-    if (!reference || !result?.data || result.isError) continue;
+    if (options.exclude?.includes(recording)) continue;
+    if (result?.isError && result.isFetching) retrying = true;
+    if (
+      (result?.isPending || (result?.isError && result.isFetching && !result.data)) &&
+      (!active || recording === options.preferred)
+    )
+      waiting = true;
+    if (!reference || !result?.data) continue;
     const clip = resolveRecording(reference, result.data, options.supportsHls);
     if (!clip) continue;
     const choice = { ...clip, recording };
@@ -76,10 +101,13 @@ export function useAudioBibleRecordings(
   }
   return {
     data: active && !waiting ? { active, choices } : null,
-    loading: catalog.loading || waiting,
-    error:
-      catalog.error ??
-      (active || waiting ? null : (results.find((result) => result.error)?.error ?? null)),
-    refetch: catalog.refetch,
+    loading: catalog.loading || waiting || retrying,
+    error: catalog.error ?? results.find((result) => result.error)?.error ?? null,
+    refetch() {
+      // A chapter retry should not replace a healthy listing or interrupt another narrator.
+      const failed = results.filter((result) => result.isError);
+      if (catalog.error || !failed.length) return catalog.refetch();
+      for (const result of failed) void result.refetch();
+    },
   };
 }
