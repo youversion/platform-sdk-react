@@ -75,27 +75,42 @@ export function BibleCardAudio({
       button.focus({ preventScroll: true });
     }
   }, [clip, loading]);
+  const delayedRetryUsed = useRef(false);
   const hasExcludedRecordings = unavailableRecordingIds.length > 0;
   useEffect(() => {
     // With no clip left, a recording may have failed only because the network
     // dropped. Reconsider every recording once it returns.
     if (clip || !hasExcludedRecordings || typeof window === 'undefined') return;
-    const retry = () => setUnavailableRecordingIds([]);
+    const retry = () => {
+      delayedRetryUsed.current = false;
+      setUnavailableRecordingIds([]);
+    };
+    // CDN outages need not trigger an online event. Offer one more user-initiated
+    // attempt without polling permanently broken sources.
+    const timeout =
+      !loading && !delayedRetryUsed.current && window.navigator.onLine
+        ? window.setTimeout(() => {
+            delayedRetryUsed.current = true;
+            setUnavailableRecordingIds([]);
+          }, 30_000)
+        : undefined;
     window.addEventListener('online', retry);
-    return () => window.removeEventListener('online', retry);
-  }, [clip, hasExcludedRecordings]);
+    return () => {
+      window.clearTimeout(timeout);
+      window.removeEventListener('online', retry);
+    };
+  }, [clip, hasExcludedRecordings, loading]);
   if (!clip) return null;
 
   return (
     <AudioControl
-      key={JSON.stringify([clip.recordingId, clip.url, clip.start, clip.end])}
       buttonRef={buttonRef}
       clip={clip}
       options={options}
-      onUnavailable={() => {
+      onUnavailable={(recordingId) => {
         restoreFocus.current = buttonRef.current?.matches(':focus') ?? false;
         setUnavailableRecordingIds((ids) =>
-          ids.includes(clip.recordingId) ? ids : [...ids, clip.recordingId],
+          ids.includes(recordingId) ? ids : [...ids, recordingId],
         );
       }}
     />
@@ -111,15 +126,18 @@ function AudioControl({
   buttonRef: Ref<HTMLButtonElement>;
   clip: ResolvedAudioBibleClip;
   options: BibleCardAudioOptions;
-  onUnavailable: () => void;
+  onUnavailable: (recordingId: string) => void;
 }): React.ReactNode {
   const { t } = useTranslation(undefined, { i18n });
   const media = useRef<HTMLAudioElement>(null);
   const session = useRef<ReturnType<typeof createBibleCardPlayback>>(null);
   const callbacks = useRef({ options, onUnavailable });
-  const [progress, setProgress] = useState<number | null>(null);
-  const playing = progress !== null;
-  const { url, start, end } = clip;
+  // A refresh can rotate the URL or prefer another narrator mid-verse.
+  // Withdrawal still unmounts the control immediately.
+  const [playing, setPlaying] = useState<{ clip: ResolvedAudioBibleClip; progress: number } | null>(
+    null,
+  );
+  const { url, start, end, recordingId } = playing?.clip ?? clip;
 
   useEffect(() => {
     callbacks.current = { options, onUnavailable };
@@ -127,10 +145,11 @@ function AudioControl({
 
   useEffect(() => {
     if (!media.current) return;
+    const source = { url, start, end, recordingId };
     const playback = createBibleCardPlayback(
       media.current,
-      { url, start, end },
-      setProgress,
+      source,
+      (progress) => setPlaying(progress === null ? null : { clip: source, progress }),
       (event) => {
         switch (event) {
           case 'started':
@@ -141,7 +160,7 @@ function AudioControl({
           case 'stopped':
             return callbacks.current.options.onStop?.();
           case 'unavailable':
-            return callbacks.current.onUnavailable();
+            return callbacks.current.onUnavailable(recordingId);
           default: {
             const _exhaustive: never = event;
             return _exhaustive;
@@ -154,7 +173,7 @@ function AudioControl({
       session.current = null;
       playback.dispose();
     };
-  }, [url, start, end]);
+  }, [url, start, end, recordingId]);
 
   const style: CSSProperties = {
     backgroundColor: options.backgroundColor,
@@ -183,7 +202,7 @@ function AudioControl({
         )}
         {playing && (
           <AudioProgressRing
-            progress={progress}
+            progress={playing.progress}
             color={options.progressColor}
             trackColor={options.progressTrackColor}
           />
@@ -194,7 +213,7 @@ function AudioControl({
           className="yv:sr-only"
           aria-label={t('audio.progress', 'Playback progress')}
           max={100}
-          value={progress}
+          value={playing.progress}
         />
       )}
     </>

@@ -21,6 +21,8 @@ export function createBibleCardPlayback(
   let networkRetryUsed = false;
   // Ignore late play() results after a pause, stop, or ownership change.
   let playbackRevision = 0;
+  let correctingSeek = false;
+  let deadline: number | undefined;
   let frame: number | undefined;
   let lastPercent: number | null = null;
 
@@ -43,7 +45,9 @@ export function createBibleCardPlayback(
     update(percent);
   }
 
-  function cancelFrame() {
+  function cancelTracking() {
+    window?.clearTimeout(deadline);
+    deadline = undefined;
     if (frame !== undefined) window?.cancelAnimationFrame(frame);
     frame = undefined;
   }
@@ -53,8 +57,9 @@ export function createBibleCardPlayback(
     if (event === 'completed') networkRetryUsed = false;
     const wasPlaying = phase === 'playing';
     phase = 'idle';
+    correctingSeek = false;
     playbackRevision++;
-    cancelFrame();
+    cancelTracking();
     if (playingInDocument.get(document) === stop) playingInDocument.delete(document);
     media.pause();
     media.removeAttribute('src');
@@ -76,9 +81,55 @@ export function createBibleCardPlayback(
   }
 
   function handleSeek() {
-    if (phase === 'idle') return;
-    if (media.currentTime < clip.start) media.currentTime = clip.start;
-    else if (media.currentTime >= clip.end) finish('completed');
+    if (phase === 'idle') return false;
+    if (Number.isFinite(media.duration) && media.duration <= clip.start) {
+      unavailable();
+      return false;
+    }
+    if (media.currentTime >= clip.end) {
+      finish('completed');
+      return false;
+    }
+    // A seek may land just short of the requested frame. Never start a
+    // second correction while the browser is processing the first one.
+    if (media.currentTime < clip.start && !correctingSeek) {
+      correctingSeek = true;
+      try {
+        media.currentTime = clip.start;
+      } catch {
+        unavailable();
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function missedStart() {
+    // Allow one frame of rounding, but never play earlier verses if a
+    // native stream silently ignores even the post-metadata correction.
+    return correctingSeek && !media.seeking && media.currentTime < clip.start - 0.025;
+  }
+
+  function seeked() {
+    if (missedStart()) {
+      unavailable();
+      return;
+    }
+    correctingSeek = false;
+    scheduleEnd();
+  }
+
+  // Animation frames can stop in background tabs. Recheck the media clock
+  // at the deadline in case buffering delayed playback.
+  function scheduleEnd() {
+    window?.clearTimeout(deadline);
+    if (phase !== 'playing' || media.playbackRate <= 0) return;
+    const remaining = (clip.end - media.currentTime) / media.playbackRate;
+    if (remaining <= 0) {
+      finish('completed');
+      return;
+    }
+    deadline = window?.setTimeout(scheduleEnd, Math.max(16, remaining * 1000));
   }
 
   function progressPercent() {
@@ -110,7 +161,7 @@ export function createBibleCardPlayback(
     const wasPlaying = phase === 'playing';
     phase = 'paused';
     playbackRevision++;
-    cancelFrame();
+    cancelTracking();
     setProgress(null);
     if (wasPlaying) report('paused');
   }
@@ -120,8 +171,9 @@ export function createBibleCardPlayback(
   }
 
   function reportPlaying() {
-    if (media.currentTime >= clip.end) {
-      finish('completed');
+    if (!handleSeek()) return;
+    if (missedStart()) {
+      unavailable();
       return;
     }
     const event = hasPlayed ? 'resumed' : 'started';
@@ -129,6 +181,7 @@ export function createBibleCardPlayback(
     phase = 'playing';
     setProgress(progressPercent());
     frame = window?.requestAnimationFrame(tick);
+    scheduleEnd();
     report(event);
   }
 
@@ -191,7 +244,15 @@ export function createBibleCardPlayback(
 
     try {
       if (isFresh) media.src = clip.url;
-      if (isFresh || media.currentTime < clip.start) media.currentTime = clip.start;
+      if (isFresh && media.readyState === 0) {
+        // Native HLS may ignore or reject a seek until metadata arrives.
+        // Keep play() in the user gesture and verify the start on metadata.
+        try {
+          media.currentTime = clip.start;
+        } catch (error) {
+          if (!(error instanceof DOMException && error.name === 'InvalidStateError')) throw error;
+        }
+      } else if (!handleSeek()) return;
       void handlePlaybackStart(media.play(), attempt);
     } catch {
       stop();
@@ -199,6 +260,9 @@ export function createBibleCardPlayback(
   }
 
   media.addEventListener('seeking', handleSeek);
+  media.addEventListener('loadedmetadata', handleSeek);
+  media.addEventListener('seeked', seeked);
+  media.addEventListener('ratechange', scheduleEnd);
   media.addEventListener('timeupdate', updatePosition);
   media.addEventListener('pause', mediaPaused);
   media.addEventListener('playing', mediaPlayed);
@@ -210,6 +274,9 @@ export function createBibleCardPlayback(
     toggle,
     dispose(): void {
       media.removeEventListener('seeking', handleSeek);
+      media.removeEventListener('loadedmetadata', handleSeek);
+      media.removeEventListener('seeked', seeked);
+      media.removeEventListener('ratechange', scheduleEnd);
       media.removeEventListener('timeupdate', updatePosition);
       media.removeEventListener('pause', mediaPaused);
       media.removeEventListener('playing', mediaPlayed);

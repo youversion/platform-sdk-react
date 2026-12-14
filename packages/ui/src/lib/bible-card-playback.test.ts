@@ -144,3 +144,76 @@ it.each(['handoff', 'pagehide'])(
     await expectOneNetworkRetry(session);
   },
 );
+
+it.each([0.9, 1])(
+  'releases a source with duration %s that cannot reach the clip',
+  async (duration) => {
+    const { media, playback, report } = setup();
+    playback.toggle();
+    Object.defineProperty(media, 'duration', { value: duration });
+    media.dispatchEvent(new Event('loadedmetadata'));
+    await Promise.resolve();
+    expect(media).not.toHaveAttribute('src');
+    expect(report).not.toHaveBeenCalledWith('started');
+  },
+);
+
+it('does not repeat a seek rounded just below the start', async () => {
+  const { media, playback } = setup();
+  playback.toggle();
+  await Promise.resolve();
+  let position = 0;
+  const seek = vi.fn((time: number) => {
+    position = time - 0.001;
+  });
+  Object.defineProperty(media, 'currentTime', { get: () => position, set: seek });
+  media.dispatchEvent(new Event('seeking'));
+  media.dispatchEvent(new Event('seeking'));
+  media.dispatchEvent(new Event('seeked'));
+  expect(seek).toHaveBeenCalledExactlyOnceWith(1);
+  expect(media).toHaveAttribute('src');
+});
+
+it.each(['throws', 'ignores'])(
+  'starts play synchronously when the browser %s an early seek',
+  async (behavior) => {
+    const { media, playback, report } = setup();
+    const play = vi.fn().mockResolvedValue(undefined);
+    media.play = play;
+    let position = 0;
+    Object.defineProperty(media, 'currentTime', {
+      get: () => position,
+      set: (time: number) => {
+        if (media.readyState) position = time;
+        else if (behavior === 'throws') throw new DOMException('Not ready', 'InvalidStateError');
+      },
+    });
+    playback.toggle();
+    expect(play).toHaveBeenCalledOnce();
+    Object.defineProperty(media, 'readyState', { value: 1 });
+    media.dispatchEvent(new Event('loadedmetadata'));
+    expect(position).toBe(1);
+    await Promise.resolve();
+    expect(report).toHaveBeenCalledExactlyOnceWith('started');
+  },
+);
+
+it('ends at the adjusted deadline without animation frames or time updates', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { media, playback, report } = setup();
+  playback.toggle();
+  await Promise.resolve();
+  media.currentTime = 2;
+  media.dispatchEvent(new Event('seeked'));
+  media.playbackRate = 2;
+  media.dispatchEvent(new Event('ratechange'));
+  vi.advanceTimersByTime(999);
+  expect(media).toHaveAttribute('src');
+  media.currentTime = 4;
+  vi.advanceTimersByTime(1);
+  expect(report).toHaveBeenLastCalledWith('completed');
+  expect(media).not.toHaveAttribute('src');
+});

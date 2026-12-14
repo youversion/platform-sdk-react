@@ -125,3 +125,63 @@ it('wires Play, progress and host callbacks and releases the previous card', asy
   unmount();
   expect(secondAudio).not.toHaveAttribute('src');
 });
+
+it('finishes the current verse before switching to a refreshed recording', async () => {
+  stubMedia();
+  const lookup = vi.fn(resolveClip);
+  const { container, rerender } = renderCards(<Card reference="GEN.1.1" />, lookup);
+  const play = async () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    });
+  await play();
+  const media = container.querySelector('audio');
+  if (!media) throw new Error('Missing audio');
+  const next = url + '?new';
+  lookup.mockReturnValue({
+    data: { url: next, start: 1, end: 7, recordingId: 'b' },
+    loading: false,
+    error: null,
+    refetch: vi.fn(),
+  });
+  rerender(
+    <ReuseShadowBoundary>
+      <Card reference="GEN.1.1" />
+    </ReuseShadowBoundary>,
+  );
+  expect(media).toHaveAttribute('src', url);
+  media.currentTime = 4.5;
+  fireEvent.timeUpdate(media);
+  await play();
+  expect(container.querySelector('audio')).toHaveAttribute('src', next);
+});
+
+it('offers one delayed retry after exhausting the catalog while online', async () => {
+  stubMedia();
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { container } = renderCards(<Card reference="GEN.1.1" />, (reference, options) => {
+    const result = resolveClip(reference, options);
+    return options.select ? { ...result, data: null } : result;
+  });
+  async function exhaust() {
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    });
+    const media = container.querySelector('audio');
+    if (!media) throw new Error('Missing audio');
+    fireEvent.error(media);
+    expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
+  }
+  await exhaust();
+  act(() => {
+    vi.advanceTimersByTime(30_000);
+  });
+  await exhaust();
+  act(() => {
+    vi.advanceTimersByTime(60_000);
+  });
+  expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
+});

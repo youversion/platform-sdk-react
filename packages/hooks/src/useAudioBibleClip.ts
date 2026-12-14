@@ -95,8 +95,10 @@ function selectCandidates(
   select: AudioBibleSelection | undefined,
 ): string[] {
   if (!catalog) return [];
-  const allowedIds = new Set(catalog.map(({ id }) => id));
-  const selected = select ? select({ passageId, versionId }, catalog) : catalog;
+  const allowedIds = new Set(
+    catalog.filter((recording) => recording.has_timings).map(({ id }) => id),
+  );
+  const selected = select ? select({ passageId, versionId }, [...catalog]) : catalog;
   const candidates = new Set<string>();
   for (const { id } of selected) {
     if (allowedIds.has(id)) candidates.add(id);

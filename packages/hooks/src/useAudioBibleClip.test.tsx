@@ -403,3 +403,24 @@ it.each([
   expect(result.current.selected.data?.start).toBe(4);
   expect(result.current.selected.loading).toBe(false);
 });
+
+it('keeps catalog order for other consumers and skips untimed recordings after selection', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  const catalog = [
+    recording('first'),
+    recording('second'),
+    { ...recording('silent'), has_timings: false },
+  ];
+  getAudioBibles.mockResolvedValue({ data: catalog, next_page_token: null });
+  getChapter.mockResolvedValue(chapter([{ passage_id: 'GEN.1.1', start_ms: 0, end_ms: 4000 }]));
+  const reverse: AudioBibleSelection = (_, recordings) => Array.prototype.reverse.call(recordings);
+  const { result, rerender } = renderHook(
+    ({ select }: { select?: AudioBibleSelection }) =>
+      useAudioBibleClip({ passageId: 'GEN.1.1', versionId: 111 }, { ...options, select }),
+    { wrapper: createYVWrapper(), initialProps: { select: reverse } },
+  );
+  await waitFor(() => expect(result.current.data?.recordingId).toBe('second'));
+  rerender({ select: (_, recordings) => recordings });
+  await waitFor(() => expect(result.current.data?.recordingId).toBe('first'));
+  expect(getChapter.mock.calls.map(([id]) => id)).toEqual(['second', 'first']);
+});
