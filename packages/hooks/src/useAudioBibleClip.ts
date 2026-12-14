@@ -84,7 +84,7 @@ async function findClip(
   supportsHls: boolean,
   cached: CachedClip | null,
   discard: () => void,
-  denyChapter: (denied: string) => void,
+  shareWithdrawal: (denied: string, scope: 'chapter' | 'passage') => void,
   request: ClipRequest,
   isActive: () => boolean,
 ): Promise<CachedClip | null> {
@@ -113,7 +113,7 @@ async function findClip(
         denial ??= failure;
         request.denied.add(key);
         markUnavailable(index, key);
-        denyChapter(key);
+        shareWithdrawal(key, 'chapter');
       } else if (index === cached?.index) cachedFailure = { key, error: failure };
       firstFailure ??= failure;
       continue;
@@ -138,7 +138,7 @@ async function findClip(
       };
     }
     markUnavailable(index, key);
-    if (chapter === null) denyChapter(key);
+    shareWithdrawal(key, chapter === null ? 'chapter' : 'passage');
   }
   // A transport failure must not hide a denial and leave a cached clip playable.
   if (denial) throw denial;
@@ -250,7 +250,8 @@ export function useAudioBibleClip(
     };
   }, [catalog.data, passageId, versionId, options.select, options.exclude, reconnect]);
   const chapterKey = [...keyBase, 'audioBibleClip', versionId, reference?.book, reference?.chapter];
-  const clipKey = [...chapterKey, passageId, options.supportsHls, ...keys];
+  const passageKey = [...chapterKey, passageId, options.supportsHls];
+  const clipKey = [...passageKey, ...keys];
   const clipIdentity = JSON.stringify(clipKey);
   const tokens = JSON.stringify(candidates);
   const clip = useApiData<CachedClip | null>(
@@ -271,10 +272,11 @@ export function useAudioBibleClip(
       }
       const signal = getSignal();
       const isActive = () => !signal.aborted && !!query?.isActive();
-      function denyChapter(denied: string) {
-        // A missing or denied chapter applies to the same recording across host selections.
+      function shareWithdrawal(denied: string, scope: 'chapter' | 'passage') {
+        // Missing timings or playable sources only rule out this passage and capability.
+        const queryKey = scope === 'chapter' ? chapterKey : passageKey;
         // Cancel stale reads before they can restore a withdrawn chapter.
-        for (const other of queryClient.getQueryCache().findAll({ queryKey: chapterKey })) {
+        for (const other of queryClient.getQueryCache().findAll({ queryKey })) {
           if (other === query) continue;
           const lookup = requests.get(other);
           if (!lookup?.keys.includes(denied)) continue;
@@ -303,7 +305,7 @@ export function useAudioBibleClip(
         options.supportsHls,
         queryClient.getQueryData<CachedClip>(clipKey) ?? null,
         discard,
-        denyChapter,
+        shareWithdrawal,
         request,
         isActive,
       );
@@ -360,12 +362,12 @@ export function useAudioBibleClip(
   const refreshingCatalog = useIsFetching({ queryKey: catalogKey, exact: true }, queryClient) > 0;
   const refreshingClip = useIsFetching({ queryKey: clipKey, exact: true }, queryClient) > 0;
   if (override) return override({ passageId, versionId }, options);
-  // Only retain a player owned by this exact query. A host selection change
-  // or withdrawal must release it even if the next chapter read is pending.
+  // A failed refresh can leave the cache empty after a different narrator was
+  // withdrawn. Keep only a still-eligible session owned by this exact query.
   const active = options.activeClip;
   const retain =
     enabled &&
-    refreshingClip &&
+    (refreshingClip || !!clip.error) &&
     currentQuery &&
     active?.recordingKey &&
     active.withdrawal &&

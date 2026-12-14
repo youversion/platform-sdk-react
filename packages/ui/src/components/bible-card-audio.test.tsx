@@ -329,38 +329,46 @@ it('keeps playing the alternate after a media failure and a catalog ID rotation'
   expect(onStop).not.toHaveBeenCalled();
 });
 
-it('keeps the active fallback through withdrawal of a different cached recording', async () => {
-  const { chapters } = stubRecordings();
-  let finishLookup!: (value: AudioBibleChapter) => void;
-  const pending = new Promise<AudioBibleChapter>((resolve) => {
-    finishLookup = resolve;
-  });
-  chapters.mockImplementation(async (id) => (id === 'a' ? null : chapter(alternate.url)));
-  const onStop = vi.fn();
-  const view = renderCards(
-    <>
-      <Card reference="GEN.1.1" audio={{ onStop }} />
-      <Subscriber />
-    </>,
-    undefined,
-  );
-  await screen.findByText('b');
-  await play();
-  const media = view.container.querySelector('audio');
-  if (!media) throw new Error('Missing audio');
-  media.currentTime = 2;
-  chapters
-    .mockResolvedValueOnce(chapter(url))
-    .mockResolvedValueOnce(null)
-    .mockReturnValueOnce(pending);
-  fireEvent.click(screen.getByText('b'));
-  fireEvent.click(await screen.findByText('a'));
-  await screen.findByText('pending');
-  expect(media).toHaveAttribute('src', alternate.url);
-  expect(onStop).not.toHaveBeenCalled();
-  finishLookup(chapter(alternate.url));
-  await screen.findByText('b');
-  expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
-  expect(media.currentTime).toBe(2);
-  expect(onStop).not.toHaveBeenCalled();
-});
+it.each(['success', '503'])(
+  'keeps the active fallback after preferred narrator withdrawal and a %s refresh',
+  async (outcome) => {
+    const { chapters } = stubRecordings();
+    let finishLookup!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finishLookup = resolve;
+    });
+    chapters.mockImplementation(async (id) => (id === 'a' ? null : chapter(alternate.url)));
+    const onStop = vi.fn();
+    const view = renderCards(
+      <>
+        <Card reference="GEN.1.1" audio={{ onStop }} />
+        <Subscriber />
+      </>,
+      undefined,
+    );
+    await screen.findByText('b');
+    await play();
+    const media = view.container.querySelector('audio');
+    if (!media) throw new Error('Missing audio');
+    media.currentTime = 2;
+    chapters
+      .mockResolvedValueOnce(chapter(url))
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(async () => {
+        await pending;
+        if (outcome === '503') throw Object.assign(new Error('Unavailable'), { status: 503 });
+        return chapter(alternate.url);
+      });
+    fireEvent.click(screen.getByText('b'));
+    fireEvent.click(await screen.findByText('a'));
+    await screen.findByText('pending');
+    expect(media).toHaveAttribute('src', alternate.url);
+    expect(onStop).not.toHaveBeenCalled();
+    finishLookup();
+    await screen.findByText(outcome === '503' ? 'empty' : 'b');
+    expect(media).toHaveAttribute('src', alternate.url);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(media.currentTime).toBe(2);
+    expect(onStop).not.toHaveBeenCalled();
+  },
+);
