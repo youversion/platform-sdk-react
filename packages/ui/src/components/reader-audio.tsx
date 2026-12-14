@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { getAdjacentChapter } from '@youversion/platform-core';
+import { getAdjacentChapter, getHttpStatus } from '@youversion/platform-core';
 import {
   useAudioBibleRecordings,
   usePassage,
@@ -54,10 +54,11 @@ export function ReaderAudio({
     },
     [passageId],
   );
-  const { data, loading } = useAudioBibleRecordings(
+  const { data, loading, error, refetch } = useAudioBibleRecordings(
     { versionId, passageId },
     { supportsHls, select: selection, preferred, exclude, all: open },
   );
+  const retry = !data && !loading && error && getHttpStatus(error) !== 403 ? refetch : undefined;
   const recording = data?.active.recordingKey;
   // Reset the player without remounting the Reader's catalog owner.
   if (audioVersion !== versionId) {
@@ -65,7 +66,7 @@ export function ReaderAudio({
     setOpen(false);
     setPreferred(undefined);
     setFailed(undefined);
-  } else if (open && !loading && !data) setOpen(false);
+  } else if (open && !loading && !data && !retry) setOpen(false);
   else if (open && recording && recording !== preferred) setPreferred(recording);
   return (
     <>
@@ -96,6 +97,7 @@ export function ReaderAudio({
               passageId={passageId}
               wholeChapter={!range}
               clip={data?.active}
+              retry={retry}
               choices={data?.choices ?? []}
               select={setPreferred}
               onUnavailable={onUnavailable}
@@ -113,6 +115,7 @@ function Lyrics({
   wholeChapter,
   clip,
   choices,
+  retry,
   select,
   onUnavailable,
   close,
@@ -121,6 +124,7 @@ function Lyrics({
   wholeChapter: boolean;
   clip?: AudioBibleRecording;
   choices: AudioBibleRecording[];
+  retry?: () => void;
   select: (recording: string) => void;
   onUnavailable: (recording: string) => void;
   close: () => void;
@@ -290,7 +294,16 @@ function Lyrics({
           setOffset(audio.currentTime);
         }}
       />
-      <LyricsText passageId={passageId} verses={verses} />
+      {retry ? (
+        <div className="yv:flex yv:flex-1 yv:flex-col yv:items-center yv:justify-center yv:gap-4 yv:px-6 yv:text-center">
+          <p role="alert">{t('generic.requestErrorBody')}</p>
+          <Button type="button" onClick={retry}>
+            {t('retry')}
+          </Button>
+        </div>
+      ) : (
+        <LyricsText passageId={passageId} verses={verses} />
+      )}
       <PlaybackPositionContext.Provider value={offset}>
         <AudioDrawer
           {...controls}

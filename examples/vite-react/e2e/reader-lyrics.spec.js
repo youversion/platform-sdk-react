@@ -63,7 +63,8 @@ async function openLyrics(page, { hold, gap, broken, booksReady } = {}) {
       id,
       passage_id: passage,
       // Like live BSB John 1, the catalog, final cue and media differ by a few frames.
-      duration_ms: 12047,
+      // JHN.2 deliberately overstates the 12-second recording by half a second.
+      duration_ms: passage === 'JHN.2' ? 12500 : 12047,
       playback_sources: [
         {
           format: 'mp3',
@@ -141,6 +142,14 @@ test('tracks grouped cues, preserves the paused verse across drawer and narrator
       .getByRole('dialog', { name: 'Untimed' })
       .getByText('Complete attribution for Untimed', { exact: true }),
   ).toBeVisible();
+  const close = page
+    .getByRole('dialog', { name: 'Untimed' })
+    .getByRole('button', { name: 'Close' });
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(close).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog.getByRole('button', { name: /Complete attribution/ })).toBeFocused();
   await play.click();
@@ -202,6 +211,21 @@ test('keeps chapter controls during rapid navigation and continues across books 
   await expect(dialog).toHaveCount(0);
 });
 
+test('retries a failed adjacent chapter without leaving Lyrics', async ({ page }) => {
+  const { media, dialog } = await openLyrics(page);
+  const chapter = '**/books/JHN/chapters/2';
+  await page.route(chapter, (route) => route.fulfill({ status: 503, json: {} }));
+  await media.evaluate((el) => {
+    el.currentTime = 11.9;
+  });
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await page.unroute(chapter);
+  await dialog.getByRole('button', { name: 'Retry' }).click();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.getByRole('heading')).toHaveText('JHN 2');
+  await expect.poll(() => media.evaluate((el) => !el.paused && el.currentTime > 0)).toBe(true);
+});
+
 test('ends Lyrics at the first adjacent coverage gap', async ({ page }) => {
   const books = Promise.withResolvers();
   const { media, dialog, play } = await openLyrics(page, {
@@ -233,6 +257,10 @@ test('replaces a wall-clock timer and pauses a pending chapter even while collap
   await page.clock.install();
   const { button, media, dialog, play } = await openLyrics(page, { hold: slow.promise });
   const timer = dialog.getByRole('combobox', { name: 'Sleep Timer' });
+  await timer.selectOption('60');
+  await expect(dialog.getByText('1h', { exact: true })).toBeVisible();
+  await timer.selectOption('120');
+  await expect(dialog.getByText('2h', { exact: true })).toBeVisible();
   await timer.selectOption('5');
   await button('Pause').click();
   await timer.selectOption('10');

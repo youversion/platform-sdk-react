@@ -9,6 +9,8 @@ describe('parseChapterReference', () => {
       verses: [],
     });
     expect(parseChapterReference('A.intro')).toEqual({ book: 'A', chapter: 'intro', verses: [] });
+    expect(parseChapterReference('act.intro')).toBeNull();
+    expect(parseChapterReference('act.1')).toBeNull();
     expect(parseUsfmReference('ACT.INTRO')).toBeNull();
     expect(parseChapterReference('ACT.INTRO.1')).toBeNull();
     expect(parseChapterReference('ACTS.INTRO')).toBeNull();

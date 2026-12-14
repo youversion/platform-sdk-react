@@ -111,35 +111,39 @@ export function useAudioBibleRecordings(
     [selected, preferred, resolve, all],
   );
   const requestedTokens = useRef(new Map<string, string>());
-  const queries = selected.map(({ recordingKey }, index) => ({
-    enabled: all || index < limit,
-    queryKey: [...catalogKey, 'recording', recordingKey, reference?.book, reference?.chapter],
-    queryFn: async (context: QueryFunctionContext) => {
-      if (!reference) return null;
-      // A version revisit can expose cached rows before catalog revalidation finishes.
-      const current = queryClient
-        .getQueryCache()
-        .find<CatalogEntry[]>({ queryKey: catalogKey, exact: true });
-      const { signal } = context;
-      if (current?.state.fetchStatus === 'fetching') {
-        requestedTokens.current.delete(recordingKey);
-        await current.promise;
-      }
-      const entry = current?.state.data?.find((row) => row.recordingKey === recordingKey);
-      if (!entry || signal.aborted) return null;
-      const token = entry.recording.id;
-      requestedTokens.current.set(recordingKey, token);
-      try {
-        return await client.getChapter(token, reference.book, reference.chapter);
-      } catch (error) {
-        // A denial must also survive a later failed revalidation.
-        if (getHttpStatus(error) === 403 && !signal.aborted) {
-          queryClient.setQueryData(context.queryKey, null);
-        }
-        throw error instanceof Error ? error : new Error('Request failed');
-      }
-    },
-  }));
+  const queries = useMemo(
+    () =>
+      selected.map(({ recordingKey }, index) => ({
+        enabled: all || index < limit,
+        queryKey: [...catalogKey, 'recording', recordingKey, reference?.book, reference?.chapter],
+        queryFn: async (context: QueryFunctionContext) => {
+          if (!reference) return null;
+          // A version revisit can expose cached rows before catalog revalidation finishes.
+          const current = queryClient
+            .getQueryCache()
+            .find<CatalogEntry[]>({ queryKey: catalogKey, exact: true });
+          const { signal } = context;
+          if (current?.state.fetchStatus === 'fetching') {
+            requestedTokens.current.delete(recordingKey);
+            await current.promise;
+          }
+          const entry = current?.state.data?.find((row) => row.recordingKey === recordingKey);
+          if (!entry || signal.aborted) return null;
+          const token = entry.recording.id;
+          requestedTokens.current.set(recordingKey, token);
+          try {
+            return await client.getChapter(token, reference.book, reference.chapter);
+          } catch (error) {
+            // A denial must also survive a later failed revalidation.
+            if (getHttpStatus(error) === 403 && !signal.aborted) {
+              queryClient.setQueryData(context.queryKey, null);
+            }
+            throw error instanceof Error ? error : new Error('Request failed');
+          }
+        },
+      })),
+    [selected, all, limit, catalogKey, reference, queryClient, client],
+  );
   const recordings = useQueries({ queries, combine }, queryClient);
   // Disabled queries are pending. Enable the next one only after earlier candidates miss.
   if (!all && recordings.checked && limit !== recordings.checked) setLimit(recordings.checked);

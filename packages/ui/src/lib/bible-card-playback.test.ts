@@ -5,7 +5,7 @@ import { createClipPlayback } from './bible-card-playback';
 const url = 'https://example.test/chapter.mp3';
 
 function setup(
-  range = { start: 1, end: 4 },
+  range: Omit<Parameters<typeof createClipPlayback>[1], 'url'> = { start: 1, end: 4 },
   report: Parameters<typeof createClipPlayback>[3] = vi.fn(),
 ) {
   const media = document.createElement('audio');
@@ -165,6 +165,31 @@ it.each([0.9, 1, 2])(
     expect(report).toHaveBeenCalledExactlyOnceWith('unavailable');
   },
 );
+
+it.each([
+  [12, 12, 'completed'],
+  [12, 10, 'unavailable'],
+  [Infinity, 10, 'unavailable'],
+] as const)(
+  'checks a chapter ending at %s seconds with position %s',
+  async (duration, position, event) => {
+    const { media, playback, report } = setup({ start: 0, end: 12.5, endsAtMediaEnd: true });
+    Object.defineProperty(media, 'duration', { value: duration });
+    await toggleAndFlush(playback);
+    media.currentTime = position;
+    media.dispatchEvent(new Event('ended'));
+    expect(report).toHaveBeenLastCalledWith(event);
+  },
+);
+
+it('keeps a paused scrub inside the native chapter when the API overstates its length', async () => {
+  const { media, playback } = setup({ start: 0, end: 12.5, endsAtMediaEnd: true });
+  Object.defineProperty(media, 'duration', { value: 12 });
+  await toggleAndFlush(playback);
+  playback.setPlaying(false);
+  playback.seek(12.5);
+  expect(media.currentTime).toBeCloseTo(11.999, 3);
+});
 
 it('rejects an early end even when the original duration covered the clip', async () => {
   const { media, playback, report } = setup();

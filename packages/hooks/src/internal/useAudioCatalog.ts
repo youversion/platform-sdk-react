@@ -88,8 +88,11 @@ export function useAudioCatalog(
   const client = useMemo(() => new AudioBiblesClient(apiClient), [apiClient]);
   // Mount revalidation must never rotate another Reader's active listing.
   const owner = useId();
-  const catalogKey = [...keyBase, scope, versionId];
-  if (scope === 'readerAudioCatalog') catalogKey.push(owner);
+  const catalogKey = useMemo(() => {
+    const key = [...keyBase, scope, versionId];
+    if (scope === 'readerAudioCatalog') key.push(owner);
+    return key;
+  }, [keyBase, scope, versionId, owner]);
   const catalog = useApiData<CatalogEntry[]>(
     catalogKey,
     async (discard) => {

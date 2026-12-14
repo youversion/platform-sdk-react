@@ -113,8 +113,7 @@ export function createClipPlayback(
     if (phase === 'idle') return false;
     if (
       Number.isFinite(media.duration) &&
-      (media.duration <= clip.start ||
-        (boundedEnd && media.duration + seekTolerance < clip.end))
+      (media.duration <= clip.start || (boundedEnd && media.duration + seekTolerance < clip.end))
     ) {
       unavailable();
       return false;
@@ -197,9 +196,16 @@ export function createClipPlayback(
     if (phase === 'playing') frame = window?.requestAnimationFrame(tick);
   }
 
+  // Whole chapters follow the native duration. Keep the API boundary for
+  // verse clips and streams that never expose a finite duration.
+  function playbackEnd() {
+    return !boundedEnd && Number.isFinite(media.duration) && media.duration > 0
+      ? media.duration
+      : clip.end;
+  }
+
   function complete() {
-    // A stream can end early even when its initial metadata looked complete.
-    if (media.currentTime + endTolerance < clip.end) unavailable();
+    if (media.currentTime + endTolerance < playbackEnd()) unavailable();
     else finish('completed');
   }
 
@@ -343,7 +349,7 @@ export function createClipPlayback(
     setPlaying,
     seek(seconds) {
       // The scrubber includes its maximum, but clip bounds are exclusive.
-      seconds = Math.max(clip.start, Math.min(seconds, clip.end - 0.001));
+      seconds = Math.max(clip.start, Math.min(seconds, playbackEnd() - 0.001));
       if (!hasPlayed) startAt = seconds;
       if (phase !== 'idle') {
         try {

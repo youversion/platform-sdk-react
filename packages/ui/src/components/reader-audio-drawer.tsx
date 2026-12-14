@@ -37,11 +37,11 @@ type DrawerProps = {
   setTimerMinutes: (minutes: number) => void;
 };
 
-function timerLabel(minutes: number, language: string) {
+function timerLabel(minutes: number, language: string, unitDisplay: 'long' | 'narrow' = 'long') {
   return new Intl.NumberFormat(language, {
     style: 'unit',
     unit: minutes < 60 ? 'minute' : 'hour',
-    unitDisplay: 'long',
+    unitDisplay,
   }).format(minutes < 60 ? minutes : minutes / 60);
 }
 
@@ -124,9 +124,11 @@ export const AudioDrawer = memo(function AudioDrawer({
   const { t } = useTranslation(undefined, { i18n });
   const [compact, setCompact] = useState(false);
   const attribution = useRef<HTMLButtonElement>(null);
+  const closeDetails = useRef<HTMLButtonElement>(null);
   const [showDetails, setShowDetails] = useState(false);
   const { background } = useBibleReaderContext();
   const recording = clip?.recording;
+  const activeTimer = timerMinutes ? timerLabel(timerMinutes, i18n.language, 'narrow') : null;
   const play = (
     <Button
       type="button"
@@ -250,8 +252,8 @@ export const AudioDrawer = memo(function AudioDrawer({
               </label>
               <PlaybackProgress clip={clip} seek={seek} />
               {wholeChapter && (
-                <label className="yv:relative yv:size-9 yv:grid yv:place-items-center yv:focus-within:ring-2">
-                  {timerMinutes ? <span>{timerMinutes}</span> : <TimerIcon />}
+                <label className="yv:relative yv:h-9 yv:min-w-9 yv:text-xs yv:grid yv:place-items-center yv:focus-within:ring-2">
+                  {activeTimer ? <span>{activeTimer}</span> : <TimerIcon />}
                   <select
                     aria-label={t('audio.sleepTimer')}
                     className="yv:absolute yv:inset-0 yv:w-full yv:opacity-0 yv:cursor-pointer"
@@ -315,6 +317,10 @@ export const AudioDrawer = memo(function AudioDrawer({
       <Dialog open={showDetails} onOpenChange={setShowDetails}>
         <DialogContent
           theme={background}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            closeDetails.current?.focus({ preventScroll: true });
+          }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             attribution.current?.focus({ preventScroll: true });
@@ -327,7 +333,7 @@ export const AudioDrawer = memo(function AudioDrawer({
           <DialogDescription className="yv:whitespace-pre-line yv:my-4">
             {recording?.copyright}
           </DialogDescription>
-          <Button type="button" onClick={() => setShowDetails(false)}>
+          <Button ref={closeDetails} type="button" onClick={() => setShowDetails(false)}>
             {t('close')}
           </Button>
         </DialogContent>
