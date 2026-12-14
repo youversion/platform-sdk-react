@@ -314,7 +314,7 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
             event.preventDefault();
             attribution.current?.focus({ preventScroll: true });
           }}
-          className="yv:max-h-[80dvh] yv:overflow-auto yv:wrap-anywhere yv:motion-reduce:[--tw-enter-scale:1]! yv:motion-reduce:[--tw-exit-scale:1]!"
+          className="yv:max-h-[80dvh] yv:overflow-auto yv:wrap-anywhere"
         >
           <DialogTitle className="yv:font-bold">{details?.title}</DialogTitle>
           <DialogDescription className="yv:whitespace-pre-line yv:my-4">

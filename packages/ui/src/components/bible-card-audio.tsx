@@ -9,7 +9,7 @@ import {
 } from '@youversion/platform-react-hooks';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
-import { createBibleCardPlayback } from '@/lib/bible-card-playback';
+import { canPlayHls, createBibleCardPlayback } from '@/lib/bible-card-playback';
 import { PauseIcon } from './icons/pause';
 import { PlayIcon } from './icons/play';
 import { Button } from './ui/button';
@@ -38,11 +38,7 @@ export function BibleCardAudio({
   options: BibleCardAudioOptions;
   selection?: AudioBibleSelection;
 }): React.ReactNode {
-  const [supportsHls] = useState(
-    () =>
-      typeof document !== 'undefined' &&
-      !!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl'),
-  );
+  const [supportsHls] = useState(canPlayHls);
   const [unavailable, setUnavailable] = useState<ResolvedAudioBibleClip[]>([]);
   const [activeClip, setActiveClip] = useState<ResolvedAudioBibleClip | null>(null);
   const { data: clip, loading } = useAudioBibleClip(reference, {

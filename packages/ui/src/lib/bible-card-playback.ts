@@ -15,6 +15,13 @@ export const seekTolerance = 0.025;
 
 const playingInDocument = new WeakMap<Document, () => void>();
 
+export function canPlayHls(): boolean {
+  return (
+    typeof document !== 'undefined' &&
+    !!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl')
+  );
+}
+
 /** One active clip per host document. A paused clip still owns its position. */
 export function createBibleCardPlayback(
   media: HTMLAudioElement,
@@ -124,10 +131,10 @@ export function createBibleCardPlayback(
     }
     // A seek may land just short of the requested frame. Never start a
     // second correction while the browser is processing the first one.
-    if (media.currentTime < (hasPlayed ? clip.start : startAt) - seekTolerance && !correctingSeek) {
+    if (media.currentTime < startAt - seekTolerance && !correctingSeek) {
       correctingSeek = true;
       try {
-        media.currentTime = hasPlayed ? clip.start : startAt;
+        media.currentTime = startAt;
       } catch {
         unavailable();
         return false;
@@ -139,11 +146,7 @@ export function createBibleCardPlayback(
   function missedStart() {
     // Allow one frame of rounding, but never play earlier verses if a
     // native stream silently ignores even the post-metadata correction.
-    return (
-      correctingSeek &&
-      !media.seeking &&
-      media.currentTime < (hasPlayed ? clip.start : startAt) - seekTolerance
-    );
+    return correctingSeek && !media.seeking && media.currentTime < startAt - seekTolerance;
   }
 
   function seeked() {
@@ -224,6 +227,7 @@ export function createBibleCardPlayback(
     restoreVolume();
     const event = hasPlayed ? 'resumed' : 'started';
     hasPlayed = true;
+    startAt = clip.start;
     phase = 'playing';
     setProgress(progressPercent());
     frame = window?.requestAnimationFrame(tick);

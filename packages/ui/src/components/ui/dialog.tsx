@@ -125,7 +125,7 @@ function DialogContent({
           className,
           'yv:data-[state=open]:animate-in yv:data-[state=closed]:animate-out',
           'yv:data-[state=closed]:fade-out-0 yv:data-[state=open]:fade-in-0',
-          'yv:data-[state=closed]:zoom-out-95 yv:data-[state=open]:zoom-in-95',
+          'yv:data-[state=closed]:zoom-out-95 yv:data-[state=open]:zoom-in-95 yv:motion-reduce:[--tw-enter-scale:1]! yv:motion-reduce:[--tw-exit-scale:1]!',
         )}
         {...props}
       >

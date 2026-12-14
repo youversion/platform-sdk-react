@@ -11,7 +11,7 @@ import {
   type AudioBibleSelection,
 } from '@youversion/platform-react-hooks';
 import i18n from '@/i18n';
-import { createBibleCardPlayback, seekTolerance } from '@/lib/bible-card-playback';
+import { canPlayHls, createBibleCardPlayback, seekTolerance } from '@/lib/bible-card-playback';
 import { useResolvedScriptureDirection } from '@/lib/scripture-direction';
 import { readerFontStack } from '@/lib/verse-html-utils';
 import { useBibleReaderContext } from './bible-reader-context';
@@ -33,11 +33,7 @@ export function ReaderAudio({
   const { t } = useTranslation(undefined, { i18n });
   const [open, setOpen] = useState(false);
   const [preferred, setPreferred] = useState<string>();
-  const [supportsHls] = useState(
-    () =>
-      typeof document !== 'undefined' &&
-      !!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl'),
-  );
+  const [supportsHls] = useState(canPlayHls);
   const trigger = useRef<HTMLButtonElement>(null);
   const range =
     verseFocus?.versionId === versionId &&
@@ -84,7 +80,7 @@ export function ReaderAudio({
             event.preventDefault();
             (trigger.current ?? chapterButton.current)?.focus({ preventScroll: true });
           }}
-          className="yv:flex yv:flex-col yv:w-full yv:max-w-lg yv:h-dvh yv:max-h-[56rem] yv:overflow-hidden yv:p-0 yv:bg-[var(--yv-lyrics-canvas)] yv:rounded-[28px] yv:motion-reduce:[--tw-enter-scale:1]! yv:motion-reduce:[--tw-exit-scale:1]!"
+          className="yv:flex yv:flex-col yv:w-full yv:max-w-lg yv:h-dvh yv:max-h-[56rem] yv:overflow-hidden yv:p-0 yv:bg-[var(--yv-lyrics-canvas)] yv:rounded-[28px]"
         >
           {open && (
             <Lyrics
