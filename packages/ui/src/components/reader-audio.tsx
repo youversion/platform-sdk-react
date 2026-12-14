@@ -22,7 +22,13 @@ import { PlayIcon } from './icons/play';
 import back from './icons/audio/back.svg';
 import { AudioDrawer } from './reader-audio-drawer';
 
-export function ReaderAudio({ selection }: { selection?: AudioBibleSelection }): React.ReactNode {
+export function ReaderAudio({
+  selection,
+  chapterButton,
+}: {
+  selection?: AudioBibleSelection;
+  chapterButton: React.RefObject<HTMLButtonElement | null>;
+}): React.ReactNode {
   const { book, chapter, versionId, verseFocus, background } = useBibleReaderContext();
   const { t } = useTranslation(undefined, { i18n });
   const [open, setOpen] = useState(false);
@@ -37,6 +43,7 @@ export function ReaderAudio({ selection }: { selection?: AudioBibleSelection }):
     verseFocus?.versionId === versionId &&
     verseFocus.book === book &&
     verseFocus.chapter === chapter &&
+    verseFocus.verses.length > 0 &&
     !verseFocus.showsFullChapter;
   const passageId = range ? verseFocus.passageId : `${book}.${chapter}`;
   const { data, loading } = useAudioBibleRecordings(
@@ -48,7 +55,7 @@ export function ReaderAudio({ selection }: { selection?: AudioBibleSelection }):
   if (open && recording && recording !== preferred) setPreferred(recording);
   return (
     <>
-      {data && (
+      {(data || open) && (
         <Button
           ref={trigger}
           type="button"
@@ -64,7 +71,10 @@ export function ReaderAudio({ selection }: { selection?: AudioBibleSelection }):
         <DialogContent
           theme={background}
           aria-describedby={undefined}
-          restoreFocusTarget={trigger.current}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            (trigger.current ?? chapterButton.current)?.focus({ preventScroll: true });
+          }}
           className="yv:flex yv:flex-col yv:w-full yv:max-w-lg yv:h-dvh yv:max-h-[56rem] yv:overflow-hidden yv:p-0 yv:bg-[var(--yv-lyrics-canvas)] yv:rounded-[28px] yv:motion-reduce:animate-none!"
         >
           {open && (
@@ -101,7 +111,11 @@ function Lyrics({
   const { t } = useTranslation(undefined, { i18n });
   const { book, chapter, booksData, versionId, setBook, setChapter } = useBibleReaderContext();
   const { version } = useVersion(versionId);
-  const [playing, setPlaying] = useState(true);
+  // A controlled Reader can defer or decline a chapter request. Don't replay
+  // the completed chapter while waiting for its adjacent destination.
+  const [intent, setPlaying] = useState<boolean | string>(true);
+  const playing = intent === true || intent === passageId;
+  if (intent === passageId) setPlaying(true);
   const pause = useCallback(() => setPlaying(false), []);
   const [speed, setSpeed] = useState(1);
   const [offset, setOffset] = useState(clip?.start ?? 0);
@@ -112,19 +126,25 @@ function Lyrics({
   function navigate(target: NonNullable<typeof next>) {
     setBook(target.bookId);
     setChapter(target.chapterId);
-    initialPosition.current = 0;
-    setOffset(0);
   }
-  const initialPosition = useRef(0);
+  const narratorSeek = useRef<{
+    recording: AudioBible;
+    passageId: string;
+    position: number;
+  } | null>(null);
   const complete = useRef<() => void>(close);
   useLayoutEffect(() => {
-    complete.current = () => (next ? navigate(next) : close());
+    complete.current = () => {
+      if (!next) return close();
+      setPlaying(next.bookId + '.' + next.chapterId);
+      navigate(next);
+    };
   });
 
   const url = clip?.url;
   const start = clip?.start;
   const end = clip?.end;
-  const id = clip?.recording.id;
+  const recording = clip?.recording;
   useLayoutEffect(() => {
     const audio = media.current;
     if (!audio || !url || start === undefined || end === undefined) return;
@@ -134,48 +154,52 @@ function Lyrics({
       (value) => {
         if (player.current !== session) return;
         if (value === null || value === 'paused') setPlaying(false);
-        else setOffset(audio.currentTime);
       },
       (event) => {
         if (player.current === session && event === 'completed') {
-          setPlaying(true);
           complete.current();
         }
       },
     );
     player.current = session;
-    session.seek(initialPosition.current);
+    const target = narratorSeek.current;
+    narratorSeek.current = null;
+    const position =
+      target && target.recording === recording && target.passageId === passageId
+        ? target.position
+        : start;
+    setOffset(session.seek(position));
     return () => {
       player.current = null;
       session.dispose();
     };
-  }, [url, start, end, id, passageId, wholeChapter]);
+  }, [url, start, end, recording, passageId, wholeChapter]);
   useLayoutEffect(() => {
     const audio = media.current;
     if (!audio) return;
     audio.defaultPlaybackRate = speed;
     audio.playbackRate = speed;
-  }, [speed, url, id]);
+  }, [speed, url, recording]);
   useLayoutEffect(() => {
-    if (!player.current || !media.current) return;
-    if (playing && media.current.paused) player.current.toggle();
-    else if (!playing && !media.current.paused) player.current.toggle();
-  }, [playing, url, start, end, id, passageId, wholeChapter]);
+    player.current?.setPlaying(playing);
+  });
 
   const cues = clip?.cues ?? [];
-  let index = 0;
+  // A chapter may have an announcement but no verse-one timing.
+  const first = cues[0];
+  const preamble = wholeChapter && first && offset * 1000 < first.timing.start_ms;
+  let index = preamble && !first.verses.includes(1) ? -1 : 0;
   while (index + 1 < cues.length && cues[index + 1]!.timing.start_ms <= offset * 1000) index++;
-  const verses = cues[index]?.verses;
+  const verses = preamble ? [1] : cues[index]?.verses;
   function seek(value: number) {
-    setOffset(value);
-    player.current?.seek(value);
+    if (player.current) setOffset(player.current.seek(value));
   }
   function switchNarrator(choice: AudioBibleRecording) {
     const first = verses?.[0];
     const cue =
       first === undefined ? undefined : choice.cues.find((item) => item.verses.includes(first));
-    initialPosition.current = cue ? cue.timing.start_ms / 1000 : choice.start;
-    setOffset(initialPosition.current);
+    const position = cue ? cue.timing.start_ms / 1000 : choice.start;
+    narratorSeek.current = { recording: choice.recording, passageId, position };
     select(choice.recording);
   }
   return (
@@ -248,7 +272,13 @@ function LyricsText({ passageId, verses }: { passageId: string; verses?: number[
       Array.from(body.querySelectorAll('.yv-v[v]'), (el) => Number(el.getAttribute('v'))),
     );
     // Audio-only editions can supply a publisher notice instead of numbered text.
-    if (!numbers.size) return [{ number: 0, text: body.textContent }];
+    if (!numbers.size)
+      return [
+        {
+          number: 0,
+          text: Array.from(body.children, (node) => node.textContent).join(' ') || body.textContent,
+        },
+      ];
     return Array.from(numbers, (number) => ({ number, text: getCleanVerseText(body, number) }));
   }, [content]);
   return (

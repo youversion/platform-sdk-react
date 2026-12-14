@@ -751,3 +751,21 @@ it('retains a Reader preference only within its listing and falls back in retain
     }),
   );
 });
+
+it('keeps Reader playback available while a newly enabled Card refreshes its catalog', async () => {
+  const { getAudioBibles, getChapter } = stubCatalog('reader');
+  getChapter.mockResolvedValue(verseEight());
+  const reference = { passageId: 'GEN.1', versionId: 111 };
+  const { result, rerender } = renderHook(
+    (enabled: boolean) => ({
+      reader: useAudioBibleRecordings(reference, options),
+      card: useAudioBibleClip({ ...reference, passageId: 'GEN.1.8' }, { ...options, enabled }),
+    }),
+    { wrapper: createYVWrapper(), initialProps: false },
+  );
+  await waitFor(() => expect(result.current.reader.data?.active.recording.id).toBe('reader'));
+  getAudioBibles.mockResolvedValue({ data: [recording('card')], next_page_token: null });
+  rerender(true);
+  await waitFor(() => expect(result.current.card.data?.recordingId).toBe('card'));
+  expect(result.current.reader.data?.active.recording.id).toBe('reader');
+});

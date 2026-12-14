@@ -27,21 +27,18 @@ export function useAudioBibleRecordings(
   options: Options,
 ): ReturnType<typeof useApiData<{ active: AudioBibleRecording; choices: AudioBibleRecording[] }>> {
   const override = useHookOverride('useAudioBibleRecordings');
-  const reference = parseUsfmReference(passageId);
+  const reference = useMemo(() => parseUsfmReference(passageId), [passageId]);
   const queryClient = useInternalQueryClient();
   const { client, catalog, catalogKey, listing } = useAudioCatalog(
     versionId,
     !override && !!reference,
+    'readerAudioCatalog',
   );
   const timedOnly = !!reference?.verses.length;
-  const selected = useMemo(() => {
-    const rows = catalog.data;
-    if (!rows) return [];
-    const byId = new Map(rows.map((row) => [row.id, row]));
-    return selectCandidates(rows, passageId, versionId, options.select, timedOnly).flatMap(
-      (id) => byId.get(id) ?? [],
-    );
-  }, [catalog.data, passageId, versionId, options.select, timedOnly]);
+  const selected = useMemo(
+    () => selectCandidates(catalog.data, passageId, versionId, options.select, timedOnly),
+    [catalog.data, passageId, versionId, options.select, timedOnly],
+  );
   const results = useQueries(
     {
       queries: selected.map((recording) => ({
@@ -50,14 +47,11 @@ export function useAudioBibleRecordings(
           'recording',
           listing,
           recording.id,
-          passageId,
-          options.supportsHls,
+          reference?.book,
+          reference?.chapter,
         ],
-        queryFn: async () => {
-          if (!reference) return null;
-          const chapter = await client.getChapter(recording.id, reference.book, reference.chapter);
-          return chapter && resolveRecording(reference, chapter, options.supportsHls);
-        },
+        queryFn: async () =>
+          reference && client.getChapter(recording.id, reference.book, reference.chapter),
       })),
     },
     queryClient,
@@ -70,8 +64,10 @@ export function useAudioBibleRecordings(
   for (const [index, recording] of selected.entries()) {
     const result = results[index];
     if (result?.isPending && (!active || recording === options.preferred)) waiting = true;
-    if (!result?.data || result.isError) continue;
-    const choice = { ...result.data, recording };
+    if (!reference || !result?.data || result.isError) continue;
+    const clip = resolveRecording(reference, result.data, options.supportsHls);
+    if (!clip) continue;
+    const choice = { ...clip, recording };
     choices.push(choice);
     if (recording === options.preferred) {
       active = choice;
@@ -81,7 +77,9 @@ export function useAudioBibleRecordings(
   return {
     data: active && !waiting ? { active, choices } : null,
     loading: catalog.loading || waiting,
-    error: catalog.error ?? results.find((result) => result.error)?.error ?? null,
+    error:
+      catalog.error ??
+      (active || waiting ? null : (results.find((result) => result.error)?.error ?? null)),
     refetch: catalog.refetch,
   };
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AudioBibleRecording } from '@youversion/platform-react-hooks';
 import i18n from '@/i18n';
@@ -37,8 +37,8 @@ type DrawerProps = {
   pause: () => void;
 };
 
-function timerLabel(minutes: number) {
-  return new Intl.NumberFormat(i18n.language, {
+function timerLabel(minutes: number, language: string) {
+  return new Intl.NumberFormat(language, {
     style: 'unit',
     unit: minutes < 60 ? 'minute' : 'hour',
     unitDisplay: 'long',
@@ -76,6 +76,16 @@ function TransportButton({
 
 export function AudioDrawer(props: DrawerProps): ReactNode {
   const { t } = useTranslation(undefined, { i18n });
+  const language = i18n.language;
+  const timerOptions = useMemo(
+    () =>
+      [5, 10, 15, 30, 60, 120].map((minutes) => (
+        <option key={minutes} value={minutes}>
+          {timerLabel(minutes, language)}
+        </option>
+      )),
+    [language],
+  );
   const [compact, setCompact] = useState(false);
   const [timer, setTimer] = useState<{ minutes: number; deadline: number } | null>(null);
   const { pause } = props;
@@ -131,7 +141,7 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
     return ms === undefined ? undefined : () => props.seek(ms / 1000);
   }
   return (
-    <div className="yv:mx-3 yv:rounded-t-3xl yv:bg-background yv:px-5 yv:pt-3.5 yv:pb-[max(1.5rem,env(safe-area-inset-bottom))] yv:shadow-[0_0_5px_#00000014] yv:text-center yv:overflow-auto yv:shrink-0 yv:max-h-[75%]">
+    <div className="yv:mx-3 yv:rounded-t-3xl yv:bg-background yv:px-5 yv:pt-3.5 yv:pb-[max(1.5rem,env(safe-area-inset-bottom))] yv:shadow-sm yv:text-center yv:overflow-auto yv:shrink-0 yv:max-h-[75%]">
       <div className="yv:grid yv:grid-cols-[auto_minmax(0,1fr)_2.25rem] yv:items-start">
         <Button
           type="button"
@@ -163,7 +173,7 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
         <>
           <div
             dir="ltr"
-            className="yv:mx-auto yv:mt-6 yv:flex yv:max-w-[17.25rem] yv:gap-2 yv:items-center yv:justify-between"
+            className="yv:mx-auto yv:mt-6 yv:flex yv:max-w-[17.25rem] yv:gap-1 yv:items-center yv:justify-between"
           >
             {wholeChapter && (
               <TransportButton
@@ -172,7 +182,7 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
                 action={props.previousChapter}
               />
             )}
-            {verses && (
+            {(verses || !clip) && (
               <TransportButton
                 label={t('audio.previousVerse', 'Previous verse')}
                 icon={previousVerse}
@@ -180,7 +190,7 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
               />
             )}
             <div className="yv:mx-auto">{play}</div>
-            {verses && (
+            {(verses || !clip) && (
               <TransportButton
                 label={t('audio.nextVerse', 'Next verse')}
                 icon={nextVerse}
@@ -262,11 +272,7 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
                     }}
                   >
                     <option value={0}>{t('audio.sleepTimerOff')}</option>
-                    {[5, 10, 15, 30, 60, 120].map((minutes) => (
-                      <option key={minutes} value={minutes}>
-                        {timerLabel(minutes)}
-                      </option>
-                    ))}
+                    {timerOptions}
                   </select>
                 </label>
               )}
@@ -274,8 +280,10 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
           </div>
           <div className="yv:mt-3.5 yv:mb-4">
             <label className="yv:relative yv:inline-flex yv:gap-2 yv:items-center yv:border yv:border-border yv:rounded-full yv:px-3 yv:py-1 yv:text-[11px] yv:font-medium yv:focus-within:ring-2">
-              {t('audio.switchNarrator')}
-              <img className="yv:w-4 yv:dark:invert" src={chevron} alt="" />
+              <span className="yv:max-w-[12rem] yv:truncate">
+                {choices.length === 1 ? recording?.title : t('audio.switchNarrator')}
+              </span>
+              {choices.length > 1 && <img className="yv:w-4 yv:dark:invert" src={chevron} alt="" />}
               <select
                 aria-label={t('audio.switchNarrator')}
                 value={recording?.id ?? ''}

@@ -29,6 +29,13 @@ stale cached entries still revalidate on mount. Keep the `combine` callback stab
 so TanStack Query memoizes it and the returned Map stays referentially stable.
 No TanStack Query type reaches the public surface.
 
+The same batch exception applies to `useAudioBibleRecordings`. The catalog uses
+`useApiData`, then one query per retained recording resolves chapter availability.
+A slower alternative must not block playback. Chapter keys include the catalog
+listing because recording IDs are opaque to that response. The Reader and
+BibleCard have separate catalog lifetimes so mounting a card cannot restart
+the Reader's playback.
+
 The cache is memory-only. `refetch` performs exact query invalidation. Highlight
 writes stay outside this read layer, owned by the highlights machine, and refresh
 via `refetch` after the write. Reader Notes saves also use `refetch` to refresh the

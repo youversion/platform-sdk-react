@@ -33,10 +33,10 @@ export function selectCandidates(
   versionId: number,
   select: AudioBibleSelection | undefined,
   timedOnly = true,
-): string[] {
+): AudioBible[] {
   if (!catalog) return [];
-  const allowedIds = new Set(
-    catalog.filter((recording) => !timedOnly || recording.has_timings).map(({ id }) => id),
+  const allowed = new Map(
+    catalog.filter((recording) => !timedOnly || recording.has_timings).map((row) => [row.id, row]),
   );
   const selected = select
     ? select(
@@ -44,11 +44,12 @@ export function selectCandidates(
         catalog.map((recording) => ({ ...recording, bible_ids: [...recording.bible_ids] })),
       )
     : catalog;
-  const candidates = new Set<string>();
+  const candidates = new Map<string, AudioBible>();
   for (const { id } of selected) {
-    if (allowedIds.has(id)) candidates.add(id);
+    const row = allowed.get(id);
+    if (row) candidates.set(id, row);
   }
-  return [...candidates];
+  return [...candidates.values()];
 }
 
 // Even byte-identical rows can carry tokens reissued by a later listing.
@@ -61,11 +62,16 @@ type AudioCatalogResult = {
   catalog: ReturnType<typeof useApiData<AudioBible[]>>;
 };
 
-export function useAudioCatalog(versionId: number, enabled: boolean): AudioCatalogResult {
+export function useAudioCatalog(
+  versionId: number,
+  enabled: boolean,
+  scope: 'audioBibleCatalog' | 'readerAudioCatalog',
+): AudioCatalogResult {
   const keyBase = useQueryKeyBase();
   const apiClient = useApiClient();
   const client = useMemo(() => new AudioBiblesClient(apiClient), [apiClient]);
-  const catalogKey = [...keyBase, 'audioBibleCatalog', versionId];
+  // A new Card revalidates its catalog on mount. It must not replace a Reader session’s tokens.
+  const catalogKey = [...keyBase, scope, versionId];
   const catalog = useApiData<{ listing: number; rows: AudioBible[] }>(
     catalogKey,
     async (discard) => {

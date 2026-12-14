@@ -3,7 +3,12 @@ import type { ResolvedAudioBibleClip } from '@youversion/platform-react-hooks';
 type Clip = Pick<ResolvedAudioBibleClip, 'url' | 'start' | 'end'> & { wholeChapter?: boolean };
 type PlaybackEvent = 'started' | 'paused' | 'resumed' | 'completed' | 'stopped' | 'unavailable';
 
-type PlaybackSession = { seek: (seconds: number) => void; toggle: () => void; dispose: () => void };
+type PlaybackSession = {
+  setPlaying: (playing: boolean) => void;
+  seek: (seconds: number) => number;
+  toggle: () => void;
+  dispose: () => void;
+};
 
 // Native media clocks may round a seek down to the nearest audio frame.
 const seekTolerance = 0.025;
@@ -186,6 +191,7 @@ export function createBibleCardPlayback(
 
   function complete() {
     // A stream can end early even when its initial metadata looked complete.
+    // Encoded chapter duration and API duration may differ by several MP3 frames.
     if (media.currentTime + (clip.wholeChapter ? 0.25 : seekTolerance) < clip.end) unavailable();
     else finish('completed');
   }
@@ -270,8 +276,13 @@ export function createBibleCardPlayback(
     if (attempt === playbackRevision) reportPlaying();
   }
 
-  function toggle() {
-    if (phase === 'playing' || phase === 'pending') {
+  function isPlaying() {
+    return phase === 'playing' || phase === 'pending';
+  }
+
+  function setPlaying(playing: boolean) {
+    if (playing === isPlaying()) return;
+    if (!playing) {
       media.pause();
       paused();
       return;
@@ -320,11 +331,14 @@ export function createBibleCardPlayback(
   window?.addEventListener('pagehide', stop);
 
   return {
-    toggle,
+    toggle: () => setPlaying(!isPlaying()),
+    setPlaying,
     seek(seconds) {
-      if (!Number.isFinite(seconds) || seconds < clip.start || seconds >= clip.end) return;
+      // The scrubber includes its maximum, but clip bounds are exclusive.
+      seconds = Math.max(clip.start, Math.min(seconds, clip.end - 0.001));
       if (!hasPlayed) startAt = seconds;
       if (phase !== 'idle') media.currentTime = seconds;
+      return seconds;
     },
     dispose(): void {
       media.removeEventListener('seeking', handleSeek);

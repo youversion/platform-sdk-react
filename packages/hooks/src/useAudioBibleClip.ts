@@ -132,7 +132,7 @@ async function findClip(
 // refreshing the same scoped passage. Always fetch with the latest token.
 function eligibleRecordings(
   catalog: readonly AudioBible[],
-  selected: readonly string[],
+  selected: readonly AudioBible[],
   exclude: UseAudioBibleClipOptions['exclude'],
 ) {
   const byId = new Map<string, string>();
@@ -146,7 +146,7 @@ function eligibleRecordings(
   }
   const candidates: string[] = [];
   const keys: string[] = [];
-  for (const id of selected) {
+  for (const { id } of selected) {
     const identity = byId.get(id);
     const key = !identity || ambiguous.has(identity) ? 'id:' + id : identity;
     if (exclude?.some((item) => item.recordingId === id || item.recordingKey === key)) continue;
@@ -181,7 +181,7 @@ export function useAudioBibleClip(
   const reference = parseUsfmReference(passageId);
   const enabled = !override && options.enabled && !!reference?.verses.length;
   const queryClient = useInternalQueryClient();
-  const { client, catalogKey, catalog } = useAudioCatalog(versionId, enabled);
+  const { client, catalogKey, catalog } = useAudioCatalog(versionId, enabled, 'audioBibleCatalog');
   const [reconnect, retrySelection] = useReducer((count: number) => count + 1, 0);
   const { candidates, keys, attempt } = useMemo(() => {
     const selected = selectCandidates(catalog.data, passageId, versionId, options.select);

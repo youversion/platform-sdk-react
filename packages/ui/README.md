@@ -264,6 +264,9 @@ style-src-attr 'unsafe-inline';
 font-src https://fonts.gstatic.com https://cdn.youversion.com;
 ```
 
+If you enable Lyrics with `<BibleReader.Toolbar audio />`, allow `data:` in
+`img-src` for the bundled SVG playback controls.
+
 The SDK does not currently expose a CSP nonce. Applications that prohibit
 `'unsafe-inline'` must maintain matching hashes for embedded style elements and
 server-rendered style attributes (using `'unsafe-hashes'` for attributes);

@@ -105,6 +105,8 @@ test('tracks grouped cues, preserves the paused verse across drawer and narrator
   expect(await position()).toBeCloseTo(3);
   await button('Previous verse').click();
   expect(await position()).toBeCloseTo(0.64);
+  await dialog.getByRole('slider').press('End');
+  expect(await position()).toBeGreaterThan(11.9);
   await dialog.getByRole('slider').fill('7');
   await button('Collapse audio controls').click();
   await expect(dialog).toContainText('Third JHN.1');
@@ -139,9 +141,11 @@ test('tracks grouped cues, preserves the paused verse across drawer and narrator
   await page.keyboard.press('Escape');
   await dialog.getByRole('button', { name: 'Play', exact: true }).click();
   await expect.poll(() => media.evaluate((el) => !el.paused)).toBe(true);
+  const activeMedia = await media.elementHandle();
   await button('Back').click();
+  expect(await activeMedia.evaluate((el) => el.paused && !el.hasAttribute('src'))).toBe(true);
   await expect(dialog).toHaveCount(0);
-  await expect(button('Play')).toBeVisible();
+  await expect(button('Play')).toBeFocused();
 });
 
 test('keeps chapter controls during rapid navigation and continues across books only to the Bible boundary', async ({
@@ -155,10 +159,18 @@ test('keeps chapter controls during rapid navigation and continues across books 
   await expect(dialog.getByRole('heading')).toHaveText('JHN 2');
   await next.click();
   await expect(dialog).toContainText('First ACT.1');
+  const settled = page.waitForResponse((response) =>
+    response.url().endsWith('/Listener/books/JHN/chapters/2'),
+  );
   slow.resolve();
+  await (await settled).finished();
+  await expect(dialog.getByRole('heading')).toHaveText('ACT 1');
   await expect(dialog.getByRole('slider')).toHaveValue('0');
   await expect(dialog.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect
+    .poll(() => media.evaluate((el) => !el.paused && el.src.endsWith('#ListenerACT.1')))
+    .toBe(true);
   await dialog.getByRole('button', { name: 'Previous chapter' }).click();
   async function finish(passage) {
     await expect
@@ -185,6 +197,7 @@ test('ends Lyrics at the first adjacent coverage gap', async ({ page }) => {
     '2',
   );
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Change Bible book and chapter' })).toBeFocused();
 });
 
 test('replaces a wall-clock timer and pauses a pending chapter even while collapsed', async ({
@@ -197,7 +210,10 @@ test('replaces a wall-clock timer and pauses a pending chapter even while collap
   await timer.selectOption('5');
   await button('Pause').click();
   await timer.selectOption('10');
+  await dialog.getByRole('button', { name: 'Play', exact: true }).click();
   await page.clock.fastForward(301000);
+  await expect.poll(() => media.evaluate((el) => !el.paused)).toBe(true);
+  await button('Pause').click();
   await expect(timer).toHaveValue('10');
   await page.clock.fastForward(295000);
   await dialog.getByRole('button', { name: 'Play', exact: true }).click();
