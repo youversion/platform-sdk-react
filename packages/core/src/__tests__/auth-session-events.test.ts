@@ -212,12 +212,14 @@ it('uses the actual request app and host when deciding whether a denial revokes 
     },
   ]) {
     config.saveUserInfo({ id: 'reader' });
-    config.saveAuthData('lat', 'refresh', null, { userId: 'reader', scope: 'read_notes' });
+    config.saveAuthData('access-token', 'refresh', null, { userId: 'reader', scope: 'read_notes' });
     const api = new ApiClient(settings);
     if (mutate) Object.assign(api.config, { appKey: 'session-app', apiHost: config.apiHost });
     expect(await new NotesClient(api).getNotes().catch(getHttpStatus)).toBe(403);
     expect(requests.at(-1)).toEqual({ appKey, host });
-    expect(config.getOAuthAccessToken('reader', 'read_notes')).toBe(retainsGrant ? 'lat' : null);
+    expect(config.getOAuthAccessToken('reader', 'read_notes')).toBe(
+      retainsGrant ? 'access-token' : null,
+    );
   }
 });
 
@@ -229,7 +231,10 @@ it('preserves a new same-token grant when an earlier initialization refresh fail
   config.appKey = 'session-app';
   config.saveUserInfo({ id: 'reader' });
   const authorize = () =>
-    config.saveAuthData('lat', 'refresh', new Date(0), { userId: 'reader', scope: 'read_notes' });
+    config.saveAuthData('access-token', 'refresh', new Date(0), {
+      userId: 'reader',
+      scope: 'read_notes',
+    });
   authorize();
   const pending = deferred<void>();
   server.use(
@@ -249,5 +254,5 @@ it('preserves a new same-token grant when an earlier initialization refresh fail
   authorize();
   pending.resolve();
   expect(await refresh).toBe(false);
-  expect(config.getOAuthAccessToken('reader', 'read_notes')).toBe('lat');
+  expect(config.getOAuthAccessToken('reader', 'read_notes')).toBe('access-token');
 });
