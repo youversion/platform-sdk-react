@@ -56,8 +56,15 @@ type CachedClip = { clip: ResolvedAudioBibleClip; index: number };
 
 // Observers share one query. Track which listing its last request actually
 // used so a second card cannot cancel a refresh that already has fresh IDs.
-type ClipRequest = { tokens: string; keys: readonly string[]; index: number };
+type ClipRequest = {
+  tokens: string;
+  keys: readonly string[];
+  index: number;
+  denied: Set<string>;
+};
 const requests = new WeakMap<object, ClipRequest>();
+// Carry denials only into the replacement read. A later refresh may regain access.
+const restarts = new WeakMap<object, Set<string>>();
 
 async function findClip(
   client: AudioBiblesClient,
@@ -66,7 +73,7 @@ async function findClip(
   supportsHls: boolean,
   cached: CachedClip | null,
   discard: () => void,
-  denyChapter: (index: number) => void,
+  denyChapter: (denied: string) => void,
   request: ClipRequest,
   isActive: () => boolean,
 ): Promise<CachedClip | null> {
@@ -83,6 +90,11 @@ async function findClip(
   }
   let cachedFailure: Error | undefined;
   for (const [index, id] of candidates.entries()) {
+    const key = request.keys[index] ?? 'id:' + id;
+    if (request.denied.has(key)) {
+      markUnavailable(index, id);
+      continue;
+    }
     request.index = index;
     let chapter: AudioBibleChapter | null;
     try {
@@ -93,8 +105,9 @@ async function findClip(
         error instanceof Error ? error : new Error('Audio Bible chapter request failed');
       if (getHttpStatus(failure) === 403) {
         denial ??= failure;
+        request.denied.add(key);
         markUnavailable(index, id);
-        denyChapter(index);
+        denyChapter(key);
       } else if (index === cached?.index) cachedFailure = failure;
       firstFailure ??= failure;
       continue;
@@ -225,25 +238,40 @@ export function useAudioBibleClip(
     (discard, cached, getSignal) => {
       if (!reference) return Promise.resolve(null);
       const query = queryClient.getQueryCache().find({ queryKey: clipKey, exact: true });
-      const request = { tokens, keys, index: 0 };
-      if (query) requests.set(query, request);
+      const request = {
+        tokens,
+        keys,
+        index: 0,
+        denied: (query && restarts.get(query)) ?? new Set<string>(),
+      };
+      if (query) {
+        restarts.delete(query);
+        requests.set(query, request);
+      }
       const signal = getSignal();
       const isActive = () => !signal.aborted && !!query?.isActive();
-      function denyChapter(index: number) {
+      function denyChapter(denied: string) {
         // A chapter denial applies to the same recording across host selections.
         // Cancel stale reads before they can restore a withdrawn chapter.
         for (const other of queryClient.getQueryCache().findAll({ queryKey: chapterKey })) {
           if (other === query) continue;
           const lookup = requests.get(other);
-          if (!lookup) continue;
+          if (!lookup?.keys.includes(denied)) continue;
           const key = other.queryKey;
           const data = queryClient.getQueryData<CachedClip | null>(key);
-          const denied = keys[index];
-          const pending =
-            other.state.fetchStatus === 'fetching' && lookup.keys[lookup.index] === denied;
-          if (pending) void queryClient.cancelQueries({ queryKey: key, exact: true });
-          if (data ? lookup.keys[data.index] === denied : pending)
-            queryClient.setQueryData(key, null);
+          const fetching = other.state.fetchStatus === 'fetching';
+          const pending = fetching && lookup.keys[lookup.index] === denied;
+          const withdrawn = data && lookup.keys[data.index] === denied;
+          // An unrelated in-flight read can continue, skipping this recording.
+          if (fetching || withdrawn) lookup.denied.add(denied);
+          if (!pending && !withdrawn) continue;
+          const filters = { queryKey: key, exact: true };
+          if (pending) void queryClient.cancelQueries(filters);
+          if (withdrawn || !data) queryClient.setQueryData(key, null);
+          if ((fetching && !pending) || !other.isActive()) continue;
+          if (!lookup.keys.some((candidate) => !lookup.denied.has(candidate))) continue;
+          restarts.set(other, lookup.denied);
+          void queryClient.refetchQueries(filters);
         }
       }
       return findClip(

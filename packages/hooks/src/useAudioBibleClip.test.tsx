@@ -537,19 +537,21 @@ it('keeps a cached fallback on its transient error when a different recording is
 });
 
 it.each(['settled', 'pending'])(
-  'withdraws a %s recording across other selections on chapter denial',
+  'replaces a %s recording with an allowed fallback when another selection denies access',
   async (state) => {
     const { getAudioBibles, getChapter } = stubAudioClient();
     const denied = Object.assign(new Error('Forbidden'), { status: 403 });
     const verse = chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]);
     const pending = Promise.withResolvers<AudioBibleChapter>();
+    const fallback = Promise.withResolvers<AudioBibleChapter>();
     getAudioBibles.mockResolvedValue({
       data: [recording('a'), recording('b')],
       next_page_token: null,
     });
     getChapter
       .mockReturnValueOnce(state === 'pending' ? pending.promise : Promise.resolve(verse))
-      .mockRejectedValueOnce(denied);
+      .mockRejectedValueOnce(denied)
+      .mockReturnValueOnce(fallback.promise);
     const ref = { passageId: 'GEN.1.8', versionId: 111 };
     const { result, rerender } = renderHook(
       (enabled: boolean) => ({
@@ -571,8 +573,20 @@ it.each(['settled', 'pending'])(
       pending.resolve(verse);
       await pending.promise;
     });
-    await waitFor(() => expect(result.current.first.loading).toBe(false));
+    await waitFor(() => expect(getChapter.mock.calls.map(([id]) => id)).toEqual(['a', 'a', 'b']));
     expect(result.current.first.data).toBeNull();
+    expect(result.current.first.loading).toBe(true);
+    fallback.resolve(verse);
+    await waitFor(() => expect(result.current.first.data?.recordingId).toBe('b'));
+    expect(result.current.first.loading).toBe(false);
+    expect(result.current.second.data).toBeNull();
+    expect(result.current.second.error).toBe(denied);
+
+    // An explicit refresh can regain access to the preferred recording.
+    getChapter.mockResolvedValueOnce(verse);
+    act(() => result.current.first.refetch());
+    await waitFor(() => expect(result.current.first.data?.recordingId).toBe('a'));
+    expect(getChapter.mock.calls.map(([id]) => id)).toEqual(['a', 'a', 'b', 'a']);
   },
 );
 
