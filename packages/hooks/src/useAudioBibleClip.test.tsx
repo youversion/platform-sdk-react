@@ -545,8 +545,10 @@ it.each([
   ['pending', 403],
   ['settled', 404],
   ['pending', 404],
+  ['settled', 200],
+  ['pending', 200],
 ] as const)(
-  'replaces a %s recording when another selection receives a %i',
+  'replaces a %s recording when another selection loses coverage (HTTP %i)',
   async (state, status) => {
     const { getChapter } = stubCatalog('a', 'b');
     const denied = status === 403 ? forbidden() : null;
@@ -557,7 +559,7 @@ it.each([
       .mockReturnValueOnce(state === 'pending' ? pending.promise : Promise.resolve(verse))
       .mockImplementationOnce(async () => {
         if (denied) throw denied;
-        return null;
+        return status === 200 ? chapter(null) : null;
       })
       .mockReturnValueOnce(fallback.promise);
     const { result, rerender } = renderSelections('a');
@@ -589,6 +591,37 @@ it.each([
     expect(requestedIds(getChapter)).toEqual(['a', 'a', 'b', 'a']);
   },
 );
+
+it('limits missing timings to the same passage and playback capability', async () => {
+  const { getChapter } = stubCatalog('a');
+  const eight = { passageId: 'GEN.1.8', versionId: 111 };
+  const nine = { passageId: 'GEN.1.9', versionId: 111 };
+  getChapter.mockResolvedValue(
+    chapter([
+      { passage_id: eight.passageId, start_ms: 1000, end_ms: 3000 },
+      { passage_id: nine.passageId, start_ms: 3000, end_ms: 5000 },
+    ]),
+  );
+  const { result, rerender } = renderHook(
+    (enabled: boolean) => ({
+      hls: useAudioBibleClip(eight, { ...options, supportsHls: true }),
+      other: useAudioBibleClip(nine, options),
+      missing: useAudioBibleClip(eight, { ...options, enabled }),
+    }),
+    { wrapper: createYVWrapper(), initialProps: false },
+  );
+  await waitFor(() => {
+    expect(result.current.hls.data?.recordingId).toBe('a');
+    expect(result.current.other.data?.recordingId).toBe('a');
+  });
+  getChapter.mockResolvedValue(chapter(null));
+  rerender(true);
+  await waitFor(() => expect(getChapter).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(result.current.missing.loading).toBe(false));
+  expect(result.current.missing.data).toBeNull();
+  expect(result.current.hls.data?.withdrawal?.aborted).toBe(false);
+  expect(result.current.other.data?.withdrawal?.aborted).toBe(false);
+});
 
 it('stops searching for alternatives when the last subscriber leaves', async () => {
   const { getChapter } = stubCatalog('a', 'b');
