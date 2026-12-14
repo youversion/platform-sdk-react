@@ -598,13 +598,22 @@ export const StylingFocusDismissalAndRapidReopen: Story = {
       hostileStyle.remove();
     }
 
+    // WebKit can finish the exit before userEvent.click returns. Hold only the
+    // closing animation until we have verified the panel is still in the top layer.
+    exitAnimationStyle.textContent = `
+      [data-slot='popover-content'][data-state='closed'] {
+        animation-play-state: paused !important;
+      }
+    `;
     const dismissOutsideKeepsOutsideFocus = async (dismissedPanel: HTMLElement) => {
+      root.append(exitAnimationStyle);
       await userEvent.click(outsideControl);
       await waitFor(async () => {
         await expect(dismissedPanel).toHaveAttribute('data-state', 'closed');
         await expect(topLayer).toContainElement(dismissedPanel);
         await expect(topLayer.matches(':popover-open')).toBe(true);
       });
+      exitAnimationStyle.remove();
       await new Promise<void>((resolve) => panelWindow.requestAnimationFrame(() => resolve()));
       await expect(canvasElement.ownerDocument.activeElement).toBe(outsideControl);
       await waitFor(async () => {
