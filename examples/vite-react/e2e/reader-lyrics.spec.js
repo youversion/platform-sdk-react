@@ -1,4 +1,5 @@
 import { expect, test } from 'playwright/test';
+import { bibleVersion, catalogRow } from './audio-fixtures.js';
 import { silentAudio } from './silent-audio.js';
 
 async function openLyrics(page, { hold, gap, broken, booksReady } = {}) {
@@ -23,17 +24,7 @@ async function openLyrics(page, { hold, gap, broken, booksReady } = {}) {
       await booksReady;
       return reply({ data: books, total_size: 2 });
     }
-    if (path === '/v1/bibles/3034')
-      return reply({
-        id: 3034,
-        title: 'Berean Standard Bible',
-        localized_title: 'Berean Standard Bible',
-        abbreviation: 'BSB',
-        localized_abbreviation: 'BSB',
-        books: ['JHN', 'ACT'],
-        language_tag: 'en',
-        youversion_deep_link: 'https://bible.com/versions/3034',
-      });
+    if (path === '/v1/bibles/3034') return reply(bibleVersion(3034, { books: ['JHN', 'ACT'] }));
     if (path.includes('/passages/')) {
       const id = path.split('/').at(-1);
       if (id === 'ACT.INTRO')
@@ -48,16 +39,13 @@ async function openLyrics(page, { hold, gap, broken, booksReady } = {}) {
     }
     if (path === '/v1/audio-bibles')
       return reply({
-        data: ['Listener', 'Alternate', 'Untimed'].map((id) => ({
-          id,
-          title: id,
-          has_timings: id !== 'Untimed',
-          copyright: 'Complete attribution for ' + id,
-          organization_id: null,
-          dramatized: false,
-          bible_ids: [3034],
-          language_tag: 'en',
-        })),
+        data: ['Listener', 'Alternate', 'Untimed'].map((id) =>
+          catalogRow(id, {
+            has_timings: id !== 'Untimed',
+            copyright: 'Complete attribution for ' + id,
+            bible_ids: [3034],
+          }),
+        ),
         total_size: 3,
       });
     const match = path.match(/audio-bibles\/(.+)\/books\/(.+)\/chapters\/(.+)/);
@@ -100,13 +88,13 @@ async function openLyrics(page, { hold, gap, broken, booksReady } = {}) {
   const dialog = page.getByRole('dialog');
   const media = dialog.locator('audio');
   await expect.poll(() => media.evaluate((el) => !el.paused && el.currentTime > 0)).toBe(true);
-  return { dialog, media, button };
+  return { dialog, media, button, play: dialog.getByRole('button', { name: 'Play', exact: true }) };
 }
 
 test('tracks grouped cues, preserves the paused verse across drawer and narrator changes, and exits on Back', async ({
   page,
 }) => {
-  const { dialog, media, button } = await openLyrics(page);
+  const { dialog, media, button, play } = await openLyrics(page);
   await button('Pause').click();
   const position = () => media.evaluate((el) => el.currentTime);
   // YPE-6873: the Listener’s Bible NIV John 1 cue starts after the asset.
@@ -124,7 +112,7 @@ test('tracks grouped cues, preserves the paused verse across drawer and narrator
   await dialog.getByRole('slider').fill('7');
   await button('Collapse audio controls').click();
   await expect(dialog).toContainText('Third JHN.1');
-  await expect(dialog.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await expect(play).toBeVisible();
   await button('Expand audio controls').click();
   expect(await position()).toBeCloseTo(7);
   const picker = dialog.getByRole('combobox', { name: 'Switch Narrator' });
@@ -132,7 +120,7 @@ test('tracks grouped cues, preserves the paused verse across drawer and narrator
   await picker.selectOption('Alternate');
   await expect(dialog.getByRole('slider')).toHaveValue('4');
   expect(await media.evaluate((el) => el.paused)).toBe(true);
-  await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+  await play.click();
   await expect.poll(() => media.evaluate((el) => el.currentTime)).toBeGreaterThanOrEqual(4);
   await picker.selectOption('Listener');
   await expect
@@ -155,7 +143,7 @@ test('tracks grouped cues, preserves the paused verse across drawer and narrator
   ).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog.getByRole('button', { name: /Complete attribution/ })).toBeFocused();
-  await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+  await play.click();
   await expect.poll(() => media.evaluate((el) => !el.paused)).toBe(true);
   const activeMedia = await media.elementHandle();
   await button('Back').click();
@@ -168,7 +156,7 @@ test('keeps chapter controls during rapid navigation and continues across books 
   page,
 }) => {
   const slow = Promise.withResolvers();
-  const { button, media, dialog } = await openLyrics(page, { hold: slow.promise });
+  const { button, media, dialog, play } = await openLyrics(page, { hold: slow.promise });
   await button('Pause').click();
   const next = dialog.getByRole('button', { name: 'Next chapter' });
   const requested = page.waitForRequest('**/Listener/books/JHN/chapters/2');
@@ -184,8 +172,8 @@ test('keeps chapter controls during rapid navigation and continues across books 
   await (await settled).finished();
   await expect(dialog.getByRole('heading')).toHaveText('ACT INTRO');
   await expect(dialog.getByRole('slider')).toHaveValue('0');
-  await expect(dialog.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(play).toBeVisible();
+  await play.click();
   await expect
     .poll(() => media.evaluate((el) => !el.paused && el.src.endsWith('#ListenerACT.INTRO')))
     .toBe(true);
@@ -207,7 +195,7 @@ test('keeps chapter controls during rapid navigation and continues across books 
   await expect(dialog).toContainText('First ACT.1');
   await button('Next verse').click();
   await expect(dialog).toContainText('Second ACT.1');
-  await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+  await play.click();
   await finish('ACT.1');
   await expect(next).toBeDisabled();
   await finish('ACT.2');
@@ -216,7 +204,10 @@ test('keeps chapter controls during rapid navigation and continues across books 
 
 test('ends Lyrics at the first adjacent coverage gap', async ({ page }) => {
   const books = Promise.withResolvers();
-  const { media, dialog } = await openLyrics(page, { gap: 'JHN.2', booksReady: books.promise });
+  const { media, dialog, play } = await openLyrics(page, {
+    gap: 'JHN.2',
+    booksReady: books.promise,
+  });
   await media.evaluate(
     (el) =>
       new Promise((resolve) => {
@@ -225,7 +216,7 @@ test('ends Lyrics at the first adjacent coverage gap', async ({ page }) => {
       }),
   );
   // A pending book index is not the end of the Bible.
-  await expect(dialog.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await expect(play).toBeVisible();
   books.resolve();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change Bible book and chapter' })).toContainText(
@@ -240,18 +231,18 @@ test('replaces a wall-clock timer and pauses a pending chapter even while collap
 }) => {
   const slow = Promise.withResolvers();
   await page.clock.install();
-  const { button, media, dialog } = await openLyrics(page, { hold: slow.promise });
+  const { button, media, dialog, play } = await openLyrics(page, { hold: slow.promise });
   const timer = dialog.getByRole('combobox', { name: 'Sleep Timer' });
   await timer.selectOption('5');
   await button('Pause').click();
   await timer.selectOption('10');
-  await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+  await play.click();
   await page.clock.fastForward(301000);
   await expect.poll(() => media.evaluate((el) => !el.paused)).toBe(true);
   await button('Pause').click();
   await expect(timer).toHaveValue('10');
   await page.clock.fastForward(295000);
-  await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+  await play.click();
   const requested = page.waitForRequest('**/Listener/books/JHN/chapters/2');
   await dialog.getByRole('button', { name: 'Next chapter' }).click();
   await requested;
@@ -262,7 +253,7 @@ test('replaces a wall-clock timer and pauses a pending chapter even while collap
   await button('Expand audio controls').click();
   await expect(timer).toHaveValue('0');
   await expect(dialog.getByRole('slider')).toBeEnabled();
-  await expect(dialog.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await expect(play).toBeVisible();
   // Pausing an already started chapter would leave its source attached.
   expect(await media.evaluate((el) => el.paused && !el.hasAttribute('src'))).toBe(true);
 });

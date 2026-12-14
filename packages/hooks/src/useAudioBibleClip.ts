@@ -16,6 +16,7 @@ import { useAudioCatalog, selectCandidates, recordingKeys } from './internal/use
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
 import { useHookOverride } from './useHookOverride';
 import { useApiData } from './useApiData';
+import type { UseQueryResult } from './useQueryResult';
 
 export type ResolvedAudioBibleClip = AudioBibleClip &
   Readonly<{
@@ -160,7 +161,7 @@ export type UseAudioBibleClipOptions = {
   activeClip?: ResolvedAudioBibleClip | null;
 };
 
-export type UseAudioBibleClipResult = ReturnType<typeof useApiData<ResolvedAudioBibleClip | null>>;
+export type UseAudioBibleClipResult = UseQueryResult<ResolvedAudioBibleClip>;
 
 /** Resolves a playable clip for a verse or verse range using the app's Audio Bible catalog. */
 export function useAudioBibleClip(

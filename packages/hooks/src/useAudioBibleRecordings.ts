@@ -7,8 +7,8 @@ import type { AudioBibleReference, AudioBibleSelection } from './useAudioBibleCl
 import { useInternalQueryClient } from './internal/QueryClientContext';
 import { recordingKeys, selectCandidates, useAudioCatalog } from './internal/useAudioCatalog';
 import { resolveRecording } from './internal/audio-bible-clip';
-import type { useApiData } from './useApiData';
 import { useHookOverride } from './useHookOverride';
+import type { UseQueryResult } from './useQueryResult';
 
 export type AudioBibleRecording = NonNullable<ReturnType<typeof resolveRecording>> & {
   recording: AudioBible;
@@ -29,7 +29,7 @@ type Options = {
 export function useAudioBibleRecordings(
   { passageId, versionId }: AudioBibleReference,
   options: Options,
-): ReturnType<typeof useApiData<{ active: AudioBibleRecording; choices: AudioBibleRecording[] }>> {
+): UseQueryResult<{ active: AudioBibleRecording; choices: AudioBibleRecording[] }> {
   const override = useHookOverride('useAudioBibleRecordings');
   const reference = useMemo(() => {
     // Reader adjacency includes book introductions outside numeric USFM grammar.

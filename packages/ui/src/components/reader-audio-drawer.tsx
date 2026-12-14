@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AudioBibleRecording } from '@youversion/platform-react-hooks';
 import i18n from '@/i18n';
@@ -75,24 +75,32 @@ function TransportButton({
   );
 }
 
-export function AudioDrawer(props: DrawerProps): ReactNode {
+export function AudioDrawer({
+  clip,
+  choices,
+  select,
+  title,
+  version,
+  playing,
+  toggle,
+  speed,
+  setSpeed,
+  position,
+  seek,
+  verses,
+  previousVerse,
+  nextVerse,
+  previousChapter,
+  nextChapter,
+  wholeChapter,
+  timerMinutes,
+  setTimerMinutes,
+}: DrawerProps): ReactNode {
   const { t } = useTranslation(undefined, { i18n });
-  const language = i18n.language;
-  const timerOptions = useMemo(
-    () =>
-      [5, 10, 15, 30, 60, 120].map((minutes) => (
-        <option key={minutes} value={minutes}>
-          {timerLabel(minutes, language)}
-        </option>
-      )),
-    [language],
-  );
   const [compact, setCompact] = useState(false);
-  const { timerMinutes, setTimerMinutes } = props;
   const attribution = useRef<HTMLButtonElement>(null);
   const [showDetails, setShowDetails] = useState(false);
   const { background } = useBibleReaderContext();
-  const { clip, choices, playing, position, verses, wholeChapter } = props;
   const recording = clip?.recording;
   const duration = clip ? clip.end - clip.start : 0;
   const elapsed = clip ? Math.max(0, Math.min(duration, position - clip.start)) : 0;
@@ -108,7 +116,7 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
           : 'yv:size-[59px] yv:bg-foreground yv:text-background yv:shadow-sm',
       )}
       aria-label={playing ? t('audio.pause', 'Pause') : t('audio.play', 'Play')}
-      onClick={props.toggle}
+      onClick={toggle}
     >
       {!playing ? (
         <PlayIcon />
@@ -149,10 +157,8 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
           />
         </Button>
         <div className="yv:pt-2">
-          {props.title}
-          <p className="yv:text-[11px] yv:font-bold yv:text-muted-foreground yv:mt-1">
-            {props.version}
-          </p>
+          {title}
+          <p className="yv:text-[11px] yv:font-bold yv:text-muted-foreground yv:mt-1">{version}</p>
         </div>
         {compact && play}
       </div>
@@ -166,14 +172,14 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
               <TransportButton
                 label={t('previousChapterAriaLabel')}
                 icon={previousChapterIcon}
-                action={props.previousChapter}
+                action={previousChapter}
               />
             )}
             {(verses || !clip) && (
               <TransportButton
                 label={t('audio.previousVerse', 'Previous verse')}
                 icon={previousVerseIcon}
-                action={props.previousVerse}
+                action={previousVerse}
               />
             )}
             <div className="yv:mx-auto">{play}</div>
@@ -181,14 +187,14 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
               <TransportButton
                 label={t('audio.nextVerse', 'Next verse')}
                 icon={nextVerseIcon}
-                action={props.nextVerse}
+                action={nextVerse}
               />
             )}
             {wholeChapter && (
               <TransportButton
                 label={t('nextChapterAriaLabel')}
                 icon={nextChapterIcon}
-                action={props.nextChapter}
+                action={nextChapter}
                 flip
               />
             )}
@@ -207,12 +213,12 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
             </div>
             <div className="yv:flex yv:items-center yv:gap-2">
               <label className="yv:relative yv:font-bold yv:text-xs yv:size-9 yv:grid yv:place-items-center yv:focus-within:ring-2">
-                {props.speed}×
+                {speed}×
                 <select
                   aria-label={t('audio.playbackSpeed', 'Playback speed')}
                   className="yv:absolute yv:inset-0 yv:w-full yv:opacity-0 yv:cursor-pointer"
-                  value={props.speed}
-                  onChange={(event) => props.setSpeed(Number(event.target.value))}
+                  value={speed}
+                  onChange={(event) => setSpeed(Number(event.target.value))}
                 >
                   {[0.75, 1, 1.25, 1.5, 2].map((rate) => (
                     <option key={rate} value={rate}>
@@ -232,7 +238,7 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
                 aria-label={t('audio.progress', 'Playback progress')}
                 className="yv:min-w-0 yv:flex-1 yv:accent-foreground yv:cursor-pointer"
                 onChange={(event) => {
-                  if (clip) props.seek(clip.start + event.target.valueAsNumber);
+                  if (clip) seek(clip.start + event.target.valueAsNumber);
                 }}
               />
               <span>-{clock(duration - elapsed)}</span>
@@ -250,7 +256,11 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
                     onChange={(event) => setTimerMinutes(Number(event.target.value))}
                   >
                     <option value={0}>{t('audio.sleepTimerOff')}</option>
-                    {timerOptions}
+                    {[5, 10, 15, 30, 60, 120].map((minutes) => (
+                      <option key={minutes} value={minutes}>
+                        {timerLabel(minutes, i18n.language)}
+                      </option>
+                    ))}
                   </select>
                 </label>
               )}
@@ -269,7 +279,7 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
                 className="yv:absolute yv:inset-0 yv:w-full yv:opacity-0 yv:cursor-pointer"
                 onChange={(event) => {
                   const choice = choices.find((item) => item.recording.id === event.target.value);
-                  if (choice) props.select(choice);
+                  if (choice) select(choice);
                 }}
               >
                 {choices.map(({ recording: row }) => (

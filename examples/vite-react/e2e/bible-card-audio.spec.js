@@ -1,5 +1,6 @@
 import { expect, test } from 'playwright/test';
 
+import { bibleVersion, catalogRow } from './audio-fixtures.js';
 import { silentAudio } from './silent-audio.js';
 
 async function mockBibleCard(context, recordings = ['narrator']) {
@@ -7,16 +8,7 @@ async function mockBibleCard(context, recordings = ['narrator']) {
   await context.route('**/v1/audio-bibles**', (route) =>
     route.fulfill({
       json: {
-        data: recordings.map((id) => ({
-          id,
-          title: 'NIV',
-          dramatized: false,
-          has_timings: true,
-          copyright: null,
-          organization_id: null,
-          bible_ids: [111],
-          language_tag: 'en',
-        })),
+        data: recordings.map((id) => catalogRow(id, { title: 'NIV', bible_ids: [111] })),
         total_size: recordings.length,
       },
     }),
@@ -49,20 +41,11 @@ async function mockBibleCard(context, recordings = ['narrator']) {
       });
     }
     if (path === '/v1/bibles/111' || path === '/v1/bibles/3034') {
-      const niv = path.endsWith('/111');
-      const title = niv ? 'New International Version' : 'Berean Standard Bible';
-      const abbreviation = niv ? 'NIV' : 'BSB';
+      const books = ['GEN', 'JHN'];
       return route.fulfill({
-        json: {
-          id: niv ? 111 : 3034,
-          title,
-          abbreviation,
-          localized_title: title,
-          localized_abbreviation: abbreviation,
-          books: ['GEN', 'JHN'],
-          language_tag: 'en',
-          youversion_deep_link: 'https://bible.com/versions/' + (niv ? 111 : 3034),
-        },
+        json: path.endsWith('/111')
+          ? bibleVersion(111, { title: 'New International Version', abbreviation: 'NIV', books })
+          : bibleVersion(3034, { books }),
       });
     }
     return route.fulfill({ status: 404, json: {} });
