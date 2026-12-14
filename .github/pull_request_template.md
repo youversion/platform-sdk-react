@@ -19,7 +19,15 @@ Delete this section for changes without a visible UI effect.
 
 ## Summary
 
-<!-- Link the ticket if applicable. Keep ticket keys out of the PR title. Add technical details and tradeoffs here without repeating the introduction. -->
+<!-- Add technical details and tradeoffs here without repeating the introduction. -->
+
+## Related resources
+
+<!--
+Link the Jira ticket first if there is one. Use the ticket key as the link text and keep it out of the PR title.
+Add links that help reviewers understand the change, such as a Figma design, related PR or architecture decision. Say what each link explains.
+Delete this section if there are no relevant links.
+-->
 
 ## Verification
 
