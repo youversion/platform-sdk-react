@@ -104,6 +104,7 @@ export function BibleCardAudio({
 
   return (
     <AudioControl
+      key={clip.selectionKey}
       buttonRef={buttonRef}
       clip={clip}
       options={options}
@@ -134,10 +135,13 @@ function AudioControl({
   const callbacks = useRef({ options, onUnavailable });
   // A refresh can rotate the URL or prefer another narrator mid-verse.
   // Only interrupt playback if the lookup confirmed this source is unavailable.
-  const [playing, setPlaying] = useState<{ clip: ResolvedAudioBibleClip; progress: number } | null>(
-    null,
-  );
-  const active = playing?.clip;
+  const [sessionState, setSessionState] = useState<{
+    clip: ResolvedAudioBibleClip;
+    progress: number | 'paused';
+  } | null>(null);
+  const active = sessionState?.clip;
+  const progress = sessionState?.progress;
+  const playing = progress !== undefined && progress !== 'paused';
   const { url, start, end, recordingId } =
     active && !clip.unavailableRecordingIds?.includes(active.recordingId) ? active : clip;
 
@@ -151,7 +155,7 @@ function AudioControl({
     const playback = createBibleCardPlayback(
       media.current,
       source,
-      (progress) => setPlaying(progress === null ? null : { clip: source, progress }),
+      (value) => setSessionState(value === null ? null : { clip: source, progress: value }),
       (event) => {
         switch (event) {
           case 'started':
@@ -204,7 +208,7 @@ function AudioControl({
         )}
         {playing && (
           <AudioProgressRing
-            progress={playing.progress}
+            progress={progress}
             color={options.progressColor}
             trackColor={options.progressTrackColor}
           />
@@ -215,7 +219,7 @@ function AudioControl({
           className="yv:sr-only"
           aria-label={t('audio.progress', 'Playback progress')}
           max={100}
-          value={playing.progress}
+          value={progress}
         />
       )}
     </>

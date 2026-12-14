@@ -354,7 +354,7 @@ it('reselects on refresh, skips excluded chapters and keeps the selected clip on
   select.mockReturnValue([first]);
   act(() => result.current.refetch());
   await waitFor(() =>
-    expect(result.current.data).toEqual({ recordingId: 'first', url, start: 0, end: 4.5 }),
+    expect(result.current.data).toMatchObject({ recordingId: 'first', url, start: 0, end: 4.5 }),
   );
 
   select.mockReturnValue([recording('unknown'), next]);
@@ -385,7 +385,7 @@ it('selects across catalog pages and tries each retained recording once in host 
   const select = vi.fn(() => [partial, partial, complete]);
   const { result } = renderClip(reference.passageId, select);
   await waitFor(() =>
-    expect(result.current.data).toEqual({
+    expect(result.current.data).toMatchObject({
       recordingId: 'complete',
       url,
       start: 1,
@@ -441,14 +441,182 @@ it('keeps catalog order for other consumers and skips untimed recordings after s
   ];
   getAudioBibles.mockResolvedValue({ data: catalog, next_page_token: null });
   getChapter.mockResolvedValue(chapter([{ passage_id: 'GEN.1.1', start_ms: 0, end_ms: 4000 }]));
-  const reverse: AudioBibleSelection = (_, recordings) => Array.prototype.reverse.call(recordings);
+  const reverse: AudioBibleSelection = (_, recordings) => {
+    recordings[0]?.bible_ids.pop();
+    return Array.prototype.reverse.call(recordings);
+  };
   const { result, rerender } = renderHook(
     ({ select }: { select?: AudioBibleSelection }) =>
       useAudioBibleClip({ passageId: 'GEN.1.1', versionId: 111 }, { ...options, select }),
     { wrapper: createYVWrapper(), initialProps: { select: reverse } },
   );
   await waitFor(() => expect(result.current.data?.recordingId).toBe('second'));
-  rerender({ select: (_, recordings) => recordings });
+  rerender({ select: (_, recordings) => recordings.filter((row) => row.bible_ids.includes(111)) });
   await waitFor(() => expect(result.current.data?.recordingId).toBe('first'));
   expect(getChapter.mock.calls.map(([id]) => id)).toEqual(['second', 'first']);
+});
+
+it('reports a chapter retry through the catalog and chapter stages only for a failed read', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  const listing = { data: [recording('a')], next_page_token: null };
+  const catalog = Promise.withResolvers<typeof listing>();
+  const verse = chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]);
+  const pending = Promise.withResolvers<AudioBibleChapter>();
+  const failure = new Error('Chapter unavailable');
+  getAudioBibles
+    .mockResolvedValueOnce(listing)
+    .mockReturnValueOnce(catalog.promise)
+    .mockResolvedValue(listing);
+  getChapter
+    .mockRejectedValueOnce(failure)
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValue(verse);
+  const { result } = renderClip('GEN.1.8');
+  await waitFor(() => expect(result.current.error).toBe(failure));
+  act(() => result.current.refetch());
+  await waitFor(() => expect(result.current.loading).toBe(true));
+  expect(getChapter).toHaveBeenCalledTimes(1);
+  catalog.resolve(listing);
+  await waitFor(() => expect(getChapter).toHaveBeenCalledTimes(2));
+  expect(result.current.loading).toBe(true);
+  pending.resolve(verse);
+  await waitFor(() => expect(result.current.data?.recordingId).toBe('a'));
+  expect(result.current.loading).toBe(false);
+  act(() => result.current.refetch());
+  await waitFor(() => expect(getChapter).toHaveBeenCalledTimes(3));
+  expect(result.current.loading).toBe(false);
+});
+
+it('keeps the same narrator during a listing rotation', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  const first = recording('a');
+  const other = recording('other');
+  const rotated = { ...first, id: 'b' };
+  const verse = chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]);
+  const pending = Promise.withResolvers<AudioBibleChapter>();
+  getAudioBibles
+    .mockResolvedValueOnce({ data: [first, other], next_page_token: null })
+    .mockResolvedValue({ data: [rotated, other], next_page_token: null });
+  const stale = Promise.withResolvers<AudioBibleChapter>();
+  getChapter
+    .mockResolvedValueOnce(verse)
+    .mockImplementation(async (id) => (id === 'b' ? pending.promise : stale.promise));
+  const view = render(<Clip />, { wrapper: createYVWrapper() });
+  await view.findByText('a 3');
+  view.rerender(twoClips);
+  await waitFor(() => expect(getChapter).toHaveBeenCalledWith('b', 'GEN', '1'));
+  expect(view.getAllByText(/^[ab] 3/).length).toBeGreaterThan(0);
+  pending.resolve(verse);
+  await waitFor(() => expect(view.getAllByText('b 3')).toHaveLength(2));
+  await act(async () => {
+    stale.resolve(verse);
+    await stale.promise;
+  });
+  expect(view.getAllByText('b 3')).toHaveLength(2);
+  expect(getChapter.mock.calls.filter(([id]) => id === 'b')).toHaveLength(1);
+});
+
+it('keeps a cached fallback on its transient error when a different recording is denied', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  const denied = Object.assign(new Error('Forbidden'), { status: 403 });
+  const offline = new Error('Offline');
+  getAudioBibles.mockResolvedValue({
+    data: [recording('a'), recording('b')],
+    next_page_token: null,
+  });
+  getChapter
+    .mockRejectedValueOnce(denied)
+    .mockResolvedValueOnce(chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]))
+    .mockRejectedValueOnce(denied)
+    .mockRejectedValueOnce(offline);
+  const { result } = renderClip('GEN.1.8');
+  await waitFor(() => expect(result.current.data?.recordingId).toBe('b'));
+  act(() => result.current.refetch());
+  await waitFor(() => expect(result.current.error).toBeTruthy());
+  expect(result.current.data?.recordingId).toBe('b');
+});
+
+it.each(['settled', 'pending'])(
+  'withdraws a %s recording across other selections on chapter denial',
+  async (state) => {
+    const { getAudioBibles, getChapter } = stubAudioClient();
+    const denied = Object.assign(new Error('Forbidden'), { status: 403 });
+    const verse = chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]);
+    const pending = Promise.withResolvers<AudioBibleChapter>();
+    getAudioBibles.mockResolvedValue({
+      data: [recording('a'), recording('b')],
+      next_page_token: null,
+    });
+    getChapter
+      .mockReturnValueOnce(state === 'pending' ? pending.promise : Promise.resolve(verse))
+      .mockRejectedValueOnce(denied);
+    const ref = { passageId: 'GEN.1.8', versionId: 111 };
+    const { result, rerender } = renderHook(
+      (enabled: boolean) => ({
+        first: useAudioBibleClip(ref, options),
+        second: useAudioBibleClip(ref, {
+          ...options,
+          enabled,
+          select: (_, rows) => rows.slice(0, 1),
+        }),
+      }),
+      { wrapper: createYVWrapper(), initialProps: false },
+    );
+    await waitFor(() => expect(getChapter).toHaveBeenCalledTimes(1));
+    if (state === 'settled')
+      await waitFor(() => expect(result.current.first.data?.recordingId).toBe('a'));
+    rerender(true);
+    await waitFor(() => expect(result.current.second.error).toBe(denied));
+    await act(async () => {
+      pending.resolve(verse);
+      await pending.promise;
+    });
+    await waitFor(() => expect(result.current.first.loading).toBe(false));
+    expect(result.current.first.data).toBeNull();
+  },
+);
+
+it('stops searching for alternatives when the last subscriber leaves', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  const pending = Promise.withResolvers<null>();
+  getAudioBibles.mockResolvedValue({
+    data: [recording('a'), recording('b')],
+    next_page_token: null,
+  });
+  getChapter.mockReturnValueOnce(pending.promise).mockResolvedValue(null);
+  const view = renderClip('GEN.1.8');
+  await waitFor(() => expect(getChapter).toHaveBeenCalledTimes(1));
+  view.unmount();
+  await act(async () => {
+    pending.resolve(null);
+    await pending.promise;
+  });
+  expect(getChapter).toHaveBeenCalledTimes(1);
+});
+
+it('keeps an unrelated pending narrator when a lower-priority recording is denied elsewhere', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  const denied = Object.assign(new Error('Forbidden'), { status: 403 });
+  const pending = Promise.withResolvers<AudioBibleChapter>();
+  getAudioBibles.mockResolvedValue({
+    data: [recording('a'), recording('b')],
+    next_page_token: null,
+  });
+  getChapter.mockImplementation(async (id) => {
+    if (id === 'b') throw denied;
+    return pending.promise;
+  });
+  const ref = { passageId: 'GEN.1.8', versionId: 111 };
+  const { result, rerender } = renderHook(
+    (enabled: boolean) => ({
+      first: useAudioBibleClip(ref, options),
+      second: useAudioBibleClip(ref, { ...options, enabled, select: (_, rows) => rows.slice(1) }),
+    }),
+    { wrapper: createYVWrapper(), initialProps: false },
+  );
+  await waitFor(() => expect(getChapter).toHaveBeenCalledTimes(1));
+  rerender(true);
+  await waitFor(() => expect(result.current.second.error).toBe(denied));
+  pending.resolve(chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]));
+  await waitFor(() => expect(result.current.first.data?.recordingId).toBe('a'));
 });

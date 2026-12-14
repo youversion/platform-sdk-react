@@ -1,6 +1,6 @@
 'use client';
 
-import { onlineManager } from '@tanstack/react-query';
+import { onlineManager, useIsFetching } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import {
   AudioBiblesClient,
@@ -15,14 +15,17 @@ import {
   type UsfmReference,
 } from '@youversion/platform-core';
 import { resolveAudioBibleClip, type AudioBibleClip } from './internal/audio-bible-clip';
+import { useInternalQueryClient } from './internal/QueryClientContext';
 import { useApiClient } from './internal/useApiClient';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
 import { useHookOverride } from './useHookOverride';
-import { useApiData, type DiscardCachedData } from './useApiData';
+import { useApiData } from './useApiData';
 
 export type ResolvedAudioBibleClip = AudioBibleClip &
   Readonly<{
     recordingId: string;
+    /** Opaque playback scope for detecting a change in host selection. */
+    selectionKey?: string;
     /** Recordings confirmed to lack playable coverage during this lookup. */
     unavailableRecordingIds?: readonly string[];
   }>;
@@ -49,37 +52,54 @@ async function loadCatalog(client: AudioBiblesClient, versionId: number): Promis
   return recordings;
 }
 
+type CachedClip = { clip: ResolvedAudioBibleClip; index: number };
+
+// Observers share one query. Track which listing its last request actually
+// used so a second card cannot cancel a refresh that already has fresh IDs.
+type ClipRequest = { tokens: string; keys: readonly string[]; index: number };
+const requests = new WeakMap<object, ClipRequest>();
+
 async function findClip(
   client: AudioBiblesClient,
   reference: UsfmReference,
   candidates: readonly string[],
   supportsHls: boolean,
-  discardCachedClip: DiscardCachedData<ResolvedAudioBibleClip | null>,
-  cachedClip: ResolvedAudioBibleClip | null,
-): Promise<ResolvedAudioBibleClip | null> {
+  cached: CachedClip | null,
+  discard: () => void,
+  denyChapter: (index: number) => void,
+  request: ClipRequest,
+  isActive: () => boolean,
+): Promise<CachedClip | null> {
   let firstFailure: Error | undefined;
   let denial: Error | undefined;
   const unavailable: string[] = [];
-  function markUnavailable(id: string) {
+  function markUnavailable(index: number, id: string) {
     unavailable.push(id);
     // Stop a shared player before waiting for another chapter request.
-    if (id === cachedClip?.recordingId) discardCachedClip((clip) => clip.recordingId === id);
+    if (index === cached?.index) {
+      if (cached.clip.recordingId !== id) unavailable.push(cached.clip.recordingId);
+      discard();
+    }
   }
   let cachedFailure: Error | undefined;
-  for (const id of candidates) {
+  for (const [index, id] of candidates.entries()) {
+    request.index = index;
     let chapter: AudioBibleChapter | null;
     try {
       chapter = await client.getChapter(id, reference.book, reference.chapter);
     } catch (error) {
+      if (!isActive()) return null;
       const failure =
         error instanceof Error ? error : new Error('Audio Bible chapter request failed');
       if (getHttpStatus(failure) === 403) {
         denial ??= failure;
-        markUnavailable(id);
-      } else if (id === cachedClip?.recordingId) cachedFailure = failure;
+        markUnavailable(index, id);
+        denyChapter(index);
+      } else if (index === cached?.index) cachedFailure = failure;
       firstFailure ??= failure;
       continue;
     }
+    if (!isActive()) return null;
     const clip = chapter && resolveAudioBibleClip(reference, chapter, supportsHls);
     if (clip) {
       // A revalidation shared with a newly mounted card must not swap the
@@ -87,12 +107,15 @@ async function findClip(
       if (cachedFailure) throw cachedFailure;
       // React may batch the cache clear and the fallback into one render.
       return {
-        ...clip,
-        recordingId: id,
-        ...(unavailable.length && { unavailableRecordingIds: unavailable }),
+        index,
+        clip: {
+          ...clip,
+          recordingId: id,
+          ...(unavailable.length && { unavailableRecordingIds: unavailable }),
+        },
       };
     }
-    markUnavailable(id);
+    markUnavailable(index, id);
   }
   // A transport failure must not hide a denial and leave a cached clip playable.
   if (denial) throw denial;
@@ -110,7 +133,12 @@ function selectCandidates(
   const allowedIds = new Set(
     catalog.filter((recording) => recording.has_timings).map(({ id }) => id),
   );
-  const selected = select ? select({ passageId, versionId }, [...catalog]) : catalog;
+  const selected = select
+    ? select(
+        { passageId, versionId },
+        catalog.map((recording) => ({ ...recording, bible_ids: [...recording.bible_ids] })),
+      )
+    : catalog;
   const candidates = new Set<string>();
   for (const { id } of selected) {
     if (allowedIds.has(id)) candidates.add(id);
@@ -118,24 +146,22 @@ function selectCandidates(
   return [...candidates];
 }
 
-function useAudioData<T>(
-  key: readonly unknown[],
-  fetchData: (discardCachedData: DiscardCachedData<T>, cachedData: T | null) => Promise<T>,
-  options: Omit<NonNullable<Parameters<typeof useApiData<T>>[2]>, 'keepPreviousData'>,
-) {
-  return useApiData<T>(
-    key,
-    async (discardCachedData, cachedData) => {
-      try {
-        return await fetchData(discardCachedData, cachedData);
-      } catch (error) {
-        // Keep the query errored for retry, without restoring denied audio.
-        if (error instanceof Error && getHttpStatus(error) === 403) discardCachedData();
-        throw error;
-      }
-    },
-    { ...options, keepPreviousData: false },
-  );
+// Catalog IDs are request tokens. Only equate unambiguous listings while
+// refreshing the same scoped passage. Always fetch with the latest token.
+function recordingKeys(catalog: readonly AudioBible[], candidates: readonly string[]) {
+  const byId = new Map<string, string>();
+  const seen = new Set<string>();
+  const ambiguous = new Set<string>();
+  for (const { id, ...metadata } of catalog) {
+    const key = JSON.stringify(metadata);
+    if (seen.has(key)) ambiguous.add(key);
+    seen.add(key);
+    byId.set(id, key);
+  }
+  return candidates.map((id) => {
+    const key = byId.get(id);
+    return !key || ambiguous.has(key) ? 'id:' + id : key;
+  });
 }
 
 export type UseAudioBibleClipOptions = {
@@ -160,17 +186,23 @@ export function useAudioBibleClip(
   const keyBase = useQueryKeyBase();
   const reference = parseUsfmReference(passageId);
   const enabled = !override && options.enabled && !!reference?.verses.length;
-  const catalog = useAudioData<AudioBible[]>(
-    [...keyBase, 'audioBibleCatalog', versionId],
-    async () => {
-      if (isVersionIdDecidablyUnusable(versionId)) throwUnusableBibleVersion();
-      if (getVersionFilterSnapshot().permittedLanguageTags !== undefined) {
-        await getVersion(apiClient, versionId);
+  const queryClient = useInternalQueryClient();
+  const catalogKey = [...keyBase, 'audioBibleCatalog', versionId];
+  const catalog = useApiData<AudioBible[]>(
+    catalogKey,
+    async (discard) => {
+      try {
+        if (isVersionIdDecidablyUnusable(versionId)) throwUnusableBibleVersion();
+        if (getVersionFilterSnapshot().permittedLanguageTags !== undefined) {
+          await getVersion(apiClient, versionId);
+        }
+        return await loadCatalog(client, versionId);
+      } catch (error) {
+        if (error instanceof Error && getHttpStatus(error) === 403) discard();
+        throw error;
       }
-      return loadCatalog(client, versionId);
     },
-    // Re-run host selection on refresh even when the catalog contents are identical.
-    { enabled, structuralSharing: false },
+    { enabled, keepPreviousData: false, structuralSharing: false },
   );
   const [reconnect, retrySelection] = useReducer((count: number) => count + 1, 0);
   const { candidates, attempt } = useMemo(
@@ -180,41 +212,87 @@ export function useAudioBibleClip(
     }),
     [catalog.data, passageId, versionId, options.select, reconnect],
   );
-  const clipKey = [
-    ...keyBase,
-    'audioBibleClip',
-    versionId,
-    passageId,
-    options.supportsHls,
-    ...candidates,
-  ];
-  const clip = useAudioData<ResolvedAudioBibleClip | null>(
+  const keys = useMemo(
+    () => recordingKeys(catalog.data ?? [], candidates),
+    [catalog.data, candidates],
+  );
+  const chapterKey = [...keyBase, 'audioBibleClip', versionId, reference?.book, reference?.chapter];
+  const clipKey = [...chapterKey, passageId, options.supportsHls, ...keys];
+  const clipIdentity = JSON.stringify(clipKey);
+  const tokens = JSON.stringify(candidates);
+  const clip = useApiData<CachedClip | null>(
     clipKey,
-    (discardCachedClip, cachedClip) =>
-      reference
-        ? findClip(
-            client,
-            reference,
-            candidates,
-            options.supportsHls,
-            discardCachedClip,
-            cachedClip,
-          )
-        : Promise.resolve(null),
-    // Multiple cards may select the same clip. Join its in-flight retry.
-    { enabled: enabled && candidates.length > 0, refetchOnReconnect: false, cancelRefetch: false },
+    (discard, cached, getSignal) => {
+      if (!reference) return Promise.resolve(null);
+      const query = queryClient.getQueryCache().find({ queryKey: clipKey, exact: true });
+      const request = { tokens, keys, index: 0 };
+      if (query) requests.set(query, request);
+      const signal = getSignal();
+      const isActive = () => !signal.aborted && !!query?.isActive();
+      function denyChapter(index: number) {
+        // A chapter denial applies to the same recording across host selections.
+        // Cancel stale reads before they can restore a withdrawn chapter.
+        for (const other of queryClient.getQueryCache().findAll({ queryKey: chapterKey })) {
+          if (other === query) continue;
+          const lookup = requests.get(other);
+          if (!lookup) continue;
+          const key = other.queryKey;
+          const data = queryClient.getQueryData<CachedClip | null>(key);
+          const denied = keys[index];
+          const pending =
+            other.state.fetchStatus === 'fetching' && lookup.keys[lookup.index] === denied;
+          if (pending) void queryClient.cancelQueries({ queryKey: key, exact: true });
+          if (data ? lookup.keys[data.index] === denied : pending)
+            queryClient.setQueryData(key, null);
+        }
+      }
+      return findClip(
+        client,
+        reference,
+        candidates,
+        options.supportsHls,
+        cached,
+        discard,
+        denyChapter,
+        request,
+        isActive,
+      );
+    },
+    // Join in-flight refreshes shared by multiple cards.
+    {
+      enabled: enabled && candidates.length > 0,
+      keepPreviousData: false,
+      refetchOnReconnect: false,
+      cancelRefetch: false,
+    },
   );
   const { refetch: refetchCatalog } = catalog;
   const { refetch: refetchClip } = clip;
-  const clipIdentity = JSON.stringify(clipKey);
-  const refresh = useRef({ key: clipIdentity, attempt, pending: false });
+  const currentQuery = queryClient.getQueryCache().find({ queryKey: clipKey, exact: true });
+  const refresh = useRef({ key: clipIdentity, tokens, attempt, pending: false });
   useEffect(() => {
     const previous = refresh.current;
-    refresh.current = { key: clipIdentity, attempt, pending: false };
+    refresh.current = { key: clipIdentity, tokens, attempt, pending: false };
     // A new selection fetches automatically. Only refresh the same key explicitly.
-    const needsRefresh = previous.pending || previous.attempt !== attempt;
-    if (needsRefresh && previous.key === clipIdentity && candidates.length > 0) refetchClip();
-  }, [catalog.data, clipIdentity, refetchClip, attempt, candidates.length]);
+    if (previous.key !== clipIdentity || !candidates.length) return;
+    if (previous.tokens !== tokens) {
+      // A second subscriber can already be revalidating with the old token.
+      // Cancel those reads before subscribers join the new request.
+      if (currentQuery && requests.get(currentQuery)?.tokens !== tokens) {
+        void queryClient.cancelQueries({ queryKey: currentQuery.queryKey, exact: true });
+        refetchClip();
+      }
+    } else if (previous.pending || previous.attempt !== attempt) refetchClip();
+  }, [
+    catalog.data,
+    clipIdentity,
+    refetchClip,
+    attempt,
+    candidates.length,
+    tokens,
+    queryClient,
+    currentQuery,
+  ]);
   const refetch = useCallback(() => {
     refresh.current.pending = true;
     refetchCatalog();
@@ -229,10 +307,21 @@ export function useAudioBibleClip(
       else retrySelection();
     });
   }, [clip.error, catalog.error]);
+  const refreshingCatalog = useIsFetching({ queryKey: catalogKey, exact: true }, queryClient) > 0;
+  const refreshingClip = useIsFetching({ queryKey: clipKey, exact: true }, queryClient) > 0;
+  const selectionKey = options.select ? JSON.stringify(keys) : undefined;
+  const data = useMemo(() => {
+    if (!clip.data) return null;
+    return selectionKey ? { ...clip.data.clip, selectionKey } : clip.data.clip;
+  }, [clip.data, selectionKey]);
   if (override) return override({ passageId, versionId }, options);
   return {
-    data: clip.data,
-    loading: catalog.loading || clip.loading,
+    data,
+    loading:
+      catalog.loading ||
+      clip.loading ||
+      (!!clip.error && refreshingCatalog) ||
+      (enabled && refreshingClip && !clip.data),
     error: catalog.error ?? clip.error,
     refetch,
   };

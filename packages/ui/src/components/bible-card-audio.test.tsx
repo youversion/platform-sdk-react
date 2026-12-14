@@ -122,6 +122,9 @@ it('wires Play, progress and host callbacks and releases the previous card', asy
   secondAudio.currentTime = 7.1;
   fireEvent.timeUpdate(secondAudio);
   expect(second.getByRole('progressbar')).toHaveAttribute('value', '50');
+  expect(
+    second.getByRole('button', { name: 'Pause' }).querySelector('circle[pathLength]'),
+  ).toHaveAttribute('stroke-dasharray', '50 100');
   unmount();
   expect(secondAudio).not.toHaveAttribute('src');
 });
@@ -150,6 +153,11 @@ it('finishes the current verse before switching to a refreshed recording', async
     </ReuseShadowBoundary>,
   );
   expect(media).toHaveAttribute('src', url);
+  media.currentTime = 2.5;
+  fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+  await play();
+  expect(media).toHaveAttribute('src', url);
+  expect(media.currentTime).toBe(2.5);
   media.currentTime = 4.5;
   fireEvent.timeUpdate(media);
   await play();
@@ -215,4 +223,26 @@ it('offers one delayed retry after exhausting the catalog while online', async (
     vi.advanceTimersByTime(60_000);
   });
   expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
+});
+
+it('ends the session when a cached host selection replaces the active narrator', async () => {
+  stubMedia();
+  const lookup = vi.fn(resolveClip);
+  const onStop = vi.fn();
+  const card = () => <Card reference="GEN.1.1" audio={{ onStop }} />;
+  const { container, rerender } = renderCards(card(), lookup);
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  });
+  const original = container.querySelector('audio');
+  lookup.mockReturnValue({
+    data: { recordingId: 'b', selectionKey: 'only-b', url: url + '?b', start: 0, end: 4 },
+    loading: false,
+    error: null,
+    refetch: vi.fn(),
+  });
+  rerender(<ReuseShadowBoundary>{card()}</ReuseShadowBoundary>);
+  expect(original).not.toHaveAttribute('src');
+  expect(onStop).toHaveBeenCalledOnce();
+  expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
 });

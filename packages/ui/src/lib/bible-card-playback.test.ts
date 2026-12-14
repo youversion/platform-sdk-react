@@ -70,7 +70,7 @@ it.each(['reject', 'cancel', 'dispose', 'handoff'])(
     if (action === 'dispose') playback.dispose();
     if (action === 'handoff') setup(range).playback.toggle();
     await Promise.resolve();
-    expect(update).toHaveBeenLastCalledWith(null);
+    expect(update).toHaveBeenLastCalledWith(action === 'cancel' ? 'paused' : null);
     expect(vi.mocked(report).mock.calls).toEqual([['started'], ['paused']]);
   },
 );
@@ -170,6 +170,8 @@ it('does not repeat a seek rounded just below the start', async () => {
   media.dispatchEvent(new Event('seeking'));
   media.dispatchEvent(new Event('seeking'));
   media.dispatchEvent(new Event('seeked'));
+  media.dispatchEvent(new Event('seeking'));
+  media.dispatchEvent(new Event('seeked'));
   expect(seek).toHaveBeenCalledExactlyOnceWith(1);
   expect(media).toHaveAttribute('src');
 });
@@ -216,4 +218,57 @@ it('ends at the adjusted deadline without animation frames or time updates', asy
   vi.advanceTimersByTime(1);
   expect(report).toHaveBeenLastCalledWith('completed');
   expect(media).not.toHaveAttribute('src');
+});
+
+it('retries a cold seek at playback readiness when metadata was too early', async () => {
+  const { media, playback, report } = setup();
+  let ready = false;
+  let position = 0;
+  Object.defineProperty(media, 'currentTime', {
+    get: () => position,
+    set: (time: number) => {
+      if (ready) position = time;
+    },
+  });
+  playback.toggle();
+  media.dispatchEvent(new Event('loadedmetadata'));
+  ready = true;
+  await Promise.resolve();
+  expect(position).toBe(1);
+  expect(report).toHaveBeenCalledExactlyOnceWith('started');
+});
+
+it('falls back when the initial seek is clamped beyond the entire clip', async () => {
+  const { media, playback, report } = setup();
+  playback.toggle();
+  media.currentTime = 6;
+  media.dispatchEvent(new Event('loadedmetadata'));
+  await Promise.resolve();
+  expect(report).toHaveBeenCalledExactlyOnceWith('unavailable');
+});
+
+it('keeps a cold source silent until the browser can apply the initial seek', async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { media, playback, report } = setup();
+  let ready = false;
+  let position = 0;
+  Object.defineProperty(media, 'currentTime', {
+    get: () => position,
+    set: (time: number) => {
+      if (ready) position = time;
+    },
+  });
+  playback.toggle();
+  media.dispatchEvent(new Event('loadedmetadata'));
+  await Promise.resolve();
+  expect(media.muted).toBe(true);
+  expect(report).not.toHaveBeenCalled();
+  ready = true;
+  vi.advanceTimersByTime(100);
+  expect(position).toBe(1);
+  expect(media.muted).toBe(false);
+  expect(report).toHaveBeenCalledExactlyOnceWith('started');
 });

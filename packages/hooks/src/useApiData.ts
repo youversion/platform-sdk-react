@@ -52,6 +52,8 @@ export function useApiData<TData>(
     discardCachedData: DiscardCachedData<TData>,
     /** The data cached for this key when the request started, if any. */
     cachedData: TData | null,
+    /** Read lazily so only multi-stage fetches opting in consume the abort signal. */
+    getSignal: () => AbortSignal,
   ) => Promise<TData>,
   options: UseApiDataOptions & {
     restartInitialFetchOnRefetch?: boolean;
@@ -85,6 +87,7 @@ export function useApiData<TData>(
               );
             },
             queryClient.getQueryData<TData>(queryKey) ?? null,
+            () => context.signal,
           );
         } catch (err) {
           // Consumers are promised `Error | null`; normalize non-Error throws.

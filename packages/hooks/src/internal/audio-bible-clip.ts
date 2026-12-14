@@ -15,19 +15,9 @@ export type AudioBibleClip = Readonly<{
 
 type Cue = { timing: AudioBibleTiming; verses: number[] };
 
-function parseCue(
-  timing: AudioBibleTiming,
-  reference: UsfmReference,
-  duration: number,
-): Cue | null {
+function parseCue(timing: AudioBibleTiming, reference: UsfmReference): Cue | null {
   const { start_ms: start, end_ms: end } = timing;
-  if (
-    !Number.isFinite(start) ||
-    !Number.isFinite(end) ||
-    start < 0 ||
-    end <= start ||
-    end > duration
-  ) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
     return null;
   }
   const verses = new Set<number>();
@@ -164,11 +154,16 @@ export function resolveAudioBibleClip(
   if (!source || !chapter.timings || !Number.isFinite(chapter.duration_ms)) return null;
 
   const cues = chapter.timings
-    .map((timing) => parseCue(timing, reference, chapter.duration_ms))
+    .map((timing) => parseCue(timing, reference))
     .filter((cue) => cue !== null);
   const requested = new Set(reference.verses);
   const blocking = findBlockingCues(cues, requested);
-  const eligible = findEligibleCues(cues, requested, blocking);
+  // An overlong cue cannot supply a clip but its overlap still matters.
+  const eligible = findEligibleCues(
+    cues.filter((cue) => cue.timing.end_ms <= chapter.duration_ms),
+    requested,
+    blocking,
+  );
 
   const fullRange = eligible.find(({ verses }) => verses.length === reference.verses.length);
   const coverage = fullRange ? [fullRange] : coverVerses(eligible, reference.verses, blocking);

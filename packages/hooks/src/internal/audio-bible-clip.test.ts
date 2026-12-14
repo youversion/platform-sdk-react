@@ -107,3 +107,13 @@ it('rejects empty cues and a clip containing another verse with duplicate cues',
   const empty = [{ passage_id: 'GEN.1.8-9', start_ms: 1000, end_ms: 1000 }];
   expect(resolveAudioBibleClip(reference, chapter(empty), false)).toBeNull();
 });
+
+it('keeps an overlapping outside verse as a blocker even when its end exceeds the file', () => {
+  const timings = [
+    { passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 6000 },
+    { passage_id: 'GEN.1.9', start_ms: 5000, end_ms: 10001 },
+  ];
+  expect(
+    resolveAudioBibleClip({ book: 'GEN', chapter: '1', verses: [8] }, chapter(timings), false),
+  ).toBeNull();
+});
