@@ -4,7 +4,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { BibleCard, type BibleCardProps } from './bible-card';
 import { ReuseShadowBoundary } from '@/lib/shadow-isolation';
 import { renderWithHookOverrides } from '@/test/hook-overrides';
-import type { HookOverrides } from '@youversion/platform-react-hooks';
+import type { HookOverrides, ResolvedAudioBibleClip } from '@youversion/platform-react-hooks';
 
 function stubMedia() {
   onTestFinished(() => {
@@ -23,7 +23,8 @@ function renderCards(
   children: React.ReactNode,
   useAudioBibleClip: HookOverrides['useAudioBibleClip'],
 ) {
-  return renderWithHookOverrides(<ReuseShadowBoundary>{children}</ReuseShadowBoundary>, {
+  const wrap = (cards: React.ReactNode) => <ReuseShadowBoundary>{cards}</ReuseShadowBoundary>;
+  const view = renderWithHookOverrides(wrap(children), {
     useAudioBibleClip,
     useVersion: () => ({ version: null, loading: false, error: null, refetch: vi.fn() }),
     usePassage: (props) => ({
@@ -33,16 +34,22 @@ function renderCards(
       refetch: vi.fn(),
     }),
   });
+  return { ...view, rerender: (cards: React.ReactNode) => view.rerender(wrap(cards)) };
+}
+
+async function play(scope: Pick<typeof screen, 'getByRole'> = screen) {
+  await act(async () => {
+    fireEvent.click(scope.getByRole('button', { name: 'Play' }));
+  });
 }
 
 const url = 'https://example.test/chapter.mp3';
 
+const firstClip = { recordingId: 'a', url, start: 0, end: 4.5 };
+const alternate = { recordingId: 'b', url: url + '?alternate', start: 1, end: 7 };
+
 const resolveClip: NonNullable<HookOverrides['useAudioBibleClip']> = ({ passageId }) => ({
-  data: {
-    recordingId: 'a',
-    url,
-    ...(passageId === 'GEN.1.1' ? { start: 0, end: 4.5 } : { start: 5, end: 9.2 }),
-  },
+  data: passageId === 'GEN.1.1' ? firstClip : { ...firstClip, start: 5, end: 9.2 },
   loading: false,
   error: null,
   refetch: vi.fn(),
@@ -56,11 +63,7 @@ it('waits for audio opt-in and HLS detection before lookup and hides Play withou
   const { rerender } = renderCards(<Card reference="GEN.1.1" audio={false} />, lookup);
   expect(lookup).not.toHaveBeenCalled();
   lookup.mockReturnValue({ data: null, loading: false, error: null, refetch: vi.fn() });
-  rerender(
-    <ReuseShadowBoundary>
-      <Card reference="GEN.1.1" audioBibleSelection={select} />
-    </ReuseShadowBoundary>,
-  );
+  rerender(<Card reference="GEN.1.1" audioBibleSelection={select} />);
   expect(lookup).toHaveBeenCalledWith(
     expect.anything(),
     expect.objectContaining({ enabled: true, supportsHls: true, select }),
@@ -77,16 +80,12 @@ it('allows either button color to be overridden independently', () => {
     <Card reference="GEN.1.1" audio={{ backgroundColor: 'navy' }} />,
     resolveClip,
   );
-  const play = screen.getByRole('button', { name: 'Play' });
-  expect(play.style.backgroundColor).toBe('navy');
-  expect(play.style.color).toBe('var(--yv-bible-card-audio-custom-foreground)');
-  rerender(
-    <ReuseShadowBoundary>
-      <Card reference="GEN.1.1" audio={{ foregroundColor: 'red' }} />
-    </ReuseShadowBoundary>,
-  );
-  expect(play.style.backgroundColor).toBe('');
-  expect(play.style.color).toBe('red');
+  const button = screen.getByRole('button', { name: 'Play' });
+  expect(button.style.backgroundColor).toBe('navy');
+  expect(button.style.color).toBe('var(--yv-bible-card-audio-custom-foreground)');
+  rerender(<Card reference="GEN.1.1" audio={{ foregroundColor: 'red' }} />);
+  expect(button.style.backgroundColor).toBe('');
+  expect(button.style.color).toBe('red');
 });
 
 it('wires Play, progress and host callbacks and releases the previous card', async () => {
@@ -108,14 +107,10 @@ it('wires Play, progress and host callbacks and releases the previous card', asy
   const second = within(screen.getByTestId('second'));
   const [firstAudio, secondAudio] = container.querySelectorAll('audio');
   if (!firstAudio || !secondAudio) throw new Error('Expected both media elements');
-  await act(async () => {
-    fireEvent.click(first.getByRole('button', { name: 'Play' }));
-  });
+  await play(first);
   expect(start).toHaveBeenCalledTimes(1);
   expect(first.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
-  await act(async () => {
-    fireEvent.click(second.getByRole('button', { name: 'Play' }));
-  });
+  await play(second);
   expect(firstAudio).not.toHaveAttribute('src');
   expect(stop).toHaveBeenCalledTimes(1);
   expect(secondAudio.currentTime).toBe(5);
@@ -129,85 +124,66 @@ it('wires Play, progress and host callbacks and releases the previous card', asy
   expect(secondAudio).not.toHaveAttribute('src');
 });
 
-it('finishes the current verse before switching to a refreshed recording', async () => {
+async function startCard(initial: ResolvedAudioBibleClip = firstClip) {
   stubMedia();
-  const lookup = vi.fn(resolveClip);
-  const { container, rerender } = renderCards(<Card reference="GEN.1.1" />, lookup);
-  const play = async () =>
-    act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
-    });
-  await play();
-  const media = container.querySelector('audio');
-  if (!media) throw new Error('Missing audio');
-  const next = url + '?new';
-  lookup.mockReturnValue({
-    data: { url: next, start: 1, end: 7, recordingId: 'b' },
+  const onStop = vi.fn();
+  const card = () => <Card reference="GEN.1.1" audio={{ onStop }} />;
+  let clip = initial;
+  const { container, rerender } = renderCards(card(), () => ({
+    data: clip,
     loading: false,
     error: null,
     refetch: vi.fn(),
-  });
-  rerender(
-    <ReuseShadowBoundary>
-      <Card reference="GEN.1.1" />
-    </ReuseShadowBoundary>,
-  );
+  }));
+  await play();
+  const media = container.querySelector('audio');
+  if (!media) throw new Error('Missing audio');
+  expect(media).toHaveAttribute('src', initial.url);
+  function refresh(data: ResolvedAudioBibleClip) {
+    clip = data;
+    rerender(card());
+  }
+  return { media, onStop, refresh };
+}
+
+it('finishes the current verse before switching to a refreshed recording', async () => {
+  const { media, refresh } = await startCard();
+  refresh(alternate);
   expect(media).toHaveAttribute('src', url);
   media.currentTime = 2.5;
   fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
   await play();
   expect(media).toHaveAttribute('src', url);
   expect(media.currentTime).toBe(2.5);
-  media.currentTime = 4.5;
+  media.currentTime = firstClip.end;
   fireEvent.timeUpdate(media);
   await play();
-  expect(container.querySelector('audio')).toHaveAttribute('src', next);
+  expect(media).toHaveAttribute('src', alternate.url);
 });
 
 it.each(['same render', 'playing', 'paused'])(
   'releases withdrawn audio when a fallback is available (%s)',
   async (state) => {
-    stubMedia();
     const original = new AbortController();
-    const lookup = vi.fn(resolveClip);
-    lookup.mockReturnValue({
-      data: { url, start: 0, end: 4, recordingId: 'a', withdrawal: original.signal },
-      loading: false,
-      error: null,
-      refetch: vi.fn(),
-    });
-    const onStop = vi.fn();
-    const card = () => <Card reference="GEN.1.1" audio={{ onStop }} />;
-    const { container, rerender } = renderCards(card(), lookup);
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
-    });
-    const media = container.querySelector('audio');
-    expect(media).toHaveAttribute('src', url);
-    const next = url + '?alternate';
-    lookup.mockReturnValue({
-      data: { url: next, start: 1, end: 7, recordingId: 'b' },
-      loading: false,
-      error: null,
-      refetch: vi.fn(),
+    const { media, onStop, refresh } = await startCard({
+      ...firstClip,
+      withdrawal: original.signal,
     });
     if (state === 'same render') {
       act(() => {
         original.abort();
-        rerender(<ReuseShadowBoundary>{card()}</ReuseShadowBoundary>);
+        refresh(alternate);
       });
     } else {
-      rerender(<ReuseShadowBoundary>{card()}</ReuseShadowBoundary>);
+      refresh(alternate);
       expect(media).toHaveAttribute('src', url);
       if (state === 'paused') fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
       act(() => original.abort());
     }
     expect(media).not.toHaveAttribute('src');
     expect(onStop).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
-    });
-    expect(container.querySelector('audio')).toHaveAttribute('src', next);
+    await play();
+    expect(media).toHaveAttribute('src', alternate.url);
   },
 );
 
@@ -222,9 +198,7 @@ it('offers one delayed retry after exhausting the catalog while online', async (
     return options.select ? { ...result, data: null } : result;
   });
   async function exhaust() {
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
-    });
+    await play();
     const media = container.querySelector('audio');
     if (!media) throw new Error('Missing audio');
     fireEvent.error(media);
@@ -242,76 +216,37 @@ it('offers one delayed retry after exhausting the catalog while online', async (
 });
 
 it('ends the session when a cached host selection replaces the active narrator', async () => {
-  stubMedia();
-  const lookup = vi.fn(resolveClip);
-  const onStop = vi.fn();
-  const card = () => <Card reference="GEN.1.1" audio={{ onStop }} />;
-  const { container, rerender } = renderCards(card(), lookup);
-  await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
-  });
-  const original = container.querySelector('audio');
-  lookup.mockReturnValue({
-    data: { recordingId: 'b', selectionKey: 'only-b', url: url + '?b', start: 0, end: 4 },
-    loading: false,
-    error: null,
-    refetch: vi.fn(),
-  });
-  rerender(<ReuseShadowBoundary>{card()}</ReuseShadowBoundary>);
-  expect(original).not.toHaveAttribute('src');
+  const { media, onStop, refresh } = await startCard();
+  refresh({ ...alternate, selectionKey: 'only-b' });
+  expect(media).not.toHaveAttribute('src');
   expect(onStop).toHaveBeenCalledOnce();
   expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
 });
 
 it('keeps a paused narrator when a cached catalog drops another recording', async () => {
-  stubMedia();
-  const lookup = vi.fn(resolveClip);
-  const original = new AbortController();
   const latest = new AbortController();
-  const card = () => <Card reference="GEN.1.1" />;
-  function catalog(
-    selectionKey: string,
-    recordingId: string,
-    recordingKey: string,
-    withdrawal: AbortSignal,
-  ) {
-    lookup.mockReturnValue({
-      data: {
-        url,
-        start: 0,
-        end: 4,
-        recordingId,
-        recordingKey,
-        selectionKey,
-        withdrawal,
-      },
-      loading: false,
-      error: null,
-      refetch: vi.fn(),
-    });
-  }
-  catalog('b,a,c', 'original', 'id:original', original.signal);
-  const { container, rerender } = renderCards(card(), lookup);
-  const play = async () =>
-    act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
-    });
-  await play();
-  const media = container.querySelector('audio');
-  if (!media) throw new Error('Missing audio');
+  const { media, refresh } = await startCard({
+    ...firstClip,
+    selectionKey: 'b,a,c',
+    recordingKey: 'id:a',
+    withdrawal: new AbortController().signal,
+  });
   media.currentTime = 2;
   fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
   // Dropping a duplicate title makes the existing ID unambiguous.
-  catalog('b,a', 'original', 'narrator-a', new AbortController().signal);
-  rerender(<ReuseShadowBoundary>{card()}</ReuseShadowBoundary>);
+  const retained = { ...firstClip, selectionKey: 'b,a', recordingKey: 'narrator-a' };
+  refresh({ ...retained, withdrawal: new AbortController().signal });
   expect(media).toHaveAttribute('src', url);
-  catalog('b,a', 'rotated', 'narrator-a', latest.signal);
-  rerender(<ReuseShadowBoundary>{card()}</ReuseShadowBoundary>);
+  refresh({ ...retained, recordingId: 'rotated', withdrawal: latest.signal });
   expect(media).toHaveAttribute('src', url);
   await play();
   expect(media.currentTime).toBe(2);
-  catalog('b,a', 'preferred', 'narrator-b', new AbortController().signal);
-  rerender(<ReuseShadowBoundary>{card()}</ReuseShadowBoundary>);
+  refresh({
+    ...alternate,
+    selectionKey: 'b,a',
+    recordingKey: 'narrator-b',
+    withdrawal: new AbortController().signal,
+  });
   expect(media).toHaveAttribute('src', url);
   act(() => latest.abort());
   expect(media).not.toHaveAttribute('src');

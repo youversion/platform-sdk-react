@@ -18,6 +18,11 @@ function setup(
   return { media, update, report, playback };
 }
 
+async function toggleAndFlush(playback: ReturnType<typeof createBibleCardPlayback>) {
+  playback.toggle();
+  await Promise.resolve();
+}
+
 function failMedia(media: HTMLAudioElement, code: number) {
   Object.defineProperty(media, 'error', {
     configurable: true,
@@ -29,8 +34,7 @@ function failMedia(media: HTMLAudioElement, code: number) {
 
 it('distinguishes starting, pausing, resuming and reaching the end of a verse-one clip', async () => {
   const { media, update, report, playback } = setup({ start: 0, end: 4.5 });
-  playback.toggle();
-  await Promise.resolve();
+  await toggleAndFlush(playback);
   media.currentTime = 2;
   media.dispatchEvent(new Event('timeupdate'));
   expect(update).toHaveBeenLastCalledWith(44);
@@ -39,8 +43,7 @@ it('distinguishes starting, pausing, resuming and reaching the end of a verse-on
   media.dispatchEvent(new Event('timeupdate'));
   expect(update).not.toHaveBeenCalled();
   playback.toggle();
-  playback.toggle();
-  await Promise.resolve();
+  await toggleAndFlush(playback);
   expect(media.currentTime).toBe(2.001);
   media.currentTime = 4.5;
   media.dispatchEvent(new Event('timeupdate'));
@@ -57,8 +60,7 @@ it.each(['reject', 'cancel', 'dispose', 'handoff'])(
   async (action) => {
     const range = { start: 5, end: 9 };
     const { media, update, report, playback } = setup(range);
-    playback.toggle();
-    await Promise.resolve();
+    await toggleAndFlush(playback);
     media.currentTime = 7;
     playback.toggle();
     if (action === 'reject') {
@@ -86,21 +88,17 @@ it('starts the next card on the first click even when the previous stop callback
     if (event === 'stopped') throw error;
   });
   const next = setup();
-  first.playback.toggle();
-  await Promise.resolve();
-  next.playback.toggle();
-  await Promise.resolve();
+  await toggleAndFlush(first.playback);
+  await toggleAndFlush(next.playback);
   expect(next.report).toHaveBeenCalledExactlyOnceWith('started');
   expect(reportError).toHaveBeenCalledExactlyOnceWith(error);
 });
 
 async function expectOneNetworkRetry({ media, report, playback }: ReturnType<typeof setup>) {
-  playback.toggle();
-  await Promise.resolve();
+  await toggleAndFlush(playback);
   failMedia(media, 2);
   expect(report).not.toHaveBeenCalledWith('unavailable');
-  playback.toggle();
-  await Promise.resolve();
+  await toggleAndFlush(playback);
   failMedia(media, 2);
   expect(report).toHaveBeenLastCalledWith('unavailable');
 }
@@ -111,8 +109,7 @@ it('stops without reporting the recording unavailable or spending the retry whil
   const session = setup();
   const { media, report, playback } = session;
   for (const code of [4, 2, 2]) {
-    playback.toggle();
-    await Promise.resolve();
+    await toggleAndFlush(playback);
     failMedia(media, code);
     expect(media).not.toHaveAttribute('src');
   }
@@ -128,15 +125,12 @@ it.each(['handoff', 'pagehide'])(
   async (action) => {
     const session = setup();
     const { media, report, playback } = session;
-    playback.toggle();
-    await Promise.resolve();
+    await toggleAndFlush(playback);
     failMedia(media, 2);
     expect(report).not.toHaveBeenCalledWith('unavailable');
-    playback.toggle();
-    await Promise.resolve();
+    await toggleAndFlush(playback);
     if (action === 'handoff') {
-      setup().playback.toggle();
-      await Promise.resolve();
+      await toggleAndFlush(setup().playback);
     } else {
       window.dispatchEvent(new Event('pagehide'));
     }
@@ -161,8 +155,7 @@ it.each([0.9, 1, 2])(
 it('rejects an early end even when the original duration covered the clip', async () => {
   const { media, playback, report } = setup();
   Object.defineProperty(media, 'duration', { value: 5 });
-  playback.toggle();
-  await Promise.resolve();
+  await toggleAndFlush(playback);
   media.currentTime = 2;
   media.dispatchEvent(new Event('ended'));
   expect(vi.mocked(report).mock.calls).toEqual([['started'], ['stopped'], ['unavailable']]);
@@ -170,8 +163,7 @@ it('rejects an early end even when the original duration covered the clip', asyn
 
 it('does not repeat a seek rounded just below the start', async () => {
   const { media, playback } = setup();
-  playback.toggle();
-  await Promise.resolve();
+  await toggleAndFlush(playback);
   let position = 0;
   const seek = vi.fn((time: number) => {
     position = time - 0.001;
@@ -216,8 +208,7 @@ it('ends at the adjusted deadline without animation frames or time updates', asy
     vi.useRealTimers();
   });
   const { media, playback, report } = setup();
-  playback.toggle();
-  await Promise.resolve();
+  await toggleAndFlush(playback);
   media.currentTime = 2;
   media.dispatchEvent(new Event('seeked'));
   media.playbackRate = 2;

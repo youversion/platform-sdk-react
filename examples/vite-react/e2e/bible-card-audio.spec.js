@@ -89,7 +89,11 @@ async function mockBibleCard(context, recordings = ['narrator']) {
 async function openVerse(page) {
   await page.goto('/#/examples/bible-card');
   const passage = page.getByRole('combobox', { name: 'Passage' });
+  const picker = page.getByRole('button', { name: 'Change Bible version' });
+  await expect(passage).toHaveValue('JHN.3.16');
+  await expect(picker).toContainText('BSB');
   await passage.selectOption('JHN.1.1');
+  const pause = page.getByRole('button', { name: 'Pause', exact: true });
   const play = page.getByRole('button', { name: 'Play', exact: true });
   await expect(play).toBeVisible();
   const media = page.locator('audio');
@@ -100,7 +104,7 @@ async function openVerse(page) {
       .toBe('#' + id);
     await expect.poll(() => media.evaluate((element) => element.currentTime)).toBeGreaterThan(0);
   }
-  return { passage, play, media, playRecording };
+  return { passage, picker, play, pause, media, playRecording };
 }
 
 async function rejectPlayback(media) {
@@ -117,7 +121,7 @@ async function expectReleased(media) {
 
 test('keeps valid playback when the host delays the play promise', async ({ page, context }) => {
   await mockBibleCard(context);
-  const { play, media } = await openVerse(page);
+  const { play, pause, media } = await openVerse(page);
   await media.evaluate((element) => {
     const play = element.play.bind(element);
     element.play = async () => {
@@ -131,7 +135,7 @@ test('keeps valid playback when the host delays the play promise', async ({ page
   });
   await play.click();
   await expect.poll(() => media.evaluate((element) => element.currentTime)).toBeGreaterThan(1);
-  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await expect(pause).toBeVisible();
 });
 
 test('retries a network failure once, plays the alternate and restores exhausted recordings online', async ({
@@ -139,7 +143,7 @@ test('retries a network failure once, plays the alternate and restores exhausted
   context,
 }) => {
   await mockBibleCard(context, ['narrator', 'alternate']);
-  const { play, media, playRecording } = await openVerse(page);
+  const { play, pause, media, playRecording } = await openVerse(page);
   for (let attempt = 0; attempt < 2; attempt++) {
     await playRecording('narrator');
     await media.evaluate((element) => {
@@ -151,7 +155,7 @@ test('retries a network failure once, plays the alternate and restores exhausted
     });
   }
   await playRecording('alternate');
-  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await pause.click();
   await rejectPlayback(media);
   await play.click();
   await expect(media).toHaveCount(0);
@@ -168,7 +172,7 @@ test('stops cached playback when the fallback is withdrawn during a failed refre
   await context.route('**/audio-bibles/first/books/JHN/chapters/1', (route) =>
     route.fulfill({ status: 503, json: {} }),
   );
-  const { passage, play } = await openVerse(page);
+  const { passage, play, media, playRecording } = await openVerse(page);
   await passage.selectOption('GEN.1.8-9');
   await expect(page.getByRole('heading', { name: /GEN\.1\.8-9/ })).toBeVisible();
 
@@ -179,13 +183,12 @@ test('stops cached playback when the fallback is withdrawn during a failed refre
   });
   await passage.selectOption('JHN.1.1');
   await expect(page.getByRole('heading', { name: /JHN\.1\.1/ })).toBeVisible();
-  await play.click();
-  const media = await page.locator('audio').elementHandle();
-  await expect.poll(() => media.evaluate((element) => element.currentTime)).toBeGreaterThan(0);
+  await playRecording('fallback');
+  const playingMedia = await media.elementHandle();
   withdrawn.resolve();
-  await expect(page.locator('audio')).toHaveCount(0);
+  await expect(media).toHaveCount(0);
   await expect(play).toHaveCount(0);
-  await expectReleased(media);
+  await expectReleased(playingMedia);
 });
 
 for (const moveFocus of [false, true]) {
@@ -222,19 +225,10 @@ test('matches picker styling, plays verse and range cues, and releases audio on 
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mockBibleCard(context);
-  await page.goto('/#/examples/bible-card');
-  const play = page.getByRole('button', { name: 'Play', exact: true });
-  const pause = page.getByRole('button', { name: 'Pause', exact: true });
-  const media = page.locator('audio');
+  const { passage, play, pause, media, picker } = await openVerse(page);
   const clock = () =>
     media.evaluate((element) => ({ current: element.currentTime, paused: element.paused }));
 
-  const passage = page.getByRole('combobox', { name: 'Passage' });
-  await expect(passage).toHaveValue('JHN.3.16');
-  await expect(page.getByRole('button', { name: 'Change Bible version' })).toContainText('BSB');
-  await passage.selectOption('JHN.1.1');
-  await expect(play).toBeVisible();
-  const picker = page.getByRole('button', { name: 'Change Bible version' });
   const readPickerStyle = () =>
     picker.evaluate(async (element) => {
       await Promise.all(element.getAnimations().map((animation) => animation.finished));
