@@ -24,6 +24,8 @@ import { useApiData } from './useApiData';
 export type ResolvedAudioBibleClip = AudioBibleClip &
   Readonly<{
     recordingId: string;
+    /** Matches the same narrator across equivalent listings for this passage. */
+    recordingKey?: string;
     /** Opaque playback scope for detecting a change in eligible recordings. */
     selectionKey?: string;
     /** Aborts when a later lookup confirms this recording is no longer playable. */
@@ -129,6 +131,7 @@ async function findClip(
         clip: {
           ...clip,
           recordingId: id,
+          recordingKey: key,
           withdrawal: recording.signal,
           selectionKey: JSON.stringify(request.keys),
         },

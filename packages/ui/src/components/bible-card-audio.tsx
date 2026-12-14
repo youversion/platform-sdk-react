@@ -104,7 +104,6 @@ export function BibleCardAudio({
 
   return (
     <AudioControl
-      key={clip.selectionKey}
       buttonRef={buttonRef}
       clip={clip}
       options={options}
@@ -142,15 +141,15 @@ function AudioControl({
   const active = sessionState?.clip;
   const progress = sessionState?.progress;
   const playing = progress !== undefined && progress !== 'paused';
-  const { url, start, end, recordingId, withdrawal } = active ?? clip;
+  const source = active ?? clip;
+  const eligibility = useRef(clip);
 
   useEffect(() => {
     callbacks.current = { options, onUnavailable };
   }, [options, onUnavailable]);
 
   useEffect(() => {
-    if (!media.current || withdrawal?.aborted) return;
-    const source = { url, start, end, recordingId, withdrawal };
+    if (!media.current) return;
     const playback = createBibleCardPlayback(
       media.current,
       source,
@@ -165,7 +164,7 @@ function AudioControl({
           case 'stopped':
             return callbacks.current.options.onStop?.();
           case 'unavailable':
-            return callbacks.current.onUnavailable(recordingId);
+            return callbacks.current.onUnavailable(eligibility.current.recordingId);
           default: {
             const _exhaustive: never = event;
             return _exhaustive;
@@ -174,14 +173,36 @@ function AudioControl({
       },
     );
     session.current = playback;
-    function release() {
-      withdrawal?.removeEventListener('abort', release);
+    return () => {
       session.current = null;
       playback.dispose();
+    };
+  }, [source]);
+
+  useEffect(() => {
+    function release() {
+      const playback = session.current;
+      session.current = null;
+      playback?.dispose();
+    }
+    // Keep the original media position but follow the latest catalog entry
+    // for this narrator, even if another narrator later becomes preferred.
+    const previous = eligibility.current;
+    if (
+      !active ||
+      previous.recordingId === clip.recordingId ||
+      (previous.recordingKey !== undefined && previous.recordingKey === clip.recordingKey)
+    ) {
+      eligibility.current = clip;
+    }
+    const { selectionKey, withdrawal } = eligibility.current;
+    if (selectionKey !== clip.selectionKey || withdrawal?.aborted) {
+      release();
+      return;
     }
     withdrawal?.addEventListener('abort', release);
-    return release;
-  }, [url, start, end, recordingId, withdrawal]);
+    return () => withdrawal?.removeEventListener('abort', release);
+  }, [active, clip]);
 
   const style: CSSProperties = {
     backgroundColor: options.backgroundColor,

@@ -262,3 +262,57 @@ it('ends the session when a cached host selection replaces the active narrator',
   expect(onStop).toHaveBeenCalledOnce();
   expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
 });
+
+it('keeps a paused narrator when a cached catalog drops another recording', async () => {
+  stubMedia();
+  const lookup = vi.fn(resolveClip);
+  const original = new AbortController();
+  const latest = new AbortController();
+  const card = () => <Card reference="GEN.1.1" />;
+  function catalog(
+    selectionKey: string,
+    recordingId: string,
+    recordingKey: string,
+    withdrawal: AbortSignal,
+  ) {
+    lookup.mockReturnValue({
+      data: {
+        url,
+        start: 0,
+        end: 4,
+        recordingId,
+        recordingKey,
+        selectionKey,
+        withdrawal,
+      },
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+  }
+  catalog('b,a,c', 'original', 'id:original', original.signal);
+  const { container, rerender } = renderCards(card(), lookup);
+  const play = async () =>
+    act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    });
+  await play();
+  const media = container.querySelector('audio');
+  if (!media) throw new Error('Missing audio');
+  media.currentTime = 2;
+  fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+  // Dropping a duplicate title makes the existing ID unambiguous.
+  catalog('b,a', 'original', 'narrator-a', new AbortController().signal);
+  rerender(<ReuseShadowBoundary>{card()}</ReuseShadowBoundary>);
+  expect(media).toHaveAttribute('src', url);
+  catalog('b,a', 'rotated', 'narrator-a', latest.signal);
+  rerender(<ReuseShadowBoundary>{card()}</ReuseShadowBoundary>);
+  expect(media).toHaveAttribute('src', url);
+  await play();
+  expect(media.currentTime).toBe(2);
+  catalog('b,a', 'preferred', 'narrator-b', new AbortController().signal);
+  rerender(<ReuseShadowBoundary>{card()}</ReuseShadowBoundary>);
+  expect(media).toHaveAttribute('src', url);
+  act(() => latest.abort());
+  expect(media).not.toHaveAttribute('src');
+});

@@ -159,6 +159,7 @@ it('shares one reconnect retry across subscribers and still tries alternatives',
     end: 3,
     withdrawal: expect.any(AbortSignal),
     selectionKey: expect.any(String),
+    recordingKey: expect.any(String),
   };
   await waitFor(() => expect(result.current.map(({ data }) => data)).toEqual([clip, clip]));
   expect(result.current.map(({ error }) => error)).toEqual([null, null]);
