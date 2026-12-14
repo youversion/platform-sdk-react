@@ -16,8 +16,8 @@ Rewrite `useApiData` on TanStack Query v5, exact-pinned (`5.101.4`, no caret) as
 
 ## Hook implementation
 
-New data hooks call `useApiData([...useQueryKeyBase(), '<hookName>', ...params], fetchFn)`.
-Use serializable key segments, without class instances. Account-scoped hooks append
+New data hooks call `useApiData(queryKey, fetchFn)`. Include `useQueryKeyBase()`
+and use serializable key segments, without class instances. Account-scoped hooks include
 `useUserScope()`, pass `keepPreviousData: false`, and disable the query when the
 scope is `null`.
 
@@ -29,28 +29,44 @@ stale cached entries still revalidate on mount. Keep the `combine` callback stab
 so TanStack Query memoizes it and the returned Map stays referentially stable.
 No TanStack Query type reaches the public surface.
 
-The cache is memory-only. `refetch` performs exact query invalidation. Highlight
-writes stay outside this read layer, owned by the highlights machine, and refresh
-via `refetch` after the write. Successful Notes mutations for the signed-in account
-re-read matching active Highlights and chapter Notes after every create, update,
-or delete, including the displayed chapter and Bible version. Matching inactive
-reads are marked stale.
-Writes never insert their response into cached GET lists. Refresh filters use the
-captured provider-key prefix and account. Matching inactive lists are marked stale;
-active lists are fetched again. Other locale or header partitions refresh on their
-next mount, rather than being matched by parsing the serialized headers.
+## Refresh after writes
 
-Highlight and chapter Notes refetch also restart an active initial read when it
-has no cached result. That read may have started before the write and could
-return outdated data; the restart fetches the post-write state. Settled cached
-data stays visible during revalidation. Chapter Notes publish complete paginated
-snapshots, never partial pages. Access loss removes the account's chapter Notes
-queries, including while no Notes reader is mounted. A 401 or 403 discards the
-failed snapshot rather than storing an invented empty list. Active readers retain
-only the error metadata until retry; already inactive failed queries are removed.
-A collection 401 surfaces the authentication error without removing Notes access
-or refreshing and retrying the request. A later explicit refetch or normal read
-can recover with current credentials.
+The cache is memory-only. The caller that coordinates a write refreshes affected
+reads after success, once per batch even if only some writes succeeded. A rejected
+write alone does not require a refresh. If the outcome is uncertain, follow the
+operation's recovery contract. Never insert a write response into a cached list:
+it cannot establish the complete, filtered result. Record exceptions here with
+the reason a fresh read cannot meet the requirement.
+
+The highlights machine calls `refetch` for an exact key. For a verified account,
+`useRefreshAfterNoteMutation` refreshes active chapter Notes and Highlights after
+create, update or delete and marks inactive matches stale. Callers using unverified
+tokens own their refresh. Match the provider configuration and account captured
+for the write. Other headers, locales and version filters revalidate on next mount.
+Derive prefixes and predicates from the read's key definition (`chapterNotesKey`
+for Notes). Only that definition should interpret tuple positions or serialized
+segments. Where callers rely on stable callbacks, preserve identity across
+unrelated renders while tracking changes to the account and configuration.
+
+Invalidation can reuse an initial read started before the write. `refreshQueries`
+cancels and restarts affected active reads without cached data when requested
+by Highlights and chapter Notes. Keep settled data visible during revalidation
+and publish only complete paginated Notes snapshots.
+
+## Failed reads and access loss
+
+On a Notes read 401 or 403, discard the failed snapshot. Keep the actual error
+for enabled readers until retry and evict inactive failed queries. An empty list
+means a successful read with no results. A collection 401 leaves the grant intact
+and triggers no automatic token refresh or retry. A later read can recover.
+
+Each provider owns a separate client and subscribes to core's
+`subscribeToAuthSessionChanges` through `subscribeToChapterNotesRevocation`.
+When an account loses `read_notes`, every provider cancels its pending Notes reads,
+hides mounted data and evicts inactive Notes for that account across all partitions.
+A reader disabled by a grant change returns `data: null` and `error: null`;
+it may never have made a failed request.
+
 Core retains an authorization identity on the stored OAuth binding so a delayed
 403 cannot revoke a newer grant. Notes cache keys do not use that identity, and
 token rotation does not separately refresh Notes. Historical
