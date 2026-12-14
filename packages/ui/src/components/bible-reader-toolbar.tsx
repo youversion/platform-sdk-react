@@ -254,7 +254,8 @@ export function Toolbar({
       <div
         className={cn(
           'yv:grid yv:w-full yv:items-center yv:sm:max-w-lg yv:max-w-[calc(100vw-2rem)] yv:gap-3',
-          audio && 'yv:grid-flow-col yv:auto-cols-auto yv:max-sm:gap-1 yv:max-sm:max-w-full',
+          audio &&
+            'yv:grid-flow-col yv:auto-cols-auto yv:max-sm:gap-1 yv:max-sm:max-w-full yv:max-[25rem]:[&>button:has(>svg)]:size-9 yv:max-[25rem]:[&>button:has(>svg)]:px-0 yv:max-[21.5rem]:gap-0',
           yvContext?.authEnabled
             ? showSearch
               ? 'yv:grid-cols-[auto_1fr_auto_auto_auto]'
@@ -355,7 +356,11 @@ export function Toolbar({
                 <Button
                   size="lg"
                   variant="secondary"
-                  className="yv:min-w-[calc(0.25rem*4*2+3ch)] yv:px-4 yv:font-bold yv:text-foreground"
+                  className={cn(
+                    'yv:min-w-[calc(0.25rem*4*2+3ch)] yv:px-4 yv:font-bold yv:text-foreground',
+                    audio &&
+                      'yv:max-[25rem]:min-w-11 yv:max-[25rem]:max-w-13 yv:max-[25rem]:px-2 yv:max-[21.5rem]:max-w-11',
+                  )}
                   disabled={loading}
                   aria-label={
                     loading ? t('loadingBibleVersionAriaLabel') : t('changeBibleVersionAriaLabel')

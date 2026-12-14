@@ -138,9 +138,10 @@ export const AudioDrawer = memo(function AudioDrawer({
         'yv:rounded-full',
         compact
           ? 'yv:text-[var(--yv-bible-card-audio-progress)]'
-          : 'yv:size-[59px] yv:bg-foreground yv:text-background yv:shadow-sm',
+          : 'yv:size-[59px] yv:short:size-11 yv:bg-foreground yv:text-background yv:shadow-sm',
       )}
       aria-label={playing ? t('audio.pause', 'Pause') : t('audio.play', 'Play')}
+      disabled={!clip}
       onClick={toggle}
     >
       {!playing ? (
@@ -161,7 +162,7 @@ export const AudioDrawer = memo(function AudioDrawer({
     </Button>
   );
   return (
-    <div className="yv:mx-3 yv:rounded-t-3xl yv:bg-background yv:px-5 yv:pt-3.5 yv:pb-[max(1.5rem,env(safe-area-inset-bottom))] yv:shadow-sm yv:text-center yv:overflow-auto yv:shrink-0 yv:max-h-[75%]">
+    <div className="yv:mx-3 yv:rounded-t-3xl yv:bg-background yv:px-5 yv:pt-3.5 yv:pb-[max(1.5rem,env(safe-area-inset-bottom))] yv:shadow-sm yv:text-center yv:overflow-auto yv:overscroll-contain yv:shrink-0 yv:max-h-[75%] yv:short:pt-1 yv:short:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
       <div className="yv:grid yv:grid-cols-[auto_minmax(0,1fr)_2.25rem] yv:items-start">
         <Button
           type="button"
@@ -180,7 +181,7 @@ export const AudioDrawer = memo(function AudioDrawer({
             className={cn('yv:opacity-30', compact && 'yv:rotate-180')}
           />
         </Button>
-        <div className="yv:pt-2">
+        <div className="yv:pt-2 yv:short:pt-0">
           {title}
           <p className="yv:text-[11px] yv:font-bold yv:text-muted-foreground yv:mt-1">{version}</p>
         </div>
@@ -190,7 +191,7 @@ export const AudioDrawer = memo(function AudioDrawer({
         <>
           <div
             dir="ltr"
-            className="yv:mx-auto yv:mt-6 yv:flex yv:max-w-[17.25rem] yv:gap-1 yv:items-center yv:justify-between"
+            className="yv:mx-auto yv:mt-6 yv:short:mt-1 yv:flex yv:max-w-[17.25rem] yv:gap-1 yv:items-center yv:justify-between"
           >
             {wholeChapter && (
               <TransportButton
@@ -271,7 +272,7 @@ export const AudioDrawer = memo(function AudioDrawer({
               )}
             </div>
           </div>
-          <div className="yv:mt-3.5 yv:mb-4">
+          <div className="yv:mt-3.5 yv:mb-4 yv:short:my-1">
             <label className="yv:relative yv:inline-flex yv:gap-2 yv:items-center yv:border yv:border-border yv:rounded-full yv:px-3 yv:py-1 yv:text-[11px] yv:font-medium yv:focus-within:ring-2">
               <span className="yv:max-w-[12rem] yv:truncate">
                 {recording?.title ?? t('audio.switchNarrator')}
@@ -325,7 +326,7 @@ export const AudioDrawer = memo(function AudioDrawer({
             event.preventDefault();
             attribution.current?.focus({ preventScroll: true });
           }}
-          className="yv:max-h-[80dvh] yv:overflow-auto yv:wrap-anywhere"
+          className="yv:max-h-[80dvh] yv:overflow-auto yv:overscroll-contain yv:wrap-anywhere"
         >
           <DialogTitle className="yv:font-bold">
             {recording?.title ?? t('loadingPassageAriaLabel')}

@@ -2,7 +2,7 @@ import { expect, test } from 'playwright/test';
 import { bibleVersion, catalogRow } from './audio-fixtures.js';
 import { silentAudio } from './silent-audio.js';
 
-async function openLyrics(page, { hold, gap, broken, booksReady } = {}) {
+async function openLyrics(page, { hold, gap, broken, booksReady, longVerse } = {}) {
   const url = silentAudio(12);
   const books = ['JHN', 'ACT'].map((id) => ({
     id,
@@ -28,8 +28,12 @@ async function openLyrics(page, { hold, gap, broken, booksReady } = {}) {
     if (path.includes('/passages/')) {
       const id = path.split('/').at(-1);
       if (id === 'ACT.INTRO')
-        return reply({ id, reference: id, content: '<div><p>Acts introduction</p></div>' });
-      const verses = ['First', 'Second', 'Third', 'Fourth']
+        return reply({
+          id,
+          reference: id,
+          content: '<div><p>Acts<br>introduction</p><p>Notice</p></div>',
+        });
+      const verses = [longVerse ?? 'First', 'Second', 'Third', 'Fourth']
         .map(
           (text, i) =>
             `<span class="yv-v" v="${i + 1}"></span><span class="yv-vlbl">${i + 1}</span>${text} ${id} `,
@@ -99,7 +103,9 @@ test('tracks grouped cues, preserves the paused verse across drawer and narrator
   await button('Pause').click();
   const position = () => media.evaluate((el) => el.currentTime);
   // YPE-6873: the Listener’s Bible NIV John 1 cue starts after the asset.
+  // A brief start at zero followed by an immediate seek also skips the announcement.
   expect(await media.evaluate((el) => el.played.start(0))).toBeCloseTo(0);
+  expect(await media.evaluate((el) => el.played.length)).toBe(1);
   await dialog.getByRole('slider').fill('0');
   await expect(dialog).toContainText('First JHN.1');
   await button('Next verse').click();
@@ -173,7 +179,7 @@ test('keeps chapter controls during rapid navigation and continues across books 
   await requested;
   await expect(dialog.getByRole('heading')).toHaveText('JHN 2');
   await next.click();
-  await expect(dialog).toContainText('Acts introduction');
+  await expect(dialog).toContainText('Acts introduction Notice');
   const settled = page.waitForResponse((response) =>
     response.url().endsWith('/Listener/books/JHN/chapters/2'),
   );
@@ -219,6 +225,9 @@ test('retries a failed adjacent chapter without leaving Lyrics', async ({ page }
     el.currentTime = 11.9;
   });
   await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Collapse audio controls' }).click();
+  await expect(dialog.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
   await page.unroute(chapter);
   await dialog.getByRole('button', { name: 'Retry' }).click();
   await expect(dialog.getByRole('alert')).toHaveCount(0);
@@ -290,4 +299,42 @@ test('continues with the next narrator when the preferred media cannot play', as
   const { dialog, media } = await openLyrics(page, { broken: 'Listener' });
   await expect(dialog.getByRole('combobox', { name: 'Switch Narrator' })).toHaveValue('Alternate');
   expect(await media.evaluate((el) => el.src.endsWith('#AlternateJHN.1'))).toBe(true);
+});
+
+test('keeps Settings on screen and lets users scroll long verses in landscape', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 568, height: 320 });
+  const { dialog, button } = await openLyrics(page, { longVerse: 'Long verse '.repeat(80) });
+  await button('Pause').click();
+  await expect(dialog.getByRole('button', { name: /Complete attribution/ })).toBeInViewport({
+    ratio: 1,
+  });
+  const region = dialog.getByRole('region');
+  await region.hover();
+  await page.mouse.wheel(0, 200);
+  await expect.poll(() => region.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await region.press('Home');
+  await expect.poll(() => region.evaluate((el) => el.scrollTop)).toBe(0);
+  await region.press('PageDown');
+  await expect.poll(() => region.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await button('Next verse').click();
+  await expect(region).toContainText('Second JHN.1');
+  await expect.poll(() => region.evaluate((el) => el.scrollTop)).toBe(0);
+  await button('Back').click();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(button('Settings')).toBeInViewport({ ratio: 1 });
+});
+
+test('retries a failed text request independently of audio', async ({ page }) => {
+  const { dialog, media } = await openLyrics(page);
+  const passage = '**/passages/JHN.2*';
+  await page.route(passage, (route) => route.fulfill({ status: 503, json: {} }));
+  await dialog.getByRole('button', { name: 'Next chapter' }).click();
+  await expect(dialog.getByRole('alert')).toContainText("couldn't load this Bible passage");
+  await expect.poll(() => media.evaluate((el) => !el.paused)).toBe(true);
+  await page.unroute(passage);
+  await dialog.getByRole('button', { name: 'Retry' }).click();
+  await expect(dialog).toContainText('JHN.2');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
 });

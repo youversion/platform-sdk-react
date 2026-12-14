@@ -85,12 +85,16 @@ export function ReaderAudio({
       <Dialog key={versionId} open={open} onOpenChange={setOpen}>
         <DialogContent
           theme={background}
+          // Outside the shadow root the document scroll lock sees only the host.
+          // Keep native scrolling inside the player and its attribution dialog.
+          onWheel={(event) => event.stopPropagation()}
+          onTouchMove={(event) => event.stopPropagation()}
           aria-describedby={undefined}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             (trigger.current ?? chapterButton.current)?.focus({ preventScroll: true });
           }}
-          className="yv:flex yv:flex-col yv:w-full yv:max-w-lg yv:h-dvh yv:max-h-[56rem] yv:overflow-hidden yv:p-0 yv:bg-[var(--yv-lyrics-canvas)] yv:rounded-[28px]"
+          className="yv:flex yv:flex-col yv:w-full yv:max-w-lg yv:h-dvh yv:max-h-[56rem] yv:overflow-hidden yv:overscroll-contain yv:p-0 yv:bg-[var(--yv-lyrics-canvas)] yv:rounded-[28px]"
         >
           {open && (
             <Lyrics
@@ -157,14 +161,16 @@ function Lyrics({
   const [speed, setSpeed] = useState(1);
   const [offset, setOffset] = useState(clip?.start ?? 0);
   const media = useRef<HTMLAudioElement>(null);
-  const { previous, next, title } = useMemo(() => {
+  const { previous, next, title, chapterTitle } = useMemo(() => {
+    const chapterTitle = (booksData.find((row) => row.id === book)?.title ?? book) + ' ' + chapter;
     const canNavigate = wholeChapter && !booksLoading;
     return {
       previous: canNavigate ? getAdjacentChapter(booksData, book, chapter, 'previous') : null,
       next: canNavigate ? getAdjacentChapter(booksData, book, chapter, 'next') : null,
+      chapterTitle,
       title: (
         <DialogTitle className="yv:text-[13px] yv:font-bold yv:truncate">
-          {booksData.find((row) => row.id === book)?.title ?? book} {chapter}
+          {chapterTitle}
         </DialogTitle>
       ),
     };
@@ -179,7 +185,7 @@ function Lyrics({
   );
   // The source can change through the picker, host selection or media fallback.
   // Keep a verse anchor across a pending replacement, never across passages.
-  const anchor = useRef<{ passageId: string; verse: number } | null>(null);
+  const anchor = useRef<{ passageId: string; verse: number; recording: string } | null>(null);
   const playback = useRef({ playing, cues: clip?.cues });
   useLayoutEffect(() => {
     if (anchor.current?.passageId !== passageId) anchor.current = null;
@@ -218,7 +224,8 @@ function Lyrics({
       },
     );
     player.current = session;
-    const verse = anchor.current?.verse;
+    // StrictMode replays setup for the same recording. Keep its announcement.
+    const verse = anchor.current?.recording === recording ? undefined : anchor.current?.verse;
     const cue =
       verse === undefined
         ? undefined
@@ -255,7 +262,10 @@ function Lyrics({
     if (player.current) setOffset(player.current.seek(value));
   }, []);
   useLayoutEffect(() => {
-    if (clip) anchor.current = verses?.[0] ? { passageId, verse: verses[0] } : null;
+    if (clip)
+      anchor.current = verses?.[0]
+        ? { passageId, verse: verses[0], recording: clip.recordingKey }
+        : null;
   }, [clip, passageId, verses]);
   const controls = useMemo(
     () => ({
@@ -276,7 +286,7 @@ function Lyrics({
         type="button"
         variant="ghost"
         size="icon"
-        className="yv:absolute yv:top-6 yv:start-4 yv:z-10"
+        className="yv:absolute yv:top-6 yv:short:top-2 yv:start-4 yv:z-10"
         aria-label={t('back')}
         onClick={close}
       >
@@ -295,14 +305,9 @@ function Lyrics({
         }}
       />
       {retry ? (
-        <div className="yv:flex yv:flex-1 yv:flex-col yv:items-center yv:justify-center yv:gap-4 yv:px-6 yv:text-center">
-          <p role="alert">{t('generic.requestErrorBody')}</p>
-          <Button type="button" onClick={retry}>
-            {t('retry')}
-          </Button>
-        </div>
+        <LyricsError message={t('generic.requestErrorBody')} retry={retry} />
       ) : (
-        <LyricsText passageId={passageId} verses={verses} />
+        <LyricsText passageId={passageId} verses={verses} chapterTitle={chapterTitle} />
       )}
       <PlaybackPositionContext.Provider value={offset}>
         <AudioDrawer
@@ -311,7 +316,7 @@ function Lyrics({
           choices={choices}
           title={title}
           version={version?.localized_abbreviation ?? version?.abbreviation}
-          playing={playing}
+          playing={!!clip && playing}
           speed={speed}
           setSpeed={setSpeed}
           seek={seek}
@@ -324,15 +329,32 @@ function Lyrics({
   );
 }
 
+function LyricsError({ message, retry }: { message: string; retry: () => void }) {
+  const { t } = useTranslation(undefined, { i18n });
+  return (
+    <div className="yv:flex yv:flex-1 yv:min-h-0 yv:flex-col yv:items-center yv:overflow-y-auto yv:overscroll-contain yv:gap-2 yv:px-14 yv:py-2 yv:text-center">
+      <p className="yv:mt-auto" role="alert">
+        {message}
+      </p>
+      <Button className="yv:mb-auto" type="button" onClick={retry}>
+        {t('retry')}
+      </Button>
+    </div>
+  );
+}
+
 const LyricsText = memo(function LyricsText({
   passageId,
   verses,
+  chapterTitle,
 }: {
+  chapterTitle: string;
   passageId: string;
   verses?: number[];
 }) {
   const { versionId, currentFontFamily, scriptureDirection } = useBibleReaderContext();
-  const { passage } = usePassage({
+  const { t } = useTranslation(undefined, { i18n });
+  const { passage, error, refetch } = usePassage({
     versionId,
     usfm: passageId,
     include_headings: true,
@@ -351,19 +373,28 @@ const LyricsText = memo(function LyricsText({
       Array.from(body.querySelectorAll('.yv-v[v]'), (el) => Number(el.getAttribute('v'))),
     );
     // Audio-only editions can supply a publisher notice instead of numbered text.
-    if (!numbers.size)
-      return [
-        {
-          number: 0,
-          text: Array.from(body.children, (node) => node.textContent).join(' ') || body.textContent,
-        },
-      ];
+    if (!numbers.size) {
+      for (const block of body.querySelectorAll('br, p, div, li, h1, h2, h3')) {
+        block.before(' ');
+        block.after(' ');
+      }
+      return [{ number: 0, text: body.textContent?.replace(/\s+/g, ' ').trim() }];
+    }
     return Array.from(numbers, (number) => ({ number, text: getCleanVerseText(body, number) }));
   }, [content]);
+  const region = useRef<HTMLDivElement>(null);
+  const cue = verses?.join();
+  useLayoutEffect(() => {
+    if (region.current) region.current.scrollTop = 0;
+  }, [passageId, cue]);
+  if (error && !passage) return <LyricsError message={t('genericPassageError')} retry={refetch} />;
   return (
     <div
-      key={passageId + verses?.join()}
-      className="yv:min-h-0 yv:flex-1 yv:overflow-y-auto yv:flex yv:flex-col yv:px-[14.4%] yv:py-16"
+      ref={region}
+      role="region"
+      aria-label={chapterTitle}
+      tabIndex={0}
+      className="yv:min-h-0 yv:flex-1 yv:overflow-y-auto yv:overscroll-contain yv:flex yv:flex-col yv:px-[14.4%] yv:py-16 yv:short:py-2 yv:short:px-14"
     >
       <p
         className="yv:my-auto yv:text-[25px] yv:leading-[1.48] yv:wrap-anywhere"
