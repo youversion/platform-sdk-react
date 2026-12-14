@@ -108,6 +108,28 @@ it('keeps the cached narrator when a new subscriber revalidates during its trans
   expect(getChapter.mock.calls.map(([id]) => id)).toEqual(['first', 'first', 'alternate']);
 });
 
+it('clears withdrawn audio for both subscribers before the alternate finishes loading', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  getAudioBibles.mockResolvedValue({
+    data: [recording('first'), recording('alternate')],
+    next_page_token: null,
+  });
+  const verse = chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: 3000 }]);
+  const alternate = Promise.withResolvers<AudioBibleChapter>();
+  getChapter
+    .mockResolvedValueOnce(verse)
+    .mockResolvedValueOnce(null)
+    .mockReturnValue(alternate.promise);
+
+  const view = render(<Clip />, { wrapper: createYVWrapper() });
+  await view.findByText('first 3');
+  view.rerender(twoClips);
+  await waitFor(() => expect(getChapter).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(view.queryAllByText('first 3')).toHaveLength(0));
+  alternate.resolve(verse);
+  await waitFor(() => expect(view.getAllByText('alternate 3')).toHaveLength(2));
+});
+
 it('shares one reconnect retry across subscribers and still tries alternatives', async () => {
   const { getAudioBibles, getChapter } = stubAudioClient();
   goOffline();
@@ -363,7 +385,13 @@ it('selects across catalog pages and tries each retained recording once in host 
   const select = vi.fn(() => [partial, partial, complete]);
   const { result } = renderClip(reference.passageId, select);
   await waitFor(() =>
-    expect(result.current.data).toEqual({ recordingId: 'complete', url, start: 1, end: 5 }),
+    expect(result.current.data).toEqual({
+      recordingId: 'complete',
+      url,
+      start: 1,
+      end: 5,
+      unavailableRecordingIds: ['partial'],
+    }),
   );
   expect(getAudioBibles).toHaveBeenLastCalledWith({ bible_id: 111, page_token: 'second' });
   expect(select).toHaveBeenCalledWith(reference, [excluded, complete, partial]);

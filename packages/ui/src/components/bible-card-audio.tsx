@@ -133,11 +133,13 @@ function AudioControl({
   const session = useRef<ReturnType<typeof createBibleCardPlayback>>(null);
   const callbacks = useRef({ options, onUnavailable });
   // A refresh can rotate the URL or prefer another narrator mid-verse.
-  // Withdrawal still unmounts the control immediately.
+  // Only interrupt playback if the lookup confirmed this source is unavailable.
   const [playing, setPlaying] = useState<{ clip: ResolvedAudioBibleClip; progress: number } | null>(
     null,
   );
-  const { url, start, end, recordingId } = playing?.clip ?? clip;
+  const active = playing?.clip;
+  const { url, start, end, recordingId } =
+    active && !clip.unavailableRecordingIds?.includes(active.recordingId) ? active : clip;
 
   useEffect(() => {
     callbacks.current = { options, onUnavailable };

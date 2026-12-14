@@ -20,7 +20,12 @@ import { useQueryKeyBase } from './internal/useQueryKeyBase';
 import { useHookOverride } from './useHookOverride';
 import { useApiData, type DiscardCachedData } from './useApiData';
 
-export type ResolvedAudioBibleClip = AudioBibleClip & Readonly<{ recordingId: string }>;
+export type ResolvedAudioBibleClip = AudioBibleClip &
+  Readonly<{
+    recordingId: string;
+    /** Recordings confirmed to lack playable coverage during this lookup. */
+    unavailableRecordingIds?: readonly string[];
+  }>;
 
 export type AudioBibleReference = Readonly<{ passageId: string; versionId: number }>;
 
@@ -54,7 +59,12 @@ async function findClip(
 ): Promise<ResolvedAudioBibleClip | null> {
   let firstFailure: Error | undefined;
   let denial: Error | undefined;
-  const unavailable = new Set<string>();
+  const unavailable: string[] = [];
+  function markUnavailable(id: string) {
+    unavailable.push(id);
+    // Stop a shared player before waiting for another chapter request.
+    if (id === cachedClip?.recordingId) discardCachedClip((clip) => clip.recordingId === id);
+  }
   let cachedFailure: Error | undefined;
   for (const id of candidates) {
     let chapter: AudioBibleChapter | null;
@@ -63,8 +73,10 @@ async function findClip(
     } catch (error) {
       const failure =
         error instanceof Error ? error : new Error('Audio Bible chapter request failed');
-      if (getHttpStatus(failure) === 403) denial ??= failure;
-      else if (id === cachedClip?.recordingId) cachedFailure = failure;
+      if (getHttpStatus(failure) === 403) {
+        denial ??= failure;
+        markUnavailable(id);
+      } else if (id === cachedClip?.recordingId) cachedFailure = failure;
       firstFailure ??= failure;
       continue;
     }
@@ -73,18 +85,18 @@ async function findClip(
       // A revalidation shared with a newly mounted card must not swap the
       // narrator another card may be playing over a transient failure.
       if (cachedFailure) throw cachedFailure;
-      return { ...clip, recordingId: id };
+      // React may batch the cache clear and the fallback into one render.
+      return {
+        ...clip,
+        recordingId: id,
+        ...(unavailable.length && { unavailableRecordingIds: unavailable }),
+      };
     }
-    unavailable.add(id);
+    markUnavailable(id);
   }
   // A transport failure must not hide a denial and leave a cached clip playable.
   if (denial) throw denial;
-  if (firstFailure) {
-    // A transient failure for one narrator cannot keep a different,
-    // definitively unavailable narrator playable.
-    discardCachedClip((clip) => unavailable.has(clip.recordingId));
-    throw firstFailure;
-  }
+  if (firstFailure) throw firstFailure;
   return null;
 }
 

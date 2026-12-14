@@ -156,6 +156,37 @@ it('finishes the current verse before switching to a refreshed recording', async
   expect(container.querySelector('audio')).toHaveAttribute('src', next);
 });
 
+it('releases withdrawn audio even when the refresh delivers a fallback in the same render', async () => {
+  stubMedia();
+  const lookup = vi.fn(resolveClip);
+  const onStop = vi.fn();
+  const card = <Card reference="GEN.1.1" audio={{ onStop }} />;
+  const { container, rerender } = renderCards(card, lookup);
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  });
+  const media = container.querySelector('audio');
+  expect(media).toHaveAttribute('src', url);
+  const next = url + '?alternate';
+  lookup.mockReturnValue({
+    data: { url: next, start: 1, end: 7, recordingId: 'b', unavailableRecordingIds: ['a'] },
+    loading: false,
+    error: null,
+    refetch: vi.fn(),
+  });
+  rerender(
+    <ReuseShadowBoundary>
+      <Card reference="GEN.1.1" audio={{ onStop }} />
+    </ReuseShadowBoundary>,
+  );
+  expect(media).not.toHaveAttribute('src');
+  expect(onStop).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  });
+  expect(container.querySelector('audio')).toHaveAttribute('src', next);
+});
+
 it('offers one delayed retry after exhausting the catalog while online', async () => {
   stubMedia();
   vi.useFakeTimers();
