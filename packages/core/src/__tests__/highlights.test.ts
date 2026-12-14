@@ -60,7 +60,7 @@ describe('HighlightsClient', () => {
       const [input, init] = firstCall ?? [];
       const url = urlFromFetchInput(input);
       const headers = new Headers(init?.headers);
-      expect(url).not.toContain('lat=');
+      expect(url).not.toContain('my-token');
       expect(url).toContain('bible_id=111');
       expect(url).toContain('passage_id=MAT.1');
       expect(headers.get('Authorization')).toBe('Bearer my-token');
@@ -74,9 +74,7 @@ describe('HighlightsClient', () => {
       );
     });
 
-    it('requires an explicit lat when localStorage is unavailable (SSR/Node)', async () => {
-      // In an environment without `localStorage` there is no ambient token, so
-      // the implicit fallback throws and callers must pass `lat` explicitly.
+    it('requires an explicit access token when localStorage is unavailable (SSR/Node)', async () => {
       vi.stubGlobal('localStorage', undefined);
 
       await expect(
@@ -220,7 +218,7 @@ describe('HighlightsClient', () => {
       const headers = new Headers(init?.headers);
       expect(url).toContain('/v1/highlights/MAT.1.1');
       expect(url).toContain('bible_id=111');
-      expect(url).not.toContain('lat=');
+      expect(url).not.toContain('test-token');
       expect(headers.get('Authorization')).toBe('Bearer test-token');
     });
 

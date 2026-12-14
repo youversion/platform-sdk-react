@@ -58,16 +58,17 @@ export class HighlightsClient {
 
   /**
    * Gets the authentication token, either from the provided parameter or from the platform configuration.
-   * @param lat Optional explicit long access token. If not provided, retrieves from YouVersionPlatformConfiguration.
+   * @param accessToken - The signed-in user's OAuth access token. If omitted, the SDK uses
+   *   the token it stored during browser sign-in.
    * @returns The authentication token.
    * @throws Error if no token is available.
    */
-  private getAuthToken(lat?: string): string {
-    return resolveAuthToken(lat, 'accessing highlights');
+  private getAuthToken(accessToken?: string): string {
+    return resolveAuthToken(accessToken, 'accessing highlights');
   }
 
-  private authHeaders(lat?: string): BearerAuthHeaders {
-    return { Authorization: `Bearer ${this.getAuthToken(lat)}` };
+  private authHeaders(accessToken?: string): BearerAuthHeaders {
+    return { Authorization: `Bearer ${this.getAuthToken(accessToken)}` };
   }
 
   private validateVersionId(value: number): void {
@@ -127,10 +128,14 @@ export class HighlightsClient {
    * Requires OAuth with read_highlights scope.
    * @param options Query parameters scoping the fetch. `version_id` and `passage_id`
    *   (verse or chapter USFM, e.g. "JHN.3") are both required by the API.
-   * @param lat Optional long access token. If not provided, retrieves from YouVersionPlatformConfiguration.
+   * @param accessToken - The signed-in user's OAuth access token. If omitted, the SDK uses
+   *   the token it stored during browser sign-in.
    * @returns A collection of Highlight objects.
    */
-  async getHighlights(options: GetHighlightsOptions, lat?: string): Promise<Collection<Highlight>> {
+  async getHighlights(
+    options: GetHighlightsOptions,
+    accessToken?: string,
+  ): Promise<Collection<Highlight>> {
     this.validateVersionId(options.version_id);
     this.validatePassageId(options.passage_id);
     await this.assertUsableVersion(options.version_id);
@@ -138,7 +143,7 @@ export class HighlightsClient {
     const response = await this.client.get<unknown>(
       `/v1/highlights`,
       { bible_id: options.version_id, passage_id: options.passage_id },
-      this.authHeaders(lat),
+      this.authHeaders(accessToken),
     );
 
     // The API returns 204 (empty body) when the passage has no highlights,
@@ -164,10 +169,11 @@ export class HighlightsClient {
    * Verse ranges may be used in the passage_id attribute.
    * Requires OAuth with write_highlights scope.
    * @param data The highlight data to create or update.
-   * @param lat Optional long access token. If not provided, retrieves from YouVersionPlatformConfiguration.
+   * @param accessToken - The signed-in user's OAuth access token. If omitted, the SDK uses
+   *   the token it stored during browser sign-in.
    * @returns The created or updated Highlight object.
    */
-  async createHighlight(data: CreateHighlight, lat?: string): Promise<Highlight> {
+  async createHighlight(data: CreateHighlight, accessToken?: string): Promise<Highlight> {
     this.validateVersionId(data.version_id);
     this.validatePassageId(data.passage_id);
     this.validateColor(data.color);
@@ -186,7 +192,7 @@ export class HighlightsClient {
         },
       },
       undefined,
-      this.authHeaders(lat),
+      this.authHeaders(accessToken),
     );
 
     const parsed = HighlightWireSchema.safeParse(response);
@@ -208,13 +214,14 @@ export class HighlightsClient {
    * (e.g. "MAT.1.1"). See YPE-1034.
    * @param passageId The passage identifier (single-verse USFM, e.g., "MAT.1.1").
    * @param options Query parameters; `version_id` is required by the API (sent as `bible_id`).
-   * @param lat Optional long access token. If not provided, retrieves from YouVersionPlatformConfiguration.
+   * @param accessToken - The signed-in user's OAuth access token. If omitted, the SDK uses
+   *   the token it stored during browser sign-in.
    * @returns Promise that resolves when highlights are deleted (204 response).
    */
   async deleteHighlight(
     passageId: string,
     options: DeleteHighlightOptions,
-    lat?: string,
+    accessToken?: string,
   ): Promise<void> {
     this.validatePassageId(passageId);
     this.validateVersionId(options.version_id);
@@ -223,7 +230,7 @@ export class HighlightsClient {
     await this.client.delete<void>(
       `/v1/highlights/${encodeURIComponent(passageId)}`,
       { bible_id: options.version_id },
-      this.authHeaders(lat),
+      this.authHeaders(accessToken),
     );
   }
 }
