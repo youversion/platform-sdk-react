@@ -11,10 +11,10 @@ import { PauseIcon } from './icons/pause';
 import { ChevronForwardIcon } from './icons/chevron-forward';
 import timerIcon from './icons/audio/timer.svg';
 import chevron from './icons/audio/chevron.svg';
-import nextChapter from './icons/audio/next-chapter.svg';
-import previousChapter from './icons/audio/previous-chapter.svg';
-import nextVerse from './icons/audio/next-verse.svg';
-import previousVerse from './icons/audio/previous-verse.svg';
+import nextChapterIcon from './icons/audio/next-chapter.svg';
+import previousChapterIcon from './icons/audio/previous-chapter.svg';
+import nextVerseIcon from './icons/audio/next-verse.svg';
+import previousVerseIcon from './icons/audio/previous-verse.svg';
 
 type DrawerProps = {
   clip?: AudioBibleRecording;
@@ -29,8 +29,8 @@ type DrawerProps = {
   position: number;
   seek: (position: number) => void;
   verses?: number[];
-  previousVerse?: number;
-  nextVerse?: number;
+  previousVerse?: () => void;
+  nextVerse?: () => void;
   previousChapter?: () => void;
   nextChapter?: () => void;
   wholeChapter: boolean;
@@ -90,7 +90,7 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
   const [compact, setCompact] = useState(false);
   const { timerMinutes, setTimerMinutes } = props;
   const attribution = useRef<HTMLButtonElement>(null);
-  const [details, setDetails] = useState<AudioBibleRecording['recording']>();
+  const [showDetails, setShowDetails] = useState(false);
   const { background } = useBibleReaderContext();
   const { clip, choices, playing, position, verses, wholeChapter } = props;
   const recording = clip?.recording;
@@ -127,9 +127,6 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
       )}
     </Button>
   );
-  function step(ms?: number) {
-    return ms === undefined ? undefined : () => props.seek(ms / 1000);
-  }
   return (
     <div className="yv:mx-3 yv:rounded-t-3xl yv:bg-background yv:px-5 yv:pt-3.5 yv:pb-[max(1.5rem,env(safe-area-inset-bottom))] yv:shadow-sm yv:text-center yv:overflow-auto yv:shrink-0 yv:max-h-[75%]">
       <div className="yv:grid yv:grid-cols-[auto_minmax(0,1fr)_2.25rem] yv:items-start">
@@ -168,29 +165,29 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
             {wholeChapter && (
               <TransportButton
                 label={t('previousChapterAriaLabel')}
-                icon={previousChapter}
+                icon={previousChapterIcon}
                 action={props.previousChapter}
               />
             )}
             {(verses || !clip) && (
               <TransportButton
                 label={t('audio.previousVerse', 'Previous verse')}
-                icon={previousVerse}
-                action={step(props.previousVerse)}
+                icon={previousVerseIcon}
+                action={props.previousVerse}
               />
             )}
             <div className="yv:mx-auto">{play}</div>
             {(verses || !clip) && (
               <TransportButton
                 label={t('audio.nextVerse', 'Next verse')}
-                icon={nextVerse}
-                action={step(props.nextVerse)}
+                icon={nextVerseIcon}
+                action={props.nextVerse}
               />
             )}
             {wholeChapter && (
               <TransportButton
                 label={t('nextChapterAriaLabel')}
-                icon={nextChapter}
+                icon={nextChapterIcon}
                 action={props.nextChapter}
                 flip
               />
@@ -294,7 +291,7 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
           ref={attribution}
           type="button"
           className="yv:inline-flex yv:max-w-full yv:items-center yv:text-[13px] yv:font-medium yv:text-muted-foreground yv:cursor-pointer"
-          onClick={() => setDetails(recording)}
+          onClick={() => setShowDetails(true)}
         >
           <span className="yv:truncate yv:max-w-[11rem]">
             {recording.copyright || recording.title}
@@ -302,12 +299,7 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
           <ChevronForwardIcon className="yv:size-4" />
         </button>
       )}
-      <Dialog
-        open={!!details}
-        onOpenChange={(open) => {
-          if (!open) setDetails(undefined);
-        }}
-      >
+      <Dialog open={showDetails} onOpenChange={setShowDetails}>
         <DialogContent
           theme={background}
           onCloseAutoFocus={(event) => {
@@ -316,11 +308,13 @@ export function AudioDrawer(props: DrawerProps): ReactNode {
           }}
           className="yv:max-h-[80dvh] yv:overflow-auto yv:wrap-anywhere"
         >
-          <DialogTitle className="yv:font-bold">{details?.title}</DialogTitle>
+          <DialogTitle className="yv:font-bold">
+            {recording?.title ?? t('loadingPassageAriaLabel')}
+          </DialogTitle>
           <DialogDescription className="yv:whitespace-pre-line yv:my-4">
-            {details?.copyright}
+            {recording?.copyright}
           </DialogDescription>
-          <Button type="button" onClick={() => setDetails(undefined)}>
+          <Button type="button" onClick={() => setShowDetails(false)}>
             {t('close')}
           </Button>
         </DialogContent>

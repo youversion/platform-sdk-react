@@ -225,6 +225,8 @@ function Lyrics({
   // Only a standalone verse-one cue can be skipped during the announcement.
   let index = preamble && first.verses.some((verse) => verse !== 1) ? -1 : 0;
   while (index + 1 < cues.length && cues[index + 1]!.timing.start_ms / 1000 <= offset) index++;
+  const prevCue = cues[index - 1];
+  const nextCue = cues[index + 1];
   const verses = preamble ? [1] : cues[index]?.verses;
   function seek(value: number) {
     if (player.current) setOffset(player.current.seek(value));
@@ -274,8 +276,8 @@ function Lyrics({
         position={offset}
         seek={seek}
         verses={verses}
-        previousVerse={cues[index - 1]?.timing.start_ms}
-        nextVerse={cues[index + 1]?.timing.start_ms}
+        previousVerse={prevCue ? () => seek(prevCue.timing.start_ms / 1000) : undefined}
+        nextVerse={nextCue ? () => seek(nextCue.timing.start_ms / 1000) : undefined}
         previousChapter={previous ? () => navigate(previous) : undefined}
         nextChapter={next ? () => navigate(next) : undefined}
         wholeChapter={wholeChapter}
