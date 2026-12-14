@@ -48,7 +48,7 @@ context.setDefaultTimeout(8_000);
 const requestHeaders = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': '*',
-  'access-control-allow-methods': 'GET,POST,OPTIONS',
+  'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS',
 };
 const alice = { id: 'alice', name: 'Alice', granted: 'profile read_notes' };
 const bob = { id: 'bob', name: 'Bob', granted: 'profile' };
@@ -57,6 +57,9 @@ const responses = new Map();
 const exchanges = new Map();
 const intermediateReturns = new Map();
 const notes = [];
+let savedNote;
+let rejectNextNoteUpdate = true;
+let noteReads = 0;
 const highlightWrites = [];
 const page = await context.newPage();
 await page.addInitScript(() => {
@@ -167,9 +170,26 @@ await context.route(`${api}/**`, async (route) => {
       }
       return json({ data: [] });
     case '/v1/notes': {
+      if (request.method() === 'GET') {
+        noteReads += 1;
+        return json({ data: savedNote ? [savedNote] : [] });
+      }
+      assert.equal(request.method(), 'POST', 'Expected a supported Notes operation');
       const body = request.postDataJSON();
       notes.push({ body, authorization: request.headers()['authorization'] });
-      return json({ ...body, id: 'smoke-note' }, 201);
+      savedNote = { ...body, id: 'smoke-note' };
+      return json(savedNote, 201);
+    }
+    case '/v1/notes/smoke-note': {
+      assert.ok(savedNote, 'Expected an existing note');
+      assert.equal(request.method(), 'PATCH');
+      if (rejectNextNoteUpdate) {
+        rejectNextNoteUpdate = false;
+        return json({}, 403);
+      }
+      assert.equal(request.headers()['authorization'], 'Bearer token-bob');
+      savedNote = { ...savedNote, ...request.postDataJSON() };
+      return json(savedNote);
     }
     default:
       return route.fulfill({ body: '', headers: requestHeaders });
@@ -399,11 +419,11 @@ try {
     bounds && bounds.x >= 12 && bounds.x + bounds.width <= 378,
     `Expected the composer to fit with viewport margins at 390 px, got ${JSON.stringify(bounds)}`,
   );
+  const readsBeforeSave = noteReads;
   await composer(page, 'John 1:2, John 1:4')
     .getByRole('button', { name: 'Save', exact: true })
     .click();
   await composer(page, 'John 1:2, John 1:4').waitFor({ state: 'hidden' });
-  await page.setViewportSize({ width: 1280, height: 900 });
   assert.equal(notes.length, 1);
   assert.equal(notes[0].authorization, 'Bearer token-bob');
   assert.deepEqual(notes[0].body, {
@@ -413,9 +433,57 @@ try {
     passage: { bible_id: 3034, passage_id: 'JHN.1.2+JHN.1.4' },
   });
 
-  // A background tab can process Bob's sign-out only after Bob has signed in again.
-  await selectVerses(page, [2]);
+  // The post-save chapter read returns the confirmed Note before its marker appears.
+  await page.getByRole('button', { name: 'Notes 2', exact: true }).click();
+  await composer(page, 'John 1:2').waitFor();
+  assert.ok(noteReads > readsBeforeSave, 'Expected a chapter read after Save');
+  assert.equal(
+    await composer(page, 'John 1:2').getByText('Notes smoke', { exact: true }).count(),
+    1,
+  );
+
+  // Select text in the saved note, then click the row to edit it.
+  const savedText = composer(page, 'John 1:2').getByText('Notes smoke', { exact: true });
+  await savedText.scrollIntoViewIfNeeded();
+  const savedRowText = await savedText.boundingBox();
+  assert.ok(savedRowText);
+  await page.mouse.move(savedRowText.x + 2, savedRowText.y + savedRowText.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(savedRowText.x + 40, savedRowText.y + savedRowText.height / 2, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  assert.ok(await page.evaluate(() => window.getSelection()?.toString()));
+  await composer(page, 'John 1:2').waitFor();
+  await page.mouse.click(
+    savedRowText.x + savedRowText.width / 2,
+    savedRowText.y + savedRowText.height / 2,
+  );
+  const edit = composer(page, 'John 1:2,4');
+  await edit.waitFor();
+  const saveEdit = edit.getByRole('button', { name: 'Save', exact: true });
+  await editor(page).fill('Edited Notes smoke');
+  await saveEdit.click();
+  await edit.getByRole('alert').waitFor();
+  const editDeclined = prepareSignIn(page, null);
+  await saveEdit.click();
+  checkScopes(await editDeclined, readerScopes);
+  await page.waitForURL(/error=access_denied/);
+  await edit.waitFor();
+  assert.equal(await editor(page).inputValue(), 'Edited Notes smoke');
+  assert.equal(savedNote.content, 'Notes smoke');
+  await saveEdit.click();
+  await edit.waitFor({ state: 'hidden' });
+  assert.equal(savedNote.content, 'Edited Notes smoke');
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // Restore a real selected verse before checking that delayed sign-out clears it.
+  await selectVerses(page, [1]);
+  assert.deepEqual(await selectedVerses(page), [1]);
   await beginNote(page);
+  await composer(page, 'John 1:1').waitFor();
+
+  // A background tab can process Bob's sign-out only after Bob has signed in again.
   await editor(page).fill('Draft from the ended Bob session');
   await page.evaluate(() => window.delayStorageEvents());
   await signOut(other);
@@ -436,8 +504,8 @@ try {
   await signedInAs(page, 'Bob');
   assert.deepEqual(await selectedVerses(page), []);
 
-  await selectVerses(page, [2]);
-  await beginNote(page);
+  await page.getByRole('button', { name: 'Notes 2', exact: true }).click();
+  await composer(page, 'John 1:2').waitFor();
   assert.equal(await editor(page).inputValue(), '');
   await editor(page).fill('Unsaved Bob draft');
   await signOut(other);
@@ -446,7 +514,7 @@ try {
   assert.equal(notes.length, 1);
 
   console.log(
-    'Reader Notes smoke passed (configured callback route, decline, competing highlight intent, token-service recovery, exact create, stale callback, same-account re-sign-in, sign-out, Profile scopes, and narrow layout).',
+    'Reader Notes smoke passed (configured callback route, decline, competing highlight intent, token-service recovery, exact create, saved-note text selection and edit retry, stale callback, same-account re-sign-in, sign-out, Profile scopes, and narrow layout).',
   );
 } finally {
   await browser.close();

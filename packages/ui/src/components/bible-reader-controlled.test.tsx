@@ -18,8 +18,10 @@ import {
   type MockInstance,
 } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import {
   DataExchangeClient,
+  NotesClient,
   YouVersionAPIUsers,
   YouVersionPlatformConfiguration,
   type BibleBook,
@@ -289,6 +291,57 @@ function selectVerse(container: HTMLElement, verse: number) {
 /** Palette swatches name their color; non-palette ones keep the generic label. */
 const APPLY_LABEL = /^(Add \w+|Apply) highlight$/;
 const REMOVE_LABEL = /^(Remove \w+|Clear) highlight$/;
+
+it('keeps swatches in place and returns focus after clearing selected highlights', async () => {
+  const secondaryColor = HIGHLIGHT_COLORS[2];
+  const highlights: Highlight[] = [
+    { version_id: 111, passage_id: 'JHN.1.1', color: YELLOW },
+    { version_id: 111, passage_id: 'JHN.1.2', color: secondaryColor },
+  ];
+  const onHighlightRemove = vi.fn();
+  const { container, rerender } = renderReader({ highlights, onHighlightRemove });
+
+  selectVerse(container, 1);
+  await screen.findByRole('group', { name: 'Highlight colors' });
+
+  function expectSwatches(activeColors: string[]) {
+    const group = screen.getByRole('group', { name: 'Highlight colors' });
+    const buttons = Array.from(group.querySelectorAll('button'));
+    expect(buttons).toHaveLength(HIGHLIGHT_COLORS.length);
+    expect(buttons.map((button) => button.style.backgroundColor)).toEqual(
+      HIGHLIGHT_COLORS.map((color) => fillFor(color, 'card')),
+    );
+    for (const [index, color] of HIGHLIGHT_COLORS.entries()) {
+      const button = buttons[index]!;
+      expect(REMOVE_LABEL.test(button.getAttribute('aria-label') ?? '')).toBe(
+        activeColors.includes(color),
+      );
+      expect(button.querySelector('svg') !== null).toBe(activeColors.includes(color));
+    }
+  }
+
+  expectSwatches([YELLOW]);
+  selectVerse(container, 2);
+  expectSwatches([YELLOW, secondaryColor]);
+  selectVerse(container, 1);
+  expectSwatches([secondaryColor]);
+  selectVerse(container, 3);
+  expectSwatches([secondaryColor]);
+  selectVerse(container, 1);
+  const yellow = screen.getByRole('button', { name: 'Remove yellow highlight' });
+  yellow.focus();
+  await userEvent.keyboard('{Enter}');
+  expect(onHighlightRemove).toHaveBeenCalledOnce();
+  rerender(
+    wrapReader({
+      highlights: highlights.filter((highlight) => highlight.color !== YELLOW),
+      onHighlightRemove,
+    }),
+  );
+  expect(screen.getByRole('button', { name: 'Add yellow highlight' })).toBe(yellow);
+  expect(document.activeElement).toBe(yellow);
+  expectSwatches([secondaryColor]);
+});
 
 function getApplyButtons() {
   return screen
@@ -1030,6 +1083,43 @@ function renderReaderWithHighlightAuth(
 function expectVerseMenuAbsent() {
   expect(screen.queryByRole('button', { name: /^copy$/i, hidden: true })).toBeNull();
 }
+
+it('reads Notes only when built-in markers or Save can display them', async () => {
+  YouVersionPlatformConfiguration.saveUserInfo({ id: 'user-1' });
+  YouVersionPlatformConfiguration.saveAuthData('notes-token', 'refresh', null, {
+    userId: 'user-1',
+    scope: 'profile read_notes',
+  });
+  const read = vi.spyOn(NotesClient.prototype, 'getNotes').mockResolvedValue({
+    data: [],
+    next_page_token: null,
+  });
+  onTestFinished(() => {
+    read.mockRestore();
+    YouVersionPlatformConfiguration.clearAuthTokens();
+  });
+  for (const props of [
+    { getVerseIndicator: () => ({ label: 'Host marker' }) },
+    { showVerseNumbers: false },
+  ]) {
+    const view = renderReaderWithHighlightAuth(mockUserInfo, {
+      ...props,
+      verseActionItems: ['copy'],
+    });
+    await waitFor(() => expect(getVerseEl(view.container, 1)).toBeInTheDocument());
+    expect(read).not.toHaveBeenCalled();
+    view.unmount();
+  }
+  for (const props of [
+    { verseActionItems: ['copy'] },
+    { getVerseIndicator: () => ({ label: 'Host marker' }) },
+  ] satisfies Partial<BibleReaderRootProps>[]) {
+    const calls = read.mock.calls.length;
+    const view = renderReaderWithHighlightAuth(mockUserInfo, props);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(calls + 1));
+    view.unmount();
+  }
+});
 
 it('keeps Copy and the verse selection after No Thanks on highlight sign-in', async () => {
   setHighlightsLive(true);
