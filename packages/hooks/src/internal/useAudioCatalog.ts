@@ -13,7 +13,13 @@ import { useApiData } from '../useApiData';
 import { useApiClient } from './useApiClient';
 import { useQueryKeyBase } from './useQueryKeyBase';
 
-async function loadCatalog(client: AudioBiblesClient, versionId: number): Promise<AudioBible[]> {
+export type CatalogEntry = {
+  recording: AudioBible;
+  /** Opaque narrator preference. Never use this as an API recording ID. */
+  recordingKey: string;
+};
+
+async function loadCatalog(client: AudioBiblesClient, versionId: number): Promise<CatalogEntry[]> {
   const recordings: AudioBible[] = [];
   const seen = new Set<string>();
   let token: string | null = null;
@@ -24,27 +30,41 @@ async function loadCatalog(client: AudioBiblesClient, versionId: number): Promis
     if (token && seen.has(token)) throw new Error('Repeated Audio Bible catalog page token');
     if (token) seen.add(token);
   } while (token);
-  return recordings;
+  // Check the entire catalog before filtering. A host selection can hide a duplicate.
+  const counts = new Map<string, number>();
+  const entries = recordings.map((recording) => {
+    const { id: _token, ...metadata } = recording;
+    const recordingKey = JSON.stringify(metadata);
+    counts.set(recordingKey, (counts.get(recordingKey) ?? 0) + 1);
+    return { recording, recordingKey };
+  });
+  for (const entry of entries) {
+    // Never infer a match across different tokens when narrator metadata collides.
+    if (counts.get(entry.recordingKey) !== 1)
+      entry.recordingKey = JSON.stringify([entry.recordingKey, entry.recording.id]);
+  }
+  return entries;
 }
 
 export function selectCandidates(
-  catalog: readonly AudioBible[] | null,
+  catalog: readonly CatalogEntry[] | null,
   passageId: string,
   versionId: number,
   select: AudioBibleSelection | undefined,
   timedOnly = true,
-): AudioBible[] {
+): CatalogEntry[] {
   if (!catalog) return [];
   const allowed = new Map(
-    catalog.filter((recording) => !timedOnly || recording.has_timings).map((row) => [row.id, row]),
+    catalog
+      .filter(({ recording }) => !timedOnly || recording.has_timings)
+      .map((entry) => [entry.recording.id, entry]),
   );
-  const selected = select
-    ? select(
-        { passageId, versionId },
-        catalog.map((recording) => ({ ...recording, bible_ids: [...recording.bible_ids] })),
-      )
-    : catalog;
-  const candidates = new Map<string, AudioBible>();
+  if (!select) return [...allowed.values()];
+  const selected = select(
+    { passageId, versionId },
+    catalog.map(({ recording }) => ({ ...recording, bible_ids: [...recording.bible_ids] })),
+  );
+  const candidates = new Map<string, CatalogEntry>();
   for (const { id } of selected) {
     const row = allowed.get(id);
     if (row) candidates.set(id, row);
@@ -52,31 +72,10 @@ export function selectCandidates(
   return [...candidates.values()];
 }
 
-/** Match narrators by metadata only when it identifies exactly one catalog row. */
-export function recordingKeys(catalog: readonly AudioBible[]): Map<string, string> {
-  const byId = new Map<string, string>();
-  const seen = new Set<string>();
-  const ambiguous = new Set<string>();
-  for (const { id, ...metadata } of catalog) {
-    const key = JSON.stringify(metadata);
-    if (seen.has(key)) ambiguous.add(key);
-    seen.add(key);
-    byId.set(id, key);
-  }
-  for (const [id, key] of byId) {
-    if (ambiguous.has(key)) byId.delete(id);
-  }
-  return byId;
-}
-
-// Even byte-identical rows can carry tokens reissued by a later listing.
-let nextListing = 0;
-
 type AudioCatalogResult = {
   client: AudioBiblesClient;
   catalogKey: readonly unknown[];
-  listing: number | undefined;
-  catalog: ReturnType<typeof useApiData<AudioBible[]>>;
+  catalog: ReturnType<typeof useApiData<CatalogEntry[]>>;
 };
 
 export function useAudioCatalog(
@@ -91,7 +90,7 @@ export function useAudioCatalog(
   const owner = useId();
   const catalogKey = [...keyBase, scope, versionId];
   if (scope === 'readerAudioCatalog') catalogKey.push(owner);
-  const catalog = useApiData<{ listing: number; rows: AudioBible[] }>(
+  const catalog = useApiData<CatalogEntry[]>(
     catalogKey,
     async (discard) => {
       try {
@@ -99,8 +98,7 @@ export function useAudioCatalog(
         if (getVersionFilterSnapshot().permittedLanguageTags !== undefined) {
           await getVersion(apiClient, versionId);
         }
-        const rows = await loadCatalog(client, versionId);
-        return { listing: ++nextListing, rows };
+        return await loadCatalog(client, versionId);
       } catch (error) {
         if (error instanceof Error && getHttpStatus(error) === 403) discard();
         throw error;
@@ -108,10 +106,5 @@ export function useAudioCatalog(
     },
     { enabled, keepPreviousData: false, structuralSharing: false },
   );
-  return {
-    client,
-    catalogKey,
-    listing: catalog.data?.listing,
-    catalog: { ...catalog, data: catalog.data?.rows ?? null },
-  };
+  return { client, catalogKey, catalog };
 }

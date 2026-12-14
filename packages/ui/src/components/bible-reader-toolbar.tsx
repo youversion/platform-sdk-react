@@ -1,6 +1,6 @@
 'use client';
 
-import { useContext, useLayoutEffect, useRef, type JSX } from 'react';
+import { lazy, Suspense, useContext, useLayoutEffect, useRef, type JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   type AudioBibleSelection,
@@ -18,7 +18,6 @@ import { useBibleReaderContext } from './bible-reader-context';
 import { READER_SIGN_IN_SCOPES } from './bible-reader-auth';
 import { BibleChapterPicker } from './bible-chapter-picker';
 import { BibleVersionPicker } from './bible-version-picker';
-import { ReaderAudio } from './reader-audio';
 import { BibleReaderSearch } from './bible-reader-search';
 import { BibleThemeSettingsContent } from './bible-theme-settings';
 import { ChevronBackwardIcon } from './icons/chevron-backward';
@@ -38,6 +37,10 @@ import {
   type BibleThemeSettingsValues,
   type BibleThemeSettingsSnapshot,
 } from './bible-reader-settings';
+
+const ReaderAudio = lazy(() =>
+  import('./reader-audio').then(({ ReaderAudio }) => ({ default: ReaderAudio })),
+);
 
 function UserMenu() {
   const { t } = useTranslation(undefined, { i18n });
@@ -376,11 +379,9 @@ export function Toolbar({
         </ReuseShadowBoundary>
 
         {audio && (
-          <ReaderAudio
-            chapterButton={chapterButton}
-            key={versionId}
-            selection={audioBibleSelection}
-          />
+          <Suspense fallback={null}>
+            <ReaderAudio chapterButton={chapterButton} selection={audioBibleSelection} />
+          </Suspense>
         )}
         {showSearch ? <BibleReaderSearch /> : null}
 

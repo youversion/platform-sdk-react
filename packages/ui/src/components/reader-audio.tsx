@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getAdjacentChapter } from '@youversion/platform-core';
 import {
@@ -20,7 +20,9 @@ import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
 import { Button } from './ui/button';
 import { PlayIcon } from './icons/play';
 import { ChevronBackwardIcon } from './icons/chevron-backward';
-import { AudioDrawer } from './reader-audio-drawer';
+import { AudioDrawer, PlaybackPositionContext } from './reader-audio-drawer';
+
+const preambleVerses = [1];
 
 export function ReaderAudio({
   selection,
@@ -31,6 +33,7 @@ export function ReaderAudio({
 }): React.ReactNode {
   const { book, chapter, versionId, verseFocus, background } = useBibleReaderContext();
   const { t } = useTranslation(undefined, { i18n });
+  const [audioVersion, setAudioVersion] = useState(versionId);
   const [open, setOpen] = useState(false);
   const [preferred, setPreferred] = useState<string>();
   const [supportsHls] = useState(canPlayHls);
@@ -53,11 +56,17 @@ export function ReaderAudio({
   );
   const { data, loading } = useAudioBibleRecordings(
     { versionId, passageId },
-    { supportsHls, select: selection, preferred, exclude },
+    { supportsHls, select: selection, preferred, exclude, all: open },
   );
   const recording = data?.active.recordingKey;
-  if (open && !loading && !data) setOpen(false);
-  if (open && recording && recording !== preferred) setPreferred(recording);
+  // Reset the player without remounting the Reader's catalog owner.
+  if (audioVersion !== versionId) {
+    setAudioVersion(versionId);
+    setOpen(false);
+    setPreferred(undefined);
+    setFailed(undefined);
+  } else if (open && !loading && !data) setOpen(false);
+  else if (open && recording && recording !== preferred) setPreferred(recording);
   return (
     <>
       {(data || open) && (
@@ -72,7 +81,7 @@ export function ReaderAudio({
           <PlayIcon className="yv:size-4" />
         </Button>
       )}
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog key={versionId} open={open} onOpenChange={setOpen}>
         <DialogContent
           theme={background}
           aria-describedby={undefined}
@@ -144,15 +153,26 @@ function Lyrics({
   const [speed, setSpeed] = useState(1);
   const [offset, setOffset] = useState(clip?.start ?? 0);
   const media = useRef<HTMLAudioElement>(null);
-  const previous =
-    wholeChapter && !booksLoading ? getAdjacentChapter(booksData, book, chapter, 'previous') : null;
-  const next =
-    wholeChapter && !booksLoading ? getAdjacentChapter(booksData, book, chapter, 'next') : null;
-  function navigate(target: NonNullable<typeof next>, nextIntent: Intent = { playing }) {
-    setIntent(nextIntent);
-    setBook(target.bookId);
-    setChapter(target.chapterId);
-  }
+  const { previous, next, title } = useMemo(() => {
+    const canNavigate = wholeChapter && !booksLoading;
+    return {
+      previous: canNavigate ? getAdjacentChapter(booksData, book, chapter, 'previous') : null,
+      next: canNavigate ? getAdjacentChapter(booksData, book, chapter, 'next') : null,
+      title: (
+        <DialogTitle className="yv:text-[13px] yv:font-bold yv:truncate">
+          {booksData.find((row) => row.id === book)?.title ?? book} {chapter}
+        </DialogTitle>
+      ),
+    };
+  }, [wholeChapter, booksLoading, booksData, book, chapter]);
+  const navigate = useCallback(
+    (target: NonNullable<typeof next>, nextIntent: Intent = { playing }) => {
+      setIntent(nextIntent);
+      setBook(target.bookId);
+      setChapter(target.chapterId);
+    },
+    [playing, setBook, setChapter],
+  );
   // The source can change through the picker, host selection or media fallback.
   // Keep a verse anchor across a pending replacement, never across passages.
   const anchor = useRef<{ passageId: string; verse: number } | null>(null);
@@ -226,13 +246,26 @@ function Lyrics({
   while (index + 1 < cues.length && cues[index + 1]!.timing.start_ms / 1000 <= offset) index++;
   const prevCue = cues[index - 1];
   const nextCue = cues[index + 1];
-  const verses = preamble ? [1] : cues[index]?.verses;
-  function seek(value: number) {
+  const verses = preamble ? preambleVerses : cues[index]?.verses;
+  const seek = useCallback((value: number) => {
     if (player.current) setOffset(player.current.seek(value));
-  }
+  }, []);
   useLayoutEffect(() => {
     if (clip) anchor.current = verses?.[0] ? { passageId, verse: verses[0] } : null;
-  });
+  }, [clip, passageId, verses]);
+  const controls = useMemo(
+    () => ({
+      select: (choice: AudioBibleRecording) => select(choice.recordingKey),
+      toggle: () => setIntent({ playing: !playing }),
+      previousVerse: prevCue ? () => seek(prevCue.timing.start_ms / 1000) : undefined,
+      nextVerse: nextCue ? () => seek(nextCue.timing.start_ms / 1000) : undefined,
+      previousChapter: previous ? () => navigate(previous) : undefined,
+      nextChapter: next ? () => navigate(next) : undefined,
+      setTimerMinutes: (minutes: number) =>
+        setTimer(minutes ? { minutes, deadline: Date.now() + minutes * 60000 } : null),
+    }),
+    [select, playing, prevCue, nextCue, seek, previous, next, navigate],
+  );
   return (
     <>
       <Button
@@ -258,38 +291,33 @@ function Lyrics({
         }}
       />
       <LyricsText passageId={passageId} verses={verses} />
-      <AudioDrawer
-        clip={clip}
-        choices={choices}
-        select={(choice) => select(choice.recordingKey)}
-        title={
-          <DialogTitle className="yv:text-[13px] yv:font-bold yv:truncate">
-            {booksData.find((row) => row.id === book)?.title ?? book} {chapter}
-          </DialogTitle>
-        }
-        version={version?.localized_abbreviation ?? version?.abbreviation}
-        playing={playing}
-        toggle={() => setIntent({ playing: !playing })}
-        speed={speed}
-        setSpeed={setSpeed}
-        position={offset}
-        seek={seek}
-        verses={verses}
-        previousVerse={prevCue ? () => seek(prevCue.timing.start_ms / 1000) : undefined}
-        nextVerse={nextCue ? () => seek(nextCue.timing.start_ms / 1000) : undefined}
-        previousChapter={previous ? () => navigate(previous) : undefined}
-        nextChapter={next ? () => navigate(next) : undefined}
-        wholeChapter={wholeChapter}
-        timerMinutes={timer?.minutes ?? 0}
-        setTimerMinutes={(minutes) =>
-          setTimer(minutes ? { minutes, deadline: Date.now() + minutes * 60000 } : null)
-        }
-      />
+      <PlaybackPositionContext.Provider value={offset}>
+        <AudioDrawer
+          {...controls}
+          clip={clip}
+          choices={choices}
+          title={title}
+          version={version?.localized_abbreviation ?? version?.abbreviation}
+          playing={playing}
+          speed={speed}
+          setSpeed={setSpeed}
+          seek={seek}
+          verses={verses}
+          wholeChapter={wholeChapter}
+          timerMinutes={timer?.minutes ?? 0}
+        />
+      </PlaybackPositionContext.Provider>
     </>
   );
 }
 
-function LyricsText({ passageId, verses }: { passageId: string; verses?: number[] }) {
+const LyricsText = memo(function LyricsText({
+  passageId,
+  verses,
+}: {
+  passageId: string;
+  verses?: number[];
+}) {
   const { versionId, currentFontFamily, scriptureDirection } = useBibleReaderContext();
   const { passage } = usePassage({
     versionId,
@@ -342,4 +370,4 @@ function LyricsText({ passageId, verses }: { passageId: string; verses?: number[
       </p>
     </div>
   );
-}
+});

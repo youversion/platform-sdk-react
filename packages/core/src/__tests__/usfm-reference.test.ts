@@ -1,5 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { parseUsfmReference } from '../usfm-reference';
+import { parseChapterReference, parseUsfmReference } from '../usfm-reference';
+
+describe('parseChapterReference', () => {
+  it('accepts introductions without extending numeric USFM validation', () => {
+    expect(parseChapterReference('ACT.INTRO')).toEqual({
+      book: 'ACT',
+      chapter: 'INTRO',
+      verses: [],
+    });
+    expect(parseChapterReference('A.intro')).toEqual({ book: 'A', chapter: 'intro', verses: [] });
+    expect(parseUsfmReference('ACT.INTRO')).toBeNull();
+    expect(parseChapterReference('ACT.INTRO.1')).toBeNull();
+    expect(parseChapterReference('ACTS.INTRO')).toBeNull();
+  });
+
+  it('delegates numbered references to the existing range parser', () => {
+    expect(parseChapterReference('1JN.1.2-4')).toEqual(parseUsfmReference('1JN.1.2-4'));
+    expect(parseChapterReference('1JN.1.4-2')).toBeNull();
+  });
+});
 
 describe('parseUsfmReference', () => {
   it.each([

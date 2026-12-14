@@ -30,11 +30,23 @@ so TanStack Query memoizes it and the returned Map stays referentially stable.
 No TanStack Query type reaches the public surface.
 
 The same batch exception applies to `useAudioBibleRecordings`. The catalog uses
-`useApiData`, then one query per retained recording resolves chapter availability.
-A slower alternative must not block playback. Chapter keys include the catalog
-listing because recording IDs are opaque to that response. The Reader and
-BibleCard have separate catalog lifetimes so mounting a card cannot restart
-the Reader's playback.
+`useApiData`. With Lyrics closed the Reader checks the preferred recording first,
+then checks the remaining candidates in host order until one is playable. Opening
+Lyrics enables the remaining chapter queries in parallel. A slower alternative
+must not block playback. Reader and BibleCard derive the
+same recording key from unique metadata after loading all catalog pages. Rows
+with indistinguishable metadata also include the request ID in the key.
+This preserves a cached fallback during revalidation without guessing which
+duplicate narrator received a different ID.
+
+Each Reader owns a catalog per version, separate from other Readers and
+BibleCard. This prevents one consumer's revalidation from replacing another's
+active narrator. The owner survives version changes while the player resets.
+Reader chapter keys extend the catalog scope with recording key, book, and
+chapter. A chapter turn uses the existing catalog. Returning to a cached version
+shows its data immediately and waits for catalog revalidation before requesting
+chapters with current IDs. A catalog refresh replaces reads using retired IDs
+without invalidating every unchanged narrator.
 
 The cache is memory-only. `refetch` performs exact query invalidation. Highlight
 writes stay outside this read layer, owned by the highlights machine, and refresh

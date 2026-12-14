@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { createContext, memo, useContext, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AudioBibleRecording } from '@youversion/platform-react-hooks';
 import i18n from '@/i18n';
@@ -26,7 +26,6 @@ type DrawerProps = {
   toggle: () => void;
   speed: number;
   setSpeed: (speed: number) => void;
-  position: number;
   seek: (position: number) => void;
   verses?: number[];
   previousVerse?: () => void;
@@ -73,7 +72,36 @@ function TransportButton({
   );
 }
 
-export function AudioDrawer({
+// Only the scrubber and clocks need updates between verse changes.
+export const PlaybackPositionContext = createContext(0);
+
+function PlaybackProgress({ clip, seek }: Pick<DrawerProps, 'clip' | 'seek'>) {
+  const { t } = useTranslation(undefined, { i18n });
+  const position = useContext(PlaybackPositionContext);
+  const duration = clip ? clip.end - clip.start : 0;
+  const elapsed = clip ? Math.max(0, Math.min(duration, position - clip.start)) : 0;
+  return (
+    <>
+      <span>{clock(elapsed)}</span>
+      <input
+        type="range"
+        min={0}
+        max={duration}
+        disabled={!clip}
+        step="any"
+        value={elapsed}
+        aria-label={t('audio.progress', 'Playback progress')}
+        className="yv:min-w-0 yv:flex-1 yv:accent-foreground yv:cursor-pointer"
+        onChange={(event) => {
+          if (clip) seek(clip.start + event.target.valueAsNumber);
+        }}
+      />
+      <span>-{clock(duration - elapsed)}</span>
+    </>
+  );
+}
+
+export const AudioDrawer = memo(function AudioDrawer({
   clip,
   choices,
   select,
@@ -83,7 +111,6 @@ export function AudioDrawer({
   toggle,
   speed,
   setSpeed,
-  position,
   seek,
   verses,
   previousVerse,
@@ -100,8 +127,6 @@ export function AudioDrawer({
   const [showDetails, setShowDetails] = useState(false);
   const { background } = useBibleReaderContext();
   const recording = clip?.recording;
-  const duration = clip ? clip.end - clip.start : 0;
-  const elapsed = clip ? Math.max(0, Math.min(duration, position - clip.start)) : 0;
   const play = (
     <Button
       type="button"
@@ -223,21 +248,7 @@ export function AudioDrawer({
                   ))}
                 </select>
               </label>
-              <span>{clock(elapsed)}</span>
-              <input
-                type="range"
-                min={0}
-                max={duration}
-                disabled={!clip}
-                step="any"
-                value={elapsed}
-                aria-label={t('audio.progress', 'Playback progress')}
-                className="yv:min-w-0 yv:flex-1 yv:accent-foreground yv:cursor-pointer"
-                onChange={(event) => {
-                  if (clip) seek(clip.start + event.target.valueAsNumber);
-                }}
-              />
-              <span>-{clock(duration - elapsed)}</span>
+              <PlaybackProgress clip={clip} seek={seek} />
               {wholeChapter && (
                 <label className="yv:relative yv:size-9 yv:grid yv:place-items-center yv:focus-within:ring-2">
                   {timerMinutes ? <span>{timerMinutes}</span> : <TimerIcon />}
@@ -323,4 +334,4 @@ export function AudioDrawer({
       </Dialog>
     </div>
   );
-}
+});

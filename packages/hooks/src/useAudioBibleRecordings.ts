@@ -1,23 +1,29 @@
 'use client';
 
-import { useMemo } from 'react';
-import { useQueries, type QueryFunctionContext } from '@tanstack/react-query';
-import { getHttpStatus, parseUsfmReference, type AudioBible } from '@youversion/platform-core';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useQueries,
+  type QueryFunctionContext,
+  type QueryObserverResult,
+} from '@tanstack/react-query';
+import {
+  getHttpStatus,
+  parseChapterReference,
+  type AudioBibleChapter,
+} from '@youversion/platform-core';
 import type { AudioBibleReference, AudioBibleSelection } from './useAudioBibleClip';
 import { useInternalQueryClient } from './internal/QueryClientContext';
-import { recordingKeys, selectCandidates, useAudioCatalog } from './internal/useAudioCatalog';
+import { type CatalogEntry, selectCandidates, useAudioCatalog } from './internal/useAudioCatalog';
 import { resolveRecording } from './internal/audio-bible-clip';
 import { useHookOverride } from './useHookOverride';
 import type { UseQueryResult } from './useQueryResult';
 
-export type AudioBibleRecording = NonNullable<ReturnType<typeof resolveRecording>> & {
-  recording: AudioBible;
-  /** Opaque narrator preference. Never use this as an API recording ID. */
-  recordingKey: string;
-};
+export type AudioBibleRecording = NonNullable<ReturnType<typeof resolveRecording>> & CatalogEntry;
 
 type Options = {
   supportsHls: boolean;
+  /** Set false to check availability only, stopping at the first playable recording. */
+  all?: boolean;
   select?: AudioBibleSelection;
   /** Pass recordingKey from a previous result to retain an eligible narrator. */
   preferred?: string;
@@ -31,88 +37,137 @@ export function useAudioBibleRecordings(
   options: Options,
 ): UseQueryResult<{ active: AudioBibleRecording; choices: AudioBibleRecording[] }> {
   const override = useHookOverride('useAudioBibleRecordings');
-  const reference = useMemo(() => {
-    // Reader adjacency includes book introductions outside numeric USFM grammar.
-    const intro = /^([A-Z0-9]{3})\.(INTRO)$/i.exec(passageId);
-    return intro
-      ? { book: intro[1]!, chapter: intro[2]!, verses: [] }
-      : parseUsfmReference(passageId);
-  }, [passageId]);
+  const reference = useMemo(() => parseChapterReference(passageId), [passageId]);
   const queryClient = useInternalQueryClient();
-  const { client, catalog, catalogKey, listing } = useAudioCatalog(
+  const { client, catalog, catalogKey } = useAudioCatalog(
     versionId,
     !override && !!reference,
     'readerAudioCatalog',
   );
   const timedOnly = !!reference?.verses.length;
-  const selected = useMemo(
+  const { supportsHls, exclude, preferred, all = true } = options;
+  const candidates = useMemo(
     () => selectCandidates(catalog.data, passageId, versionId, options.select, timedOnly),
     [catalog.data, passageId, versionId, options.select, timedOnly],
   );
-  const keys = useMemo(() => recordingKeys(catalog.data ?? []), [catalog.data]);
-  const results = useQueries(
-    {
-      queries: selected.map((recording) => ({
-        queryKey: [
-          ...catalogKey,
-          'recording',
-          listing,
-          recording.id,
-          reference?.book,
-          reference?.chapter,
-        ],
-        queryFn: async (context: QueryFunctionContext) => {
-          if (!reference) return null;
-          try {
-            return await client.getChapter(recording.id, reference.book, reference.chapter);
-          } catch (error) {
-            // A denial must also survive a later failed revalidation.
-            if (getHttpStatus(error) === 403 && !context.signal.aborted) {
-              queryClient.setQueryData(context.queryKey, null);
-            }
-            throw error instanceof Error ? error : new Error('Request failed');
-          }
-        },
-      })),
+  const selected = useMemo(() => {
+    const available = exclude?.length
+      ? candidates.filter(({ recordingKey }) => !exclude.includes(recordingKey))
+      : candidates;
+    if (all || !preferred) return available;
+    const first = available.find(({ recordingKey }) => recordingKey === preferred);
+    return first ? [first, ...available.filter((row) => row !== first)] : available;
+  }, [all, candidates, exclude, preferred]);
+  const [limit, setLimit] = useState(1);
+  // A slower narrator settling shouldn't reparse chapters already resolved for this passage.
+  const resolve = useMemo(() => {
+    const cache = new WeakMap<AudioBibleChapter, ReturnType<typeof resolveRecording>>();
+    return (chapter: AudioBibleChapter) => {
+      if (!reference) return null;
+      const cached = cache.get(chapter);
+      if (cached !== undefined) return cached;
+      const clip = resolveRecording(reference, chapter, supportsHls);
+      cache.set(chapter, clip);
+      return clip;
+    };
+  }, [reference, supportsHls]);
+  const combine = useCallback(
+    (results: QueryObserverResult<AudioBibleChapter | null>[]) => {
+      const choices: AudioBibleRecording[] = [];
+      // A pending higher priority candidate blocks the initial choice only.
+      let waiting = false;
+      let retrying = false;
+      let active: AudioBibleRecording | undefined;
+      let checked = 0;
+      for (const [index, { recording, recordingKey }] of selected.entries()) {
+        if (!all && (waiting || active)) break;
+        checked++;
+        const result = results[index];
+        if (result?.isError && result.isFetching) retrying = true;
+        if (
+          (result?.isPending || (result?.isError && result.isFetching && !result.data)) &&
+          (!active || recordingKey === preferred)
+        )
+          waiting = true;
+        if (!result?.data) continue;
+        const clip = resolve(result.data);
+        if (!clip) continue;
+        const choice = { ...clip, recording, recordingKey };
+        choices.push(choice);
+        if (recordingKey === preferred) {
+          active = choice;
+          waiting = false;
+        } else active ??= choice;
+      }
+      const observed = all ? results : results.slice(0, checked);
+      return {
+        checked,
+        data: active && !waiting ? { active, choices } : null,
+        loading: waiting || retrying,
+        error: observed.find((result) => result.error)?.error ?? null,
+        failed: observed.filter((result) => result.isError).map((result) => result.refetch),
+      };
     },
-    queryClient,
+    [selected, preferred, resolve, all],
   );
+  const requestedTokens = useRef(new Map<string, string>());
+  const queries = selected.map(({ recordingKey }, index) => ({
+    enabled: all || index < limit,
+    queryKey: [...catalogKey, 'recording', recordingKey, reference?.book, reference?.chapter],
+    queryFn: async (context: QueryFunctionContext) => {
+      if (!reference) return null;
+      // A version revisit can expose cached rows before catalog revalidation finishes.
+      const current = queryClient
+        .getQueryCache()
+        .find<CatalogEntry[]>({ queryKey: catalogKey, exact: true });
+      const { signal } = context;
+      if (current?.state.fetchStatus === 'fetching') {
+        requestedTokens.current.delete(recordingKey);
+        await current.promise;
+      }
+      const entry = current?.state.data?.find((row) => row.recordingKey === recordingKey);
+      if (!entry || signal.aborted) return null;
+      const token = entry.recording.id;
+      requestedTokens.current.set(recordingKey, token);
+      try {
+        return await client.getChapter(token, reference.book, reference.chapter);
+      } catch (error) {
+        // A denial must also survive a later failed revalidation.
+        if (getHttpStatus(error) === 403 && !signal.aborted) {
+          queryClient.setQueryData(context.queryKey, null);
+        }
+        throw error instanceof Error ? error : new Error('Request failed');
+      }
+    },
+  }));
+  const recordings = useQueries({ queries, combine }, queryClient);
+  // Disabled queries are pending. Enable the next one only after earlier candidates miss.
+  if (!all && recordings.checked && limit !== recordings.checked) setLimit(recordings.checked);
+  useEffect(() => {
+    // Refresh only reads issued with a retired token, including pending reads.
+    const tokens = requestedTokens.current;
+    const active = new Set(selected.map(({ recordingKey }) => recordingKey));
+    for (const key of tokens.keys()) {
+      if (!active.has(key)) tokens.delete(key);
+    }
+    for (const [index, { recording, recordingKey }] of selected.entries()) {
+      const token = tokens.get(recordingKey);
+      if (token === undefined || token === recording.id) continue;
+      tokens.delete(recordingKey);
+      const filters = { queryKey: queries[index]!.queryKey, exact: true };
+      void queryClient.cancelQueries(filters);
+      void queryClient.invalidateQueries(filters);
+    }
+  }, [queryClient, queries, selected]);
   if (override) return override({ passageId, versionId }, options);
-  const choices: AudioBibleRecording[] = [];
-  // A pending higher priority candidate blocks the initial choice only.
-  let waiting = false;
-  let retrying = false;
-  let active: AudioBibleRecording | undefined;
-  for (const [index, recording] of selected.entries()) {
-    const result = results[index];
-    // Ambiguous metadata can only identify a row inside this exact listing.
-    const recordingKey = keys.get(recording.id) ?? JSON.stringify([listing, recording.id]);
-    if (options.exclude?.includes(recordingKey)) continue;
-    if (result?.isError && result.isFetching) retrying = true;
-    if (
-      (result?.isPending || (result?.isError && result.isFetching && !result.data)) &&
-      (!active || recordingKey === options.preferred)
-    )
-      waiting = true;
-    if (!reference || !result?.data) continue;
-    const clip = resolveRecording(reference, result.data, options.supportsHls);
-    if (!clip) continue;
-    const choice = { ...clip, recording, recordingKey };
-    choices.push(choice);
-    if (recordingKey === options.preferred) {
-      active = choice;
-      waiting = false;
-    } else active ??= choice;
-  }
   return {
-    data: active && !waiting ? { active, choices } : null,
-    loading: catalog.loading || waiting || retrying,
-    error: catalog.error ?? results.find((result) => result.error)?.error ?? null,
+    data: recordings.data,
+    loading: catalog.loading || recordings.loading,
+    error: catalog.error ?? recordings.error,
     refetch() {
       // A chapter retry should not replace a healthy listing or interrupt another narrator.
-      const failed = results.filter((result) => result.isError);
-      if (catalog.error || !failed.length) return catalog.refetch();
-      for (const result of failed) void result.refetch();
+      if (catalog.error || !recordings.failed.length) return catalog.refetch();
+      for (const retry of recordings.failed) void retry();
     },
   };
 }

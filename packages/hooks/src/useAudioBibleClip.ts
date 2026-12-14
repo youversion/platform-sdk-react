@@ -12,7 +12,7 @@ import {
 } from '@youversion/platform-core';
 import { resolveAudioBibleClip, type AudioBibleClip } from './internal/audio-bible-clip';
 import { useInternalQueryClient } from './internal/QueryClientContext';
-import { useAudioCatalog, selectCandidates, recordingKeys } from './internal/useAudioCatalog';
+import { useAudioCatalog, selectCandidates } from './internal/useAudioCatalog';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
 import { useHookOverride } from './useHookOverride';
 import { useApiData } from './useApiData';
@@ -79,7 +79,7 @@ async function findClip(
   }
   let cachedFailure: { key: string; error: Error } | undefined;
   for (const [index, id] of candidates.entries()) {
-    const key = request.keys[index] ?? 'id:' + id;
+    const key = request.keys[index]!;
     if (request.denied.has(key)) {
       markUnavailable(index, key);
       continue;
@@ -129,25 +129,6 @@ async function findClip(
   return null;
 }
 
-// Catalog IDs are request tokens. Only equate unambiguous listings while
-// refreshing the same scoped passage. Always fetch with the latest token.
-function eligibleRecordings(
-  catalog: readonly AudioBible[],
-  selected: readonly AudioBible[],
-  exclude: UseAudioBibleClipOptions['exclude'],
-) {
-  const byId = recordingKeys(catalog);
-  const candidates: string[] = [];
-  const keys: string[] = [];
-  for (const { id } of selected) {
-    const key = byId.get(id) ?? 'id:' + id;
-    if (exclude?.some((item) => item.recordingId === id || item.recordingKey === key)) continue;
-    candidates.push(id);
-    keys.push(key);
-  }
-  return { candidates, keys };
-}
-
 export type UseAudioBibleClipOptions = {
   /** Disable lookups and clear the visible result when false. */
   enabled: boolean;
@@ -176,9 +157,15 @@ export function useAudioBibleClip(
   const { client, catalogKey, catalog } = useAudioCatalog(versionId, enabled, 'audioBibleCatalog');
   const [reconnect, retrySelection] = useReducer((count: number) => count + 1, 0);
   const { candidates, keys, attempt } = useMemo(() => {
-    const selected = selectCandidates(catalog.data, passageId, versionId, options.select);
+    const selected = selectCandidates(catalog.data, passageId, versionId, options.select).filter(
+      ({ recording, recordingKey }) =>
+        !options.exclude?.some(
+          (item) => item.recordingId === recording.id || item.recordingKey === recordingKey,
+        ),
+    );
     return {
-      ...eligibleRecordings(catalog.data ?? [], selected, options.exclude),
+      candidates: selected.map(({ recording }) => recording.id),
+      keys: selected.map(({ recordingKey }) => recordingKey),
       attempt: reconnect,
     };
   }, [catalog.data, passageId, versionId, options.select, options.exclude, reconnect]);

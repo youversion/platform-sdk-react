@@ -5,6 +5,14 @@ export type UsfmReference = Readonly<{
 }>;
 
 const USFM_REFERENCE_PATTERN = /^([A-Z0-9]{1,3})\.(\d+)(?:\.(\d+)(?:-(\d+))?)?$/;
+const INTRO_REFERENCE_PATTERN = /^([A-Z0-9]{1,3})\.(INTRO)$/i;
+
+/** Accepts a book introduction such as `ACT.INTRO` or any numbered USFM reference. */
+export function parseChapterReference(usfm: string): UsfmReference | null {
+  const intro = INTRO_REFERENCE_PATTERN.exec(usfm);
+  if (!intro) return parseUsfmReference(usfm);
+  return { book: intro[1]!, chapter: intro[2]!, verses: [] };
+}
 
 /**
  * Longest Bible chapter is Psalm 119 (176 verses). Anything longer is
