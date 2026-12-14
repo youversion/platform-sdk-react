@@ -69,7 +69,7 @@ console.log(trending.queries[0]?.text, verses.verses[0]?.id, unified.topics[0]?.
 `NotesClient` lists, fetches, creates, updates, and deletes the signed-in user's
 notes through `/v1/notes`. Reads require `read_notes` and writes require
 `write_notes`. With `YouVersionAPIUsers.signIn`, pass these as OAuth scopes in the
-second argument, not as data-exchange permissions. Pass a long access token
+second argument, not as data-exchange permissions. Pass an OAuth access token
 explicitly outside a signed-in browser session.
 
 ```ts
