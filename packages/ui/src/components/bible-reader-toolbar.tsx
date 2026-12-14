@@ -3,6 +3,7 @@
 import { useContext, useLayoutEffect, useRef, type JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  type AudioBibleSelection,
   useYVAuth,
   YouVersionAuthContext,
   YouVersionContext,
@@ -17,6 +18,7 @@ import { useBibleReaderContext } from './bible-reader-context';
 import { READER_SIGN_IN_SCOPES } from './bible-reader-auth';
 import { BibleChapterPicker } from './bible-chapter-picker';
 import { BibleVersionPicker } from './bible-version-picker';
+import { ReaderAudio } from './reader-audio';
 import { BibleReaderSearch } from './bible-reader-search';
 import { BibleThemeSettingsContent } from './bible-theme-settings';
 import { ChevronBackwardIcon } from './icons/chevron-backward';
@@ -116,6 +118,10 @@ function UserMenu() {
 }
 
 export type BibleReaderToolbarProps = {
+  /** Offer Lyrics playback when the Reader passage has eligible audio. */
+  audio?: boolean;
+  /** Restrict and order the Reader's catalog before chapter eligibility checks. */
+  audioBibleSelection?: AudioBibleSelection;
   border?: 'top' | 'bottom';
   onOpenBibleThemeSettings?: (snapshot: BibleThemeSettingsSnapshot) => void;
   /**
@@ -126,6 +132,8 @@ export type BibleReaderToolbarProps = {
 };
 
 export function Toolbar({
+  audio,
+  audioBibleSelection,
   border = 'top',
   onOpenBibleThemeSettings,
   search = 'control',
@@ -234,6 +242,7 @@ export function Toolbar({
       dir={interfaceDirection}
       className={cn(
         'yv:flex yv:justify-center yv:gap-2 yv:p-4 yv:bg-background yv:border-border yv:max-w-screen yv:overflow-x-hidden',
+        audio && 'yv:max-sm:px-1',
         border === 'top' && 'yv:border-t',
         border === 'bottom' && 'yv:border-b',
       )}
@@ -241,6 +250,7 @@ export function Toolbar({
       <div
         className={cn(
           'yv:grid yv:w-full yv:items-center yv:sm:max-w-lg yv:max-w-[calc(100vw-2rem)] yv:gap-3',
+          audio && 'yv:grid-flow-col yv:auto-cols-auto yv:max-sm:gap-1 yv:max-sm:max-w-full',
           yvContext?.authEnabled
             ? showSearch
               ? 'yv:grid-cols-[auto_1fr_auto_auto_auto]'
@@ -363,6 +373,7 @@ export function Toolbar({
           </BibleVersionPicker.Root>
         </ReuseShadowBoundary>
 
+        {audio && <ReaderAudio key={versionId} selection={audioBibleSelection} />}
         {showSearch ? <BibleReaderSearch /> : null}
 
         {onOpenBibleThemeSettings ? (

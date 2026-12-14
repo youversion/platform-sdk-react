@@ -1,3 +1,4 @@
+import { useAudioBibleRecordings } from './useAudioBibleRecordings';
 import { onlineManager } from '@tanstack/react-query';
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 import {
@@ -663,4 +664,90 @@ it('uses the pending fallback when a shared denial supersedes a transient failur
   await waitFor(() => expect(result.current.first.loading).toBe(false));
   expect(result.current.first.error).toBeNull();
   expect(result.current.first.data?.recordingId).toBe('b');
+});
+
+it('offers the first eligible Reader choice before slower alternatives and restricts ranges to timed coverage', async () => {
+  const { getAudioBibles, getChapter } = stubAudioClient();
+  const untimed = { ...recording('plain'), has_timings: false };
+  getAudioBibles.mockResolvedValue({
+    data: [recording('slow'), untimed, recording('gap'), recording('excluded')],
+    next_page_token: null,
+  });
+  const slow = Promise.withResolvers<AudioBibleChapter>();
+  getChapter.mockImplementation(async (id) => {
+    if (id === 'slow') return slow.promise;
+    if (id === 'gap') return null;
+    return chapter(null);
+  });
+  const select: AudioBibleSelection = vi.fn((_, rows) => [rows[2], rows[1], rows[0]]);
+  const { result, rerender } = renderHook(
+    (passageId: string) =>
+      useAudioBibleRecordings({ passageId, versionId: 111 }, { ...options, select }),
+    { wrapper: createYVWrapper(), initialProps: 'GEN.1' },
+  );
+  await waitFor(() => expect(result.current.data?.active.recording).toEqual(untimed));
+  expect(select).toHaveBeenCalledWith({ passageId: 'GEN.1', versionId: 111 }, [
+    recording('slow'),
+    untimed,
+    recording('gap'),
+    recording('excluded'),
+  ]);
+  expect(requestedIds(getChapter)).not.toContain('excluded');
+  slow.resolve(verseEight());
+  await waitFor(() =>
+    expect(result.current.data?.choices.map((choice) => choice.recording.id)).toEqual([
+      'plain',
+      'slow',
+    ]),
+  );
+  rerender('GEN.1.8');
+  await waitFor(() =>
+    expect(result.current.data?.active).toMatchObject({
+      recording: { id: 'slow' },
+      start: 1,
+      end: 3,
+    }),
+  );
+  rerender('GEN.1.8-9');
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.data).toBeNull();
+});
+
+it('retains a Reader preference only within its listing and falls back in retained order', async () => {
+  const { getChapter, getAudioBibles } = stubCatalog('first', 'second', 'third');
+  getChapter.mockImplementation(async (id, _, number) =>
+    number === '2' && id === 'second' ? null : chapter(null),
+  );
+  type SelectionProps = { passageId: string; preferred?: AudioBible; select?: AudioBibleSelection };
+  const initialProps: SelectionProps = { passageId: 'GEN.1' };
+  const { result, rerender } = renderHook(
+    ({ passageId, preferred, select }) =>
+      useAudioBibleRecordings({ passageId, versionId: 111 }, { ...options, preferred, select }),
+    { wrapper: createYVWrapper(), initialProps },
+  );
+  await waitFor(() => expect(result.current.data?.choices).toHaveLength(3));
+  const preferred = result.current.data?.choices[1]?.recording;
+  rerender({ passageId: 'GEN.3', preferred });
+  await waitFor(() => expect(result.current.data?.active.recording.id).toBe('second'));
+  rerender({ passageId: 'GEN.3', preferred, select: (_, rows) => rows.slice(2) });
+  expect(result.current.data?.active.recording.id).toBe('third');
+  rerender({ passageId: 'GEN.2', preferred, select: (_, rows) => [...rows].reverse() });
+  await waitFor(() => expect(result.current.data?.active.recording.id).toBe('third'));
+  rerender({ passageId: 'GEN.1', preferred, select: () => [] });
+  expect(result.current.data).toBeNull();
+  rerender({ passageId: 'GEN.1', preferred });
+  getAudioBibles.mockResolvedValue({
+    data: ['first', 'second', 'third'].map(recording),
+    next_page_token: null,
+  });
+  getChapter.mockResolvedValue(
+    chapter(null, [{ format: 'mp3', url: 'https://example.test/refreshed.mp3' }]),
+  );
+  act(() => result.current.refetch());
+  await waitFor(() =>
+    expect(result.current.data?.active).toMatchObject({
+      recording: { id: 'first' },
+      url: 'https://example.test/refreshed.mp3',
+    }),
+  );
 });

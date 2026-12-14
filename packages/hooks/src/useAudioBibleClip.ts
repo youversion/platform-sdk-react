@@ -3,20 +3,16 @@
 import { onlineManager, useIsFetching } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import {
-  AudioBiblesClient,
+  type AudioBiblesClient,
   getHttpStatus,
-  getVersion,
-  getVersionFilterSnapshot,
-  isVersionIdDecidablyUnusable,
   parseUsfmReference,
-  throwUnusableBibleVersion,
   type AudioBible,
   type AudioBibleChapter,
   type UsfmReference,
 } from '@youversion/platform-core';
 import { resolveAudioBibleClip, type AudioBibleClip } from './internal/audio-bible-clip';
 import { useInternalQueryClient } from './internal/QueryClientContext';
-import { useApiClient } from './internal/useApiClient';
+import { useAudioCatalog, selectCandidates } from './internal/useAudioCatalog';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
 import { useHookOverride } from './useHookOverride';
 import { useApiData } from './useApiData';
@@ -39,20 +35,6 @@ export type AudioBibleSelection = (
   reference: AudioBibleReference,
   recordings: readonly AudioBible[],
 ) => readonly AudioBible[];
-
-async function loadCatalog(client: AudioBiblesClient, versionId: number): Promise<AudioBible[]> {
-  const recordings: AudioBible[] = [];
-  const seen = new Set<string>();
-  let token: string | null = null;
-  do {
-    const page = await client.getAudioBibles({ bible_id: versionId, page_token: token });
-    recordings.push(...page.data);
-    token = page.next_page_token ?? null;
-    if (token && seen.has(token)) throw new Error('Repeated Audio Bible catalog page token');
-    if (token) seen.add(token);
-  } while (token);
-  return recordings;
-}
 
 type CachedClip = { clip: ResolvedAudioBibleClip; index: number };
 
@@ -146,29 +128,6 @@ async function findClip(
   return null;
 }
 
-function selectCandidates(
-  catalog: readonly AudioBible[] | null,
-  passageId: string,
-  versionId: number,
-  select: AudioBibleSelection | undefined,
-): string[] {
-  if (!catalog) return [];
-  const allowedIds = new Set(
-    catalog.filter((recording) => recording.has_timings).map(({ id }) => id),
-  );
-  const selected = select
-    ? select(
-        { passageId, versionId },
-        catalog.map((recording) => ({ ...recording, bible_ids: [...recording.bible_ids] })),
-      )
-    : catalog;
-  const candidates = new Set<string>();
-  for (const { id } of selected) {
-    if (allowedIds.has(id)) candidates.add(id);
-  }
-  return [...candidates];
-}
-
 // Catalog IDs are request tokens. Only equate unambiguous listings while
 // refreshing the same scoped passage. Always fetch with the latest token.
 function eligibleRecordings(
@@ -218,29 +177,11 @@ export function useAudioBibleClip(
   options: UseAudioBibleClipOptions,
 ): UseAudioBibleClipResult {
   const override = useHookOverride('useAudioBibleClip');
-  const apiClient = useApiClient();
-  const client = useMemo(() => new AudioBiblesClient(apiClient), [apiClient]);
   const keyBase = useQueryKeyBase();
   const reference = parseUsfmReference(passageId);
   const enabled = !override && options.enabled && !!reference?.verses.length;
   const queryClient = useInternalQueryClient();
-  const catalogKey = [...keyBase, 'audioBibleCatalog', versionId];
-  const catalog = useApiData<AudioBible[]>(
-    catalogKey,
-    async (discard) => {
-      try {
-        if (isVersionIdDecidablyUnusable(versionId)) throwUnusableBibleVersion();
-        if (getVersionFilterSnapshot().permittedLanguageTags !== undefined) {
-          await getVersion(apiClient, versionId);
-        }
-        return await loadCatalog(client, versionId);
-      } catch (error) {
-        if (error instanceof Error && getHttpStatus(error) === 403) discard();
-        throw error;
-      }
-    },
-    { enabled, keepPreviousData: false, structuralSharing: false },
-  );
+  const { client, catalogKey, catalog } = useAudioCatalog(versionId, enabled);
   const [reconnect, retrySelection] = useReducer((count: number) => count + 1, 0);
   const { candidates, keys, attempt } = useMemo(() => {
     const selected = selectCandidates(catalog.data, passageId, versionId, options.select);

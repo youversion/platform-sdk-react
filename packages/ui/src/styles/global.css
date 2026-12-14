@@ -187,11 +187,13 @@
 
 @layer yv-sdk-theme {
   [data-yv-sdk] {
+    --yv-lyrics-canvas: #f8f9f9;
     --yv-bible-card-audio-progress: var(--yv-orange-30-dm);
     --yv-bible-card-audio-track: #e0dede;
     --yv-bible-card-audio-custom-foreground: var(--yv-white);
 
     &[data-yv-theme='dark'] {
+      --yv-lyrics-canvas: var(--yv-secondary);
       --yv-bible-card-audio-track: #4f4d4d;
     }
 

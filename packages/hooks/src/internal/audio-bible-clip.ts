@@ -143,27 +143,34 @@ function findEligibleCues(
     .sort((a, b) => a.timing.start_ms - b.timing.start_ms);
 }
 
-export function resolveAudioBibleClip(
+export function resolveRecording(
   reference: UsfmReference,
   chapter: AudioBibleChapter,
   supportsHls: boolean,
-): AudioBibleClip | null {
+): (AudioBibleClip & { cues: Cue[] }) | null {
   const source =
     chapter.playback_sources.find(({ format }) => format === 'mp3') ??
     (supportsHls ? chapter.playback_sources.find(({ format }) => format === 'hls') : undefined);
-  if (!source || !chapter.timings || !Number.isFinite(chapter.duration_ms)) return null;
+  if (!source || chapter.duration_ms <= 0 || !Number.isFinite(chapter.duration_ms)) return null;
 
-  const cues = chapter.timings
+  const cues = (chapter.timings ?? [])
     .map((timing) => parseCue(timing, reference))
     .filter((cue) => cue !== null);
+  const valid = cues.filter((cue) => cue.timing.end_ms <= chapter.duration_ms);
+  if (!reference.verses.length) {
+    return {
+      url: source.url,
+      start: 0,
+      end: chapter.duration_ms / 1000,
+      cues: cues
+        .filter((cue) => cue.timing.start_ms < chapter.duration_ms)
+        .sort((a, b) => a.timing.start_ms - b.timing.start_ms),
+    };
+  }
   const requested = new Set(reference.verses);
   const blocking = findBlockingCues(cues, requested);
   // An overlong cue cannot supply a clip but its overlap still matters.
-  const eligible = findEligibleCues(
-    cues.filter((cue) => cue.timing.end_ms <= chapter.duration_ms),
-    requested,
-    blocking,
-  );
+  const eligible = findEligibleCues(valid, requested, blocking);
 
   const fullRange = eligible.find(({ verses }) => verses.length === reference.verses.length);
   const coverage = fullRange ? [fullRange] : coverVerses(eligible, reference.verses, blocking);
@@ -175,5 +182,16 @@ export function resolveAudioBibleClip(
     url: source.url,
     start: clipStartMs(first) / 1000,
     end: end / 1000,
+    cues: coverage,
   };
+}
+
+export function resolveAudioBibleClip(
+  reference: UsfmReference,
+  chapter: AudioBibleChapter,
+  supportsHls: boolean,
+): AudioBibleClip | null {
+  if (!reference.verses.length) return null;
+  const clip = resolveRecording(reference, chapter, supportsHls);
+  return clip && { url: clip.url, start: clip.start, end: clip.end };
 }

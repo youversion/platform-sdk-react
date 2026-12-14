@@ -15,6 +15,7 @@ export * from './context';
 export * from './utility';
 export * from './useBibleClient';
 export * from './useAudioBibleClip';
+export * from './useAudioBibleRecordings';
 export * from './useSearchClient';
 export * from './useBibleSearch';
 export * from './useUnifiedSearch';
