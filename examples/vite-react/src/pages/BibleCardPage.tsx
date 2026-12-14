@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { BibleCard } from '@youversion/platform-react-ui';
 import { ExampleHeader, ExamplePage } from '@/components/example-header';
 import { readableReference } from '@/components/passage-label';
@@ -75,22 +76,28 @@ export function BibleCardPage({ active }: { active: boolean }) {
             Options
           </h2>
           <Option label="Passage">
-            <select
-              aria-label="Passage"
-              className="h-9 w-full rounded-full bg-muted ps-3 pe-2 text-sm font-semibold"
-              value={passage}
-              onChange={(event) => {
-                const next = passages.find((id) => id === event.currentTarget.value);
-                if (next) setPassage(next);
-              }}
-            >
-              {passages.map((id) => (
-                <option key={id} value={id}>
-                  {readableReference(id)}
-                  {isAudioExample(id) ? ' (NIV)' : ''}
-                </option>
-              ))}
-            </select>
+            <div className="relative">
+              <select
+                aria-label="Passage"
+                className="h-9 w-full cursor-pointer appearance-none rounded-full bg-muted ps-4 pe-12 text-sm font-semibold"
+                value={passage}
+                onChange={(event) => {
+                  const next = passages.find((id) => id === event.currentTarget.value);
+                  if (next) setPassage(next);
+                }}
+              >
+                {passages.map((id) => (
+                  <option key={id} value={id}>
+                    {readableReference(id)}
+                    {isAudioExample(id) ? ' (NIV)' : ''}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                aria-hidden="true"
+                className="pointer-events-none absolute end-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+            </div>
           </Option>
           <Option label="Size">
             <SegmentedControl
