@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type SelectHTMLAttributes,
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -89,44 +90,86 @@ export const PlaybackPositionContext = createContext(0);
 
 function PlaybackProgress({
   clip,
+  activeVerseNumbers,
   seekToSeconds,
-}: Pick<AudioDrawerProps, 'clip' | 'seekToSeconds'>) {
+}: Pick<AudioDrawerProps, 'clip' | 'activeVerseNumbers' | 'seekToSeconds'>) {
   const { t } = useTranslation(undefined, { i18n });
   const position = useContext(PlaybackPositionContext);
   const duration = clip ? clip.end - clip.start : 0;
   const elapsed = clip ? Math.max(0, Math.min(duration, position - clip.start)) : 0;
+  const playedPercent = duration > 0 ? (elapsed / duration) * 100 : 0;
   const trackStyle: CSSProperties & { '--yv-played': string } = {
-    '--yv-played': `${duration > 0 ? (elapsed / duration) * 100 : 0}%`,
+    '--yv-played': `${playedPercent}%`,
   };
   return (
     <>
       <span>{formatPlaybackTime(elapsed)}</span>
-      <input
-        type="range"
-        min={0}
-        max={duration}
-        disabled={!clip}
-        step="any"
-        value={elapsed}
-        aria-label={t('audio.progress', 'Playback progress')}
-        style={trackStyle}
-        className={cn(
-          'yv:h-9 yv:min-w-0 yv:flex-1 yv:cursor-pointer yv:appearance-none yv:bg-transparent yv:text-foreground yv:forced-colors:appearance-auto',
-          'yv:focus-visible:outline-2 yv:focus-visible:outline-offset-2 yv:focus-visible:outline-foreground',
-          'yv:[--yv-played:0%] yv:[--yv-track:linear-gradient(to_right,currentColor_var(--yv-played),transparent_var(--yv-played))]',
-          'yv:[&::-webkit-slider-runnable-track]:h-1 yv:[&::-webkit-slider-runnable-track]:rounded-full yv:[&::-webkit-slider-runnable-track]:bg-foreground/20 yv:[&::-webkit-slider-runnable-track]:bg-[image:var(--yv-track)]',
-          'yv:[&::-webkit-slider-thumb]:-mt-1.5 yv:[&::-webkit-slider-thumb]:size-4 yv:[&::-webkit-slider-thumb]:appearance-none yv:[&::-webkit-slider-thumb]:rounded-full yv:[&::-webkit-slider-thumb]:bg-foreground yv:[&::-webkit-slider-thumb]:shadow-sm',
-          'yv:[&::-moz-range-track]:h-1 yv:[&::-moz-range-track]:rounded-full yv:[&::-moz-range-track]:bg-foreground/20 yv:[&::-moz-range-track]:bg-[image:var(--yv-track)]',
-          'yv:[&::-moz-range-thumb]:size-4 yv:[&::-moz-range-thumb]:rounded-full yv:[&::-moz-range-thumb]:border-0 yv:[&::-moz-range-thumb]:bg-foreground yv:[&::-moz-range-thumb]:shadow-sm',
+      <div className="yv:relative yv:min-w-0 yv:flex-1">
+        {activeVerseNumbers && (
+          // The thumb center travels between positions half a thumb width from each end.
+          <div className="yv:pointer-events-none yv:absolute yv:inset-x-2 yv:bottom-full yv:@container">
+            <span
+              className="yv:block yv:w-max yv:max-w-[calc(100%+6rem)] yv:truncate yv:rounded-full yv:bg-[var(--yv-lyrics-canvas)] yv:px-5 yv:py-1"
+              style={{
+                // Allow the pill to extend over the clocks while the pointer stays on the thumb.
+                transform: `translateX(clamp(-3rem, calc(${playedPercent}cqi - 50%), calc(100cqi + 3rem - 100%)))`,
+              }}
+            >
+              {activeVerseNumbers.length === 1
+                ? t('verseLabel', { verseNum: activeVerseNumbers[0] })
+                : t('audio.versesIndicator', 'Verses {{verses}}', {
+                    verses: activeVerseNumbers.join(', '),
+                  })}
+            </span>
+            <span
+              aria-hidden="true"
+              className="yv:absolute yv:bottom-0 yv:size-1.5 yv:-translate-x-1/2 yv:translate-y-1/2 yv:rotate-45 yv:bg-[var(--yv-lyrics-canvas)]"
+              style={{ insetInlineStart: trackStyle['--yv-played'] }}
+            />
+          </div>
         )}
-        onChange={(event) => {
-          if (clip) seekToSeconds(clip.start + event.target.valueAsNumber);
-        }}
-      />
+        <input
+          type="range"
+          min={0}
+          max={duration}
+          disabled={!clip}
+          step="any"
+          value={elapsed}
+          aria-label={t('audio.progress', 'Playback progress')}
+          style={trackStyle}
+          className={cn(
+            'yv:block yv:h-9 yv:w-full yv:cursor-pointer yv:appearance-none yv:bg-transparent yv:text-foreground yv:forced-colors:appearance-auto',
+            'yv:peer yv:focus-visible:outline-hidden',
+            'yv:[--yv-played:0%] yv:[--yv-track:linear-gradient(to_right,currentColor_var(--yv-played),transparent_var(--yv-played))]',
+            'yv:[&::-webkit-slider-runnable-track]:h-1 yv:[&::-webkit-slider-runnable-track]:rounded-full yv:[&::-webkit-slider-runnable-track]:bg-foreground/20 yv:[&::-webkit-slider-runnable-track]:bg-[image:var(--yv-track)]',
+            'yv:[&::-webkit-slider-thumb]:-mt-1.5 yv:[&::-webkit-slider-thumb]:size-4 yv:[&::-webkit-slider-thumb]:appearance-none yv:[&::-webkit-slider-thumb]:rounded-full yv:[&::-webkit-slider-thumb]:bg-foreground yv:[&::-webkit-slider-thumb]:shadow-sm',
+            'yv:[&::-moz-range-track]:h-1 yv:[&::-moz-range-track]:rounded-full yv:[&::-moz-range-track]:bg-foreground/20 yv:[&::-moz-range-track]:bg-[image:var(--yv-track)]',
+            'yv:[&::-moz-range-thumb]:size-4 yv:[&::-moz-range-thumb]:rounded-full yv:[&::-moz-range-thumb]:border-0 yv:[&::-moz-range-thumb]:bg-foreground yv:[&::-moz-range-thumb]:shadow-sm',
+          )}
+          onChange={(event) => {
+            if (clip) seekToSeconds(clip.start + event.target.valueAsNumber);
+          }}
+        />
+        <span
+          aria-hidden="true"
+          className="yv:pointer-events-none yv:absolute yv:inset-y-1.5 yv:-inset-x-0.5 yv:rounded-full yv:peer-focus-visible:ring-ring/50 yv:peer-focus-visible:ring-[3px]"
+        />
+      </div>
       <span>-{formatPlaybackTime(duration - elapsed)}</span>
     </>
   );
 }
+
+// Native selects can match :focus-visible even when opened with a pointer.
+const playbackSelectProps = {
+  className: 'yv:absolute yv:inset-0 yv:w-full yv:opacity-0 yv:cursor-pointer',
+  onPointerDown: (event) => event.currentTarget.setAttribute('data-pointer-focus', ''),
+  onKeyDown: (event) => event.currentTarget.removeAttribute('data-pointer-focus'),
+  onBlur: (event) => event.currentTarget.removeAttribute('data-pointer-focus'),
+} satisfies SelectHTMLAttributes<HTMLSelectElement>;
+
+const playbackSelectorClasses =
+  'yv:relative yv:grid yv:place-items-center yv:h-9 yv:min-w-9 yv:text-xs yv:rounded-full yv:has-[:focus-visible:not([data-pointer-focus])]:ring-ring/50 yv:has-[:focus-visible:not([data-pointer-focus])]:ring-[3px] yv:forced-colors:has-[:focus-visible:not([data-pointer-focus])]:outline-2';
 
 export const AudioDrawer = memo(function AudioDrawer({
   clip,
@@ -155,6 +198,9 @@ export const AudioDrawer = memo(function AudioDrawer({
   const [isAttributionOpen, setIsAttributionOpen] = useState(false);
   const { background } = useBibleReaderContext();
   const recording = clip?.recording;
+  const narratorTitleRef = useRef<HTMLSpanElement>(null);
+  const [truncatedTitle, setTruncatedTitle] = useState<string>();
+  const canSwitchNarrator = availableRecordings.length > 1;
   const sleepTimerLabel = timerMinutes
     ? formatSleepTimerLabel(timerMinutes, i18n.language, 'narrow')
     : null;
@@ -256,24 +302,13 @@ export const AudioDrawer = memo(function AudioDrawer({
               />
             )}
           </div>
-          <div className="yv:mt-2 yv:text-[11px] yv:font-medium yv:tabular-nums" dir="ltr">
-            <div className="yv:h-5">
-              {activeVerseNumbers && (
-                <span className="yv:rounded-full yv:bg-[var(--yv-lyrics-canvas)] yv:px-5 yv:py-1">
-                  {activeVerseNumbers.length === 1
-                    ? t('verseLabel', { verseNum: activeVerseNumbers[0] })
-                    : t('audio.versesIndicator', 'Verses {{verses}}', {
-                        verses: activeVerseNumbers.join(', '),
-                      })}
-                </span>
-              )}
-            </div>
+          <div className="yv:mt-2 yv:pt-5 yv:text-[11px] yv:font-medium yv:tabular-nums" dir="ltr">
             <div className="yv:flex yv:items-center yv:gap-2">
-              <label className="yv:relative yv:font-bold yv:text-xs yv:size-9 yv:grid yv:place-items-center yv:focus-within:ring-2">
+              <label className={cn(playbackSelectorClasses, 'yv:font-bold')}>
                 {playbackRate}×
                 <select
                   aria-label={t('audio.playbackSpeed', 'Playback speed')}
-                  className="yv:absolute yv:inset-0 yv:w-full yv:opacity-0 yv:cursor-pointer"
+                  {...playbackSelectProps}
                   value={playbackRate}
                   onChange={(event) => setPlaybackRate(Number(event.target.value))}
                 >
@@ -284,13 +319,17 @@ export const AudioDrawer = memo(function AudioDrawer({
                   ))}
                 </select>
               </label>
-              <PlaybackProgress clip={clip} seekToSeconds={seekToSeconds} />
+              <PlaybackProgress
+                activeVerseNumbers={activeVerseNumbers}
+                clip={clip}
+                seekToSeconds={seekToSeconds}
+              />
               {isWholeChapter && (
-                <label className="yv:relative yv:h-9 yv:min-w-9 yv:text-xs yv:grid yv:place-items-center yv:focus-within:ring-2">
+                <label className={playbackSelectorClasses}>
                   {sleepTimerLabel ? <span>{sleepTimerLabel}</span> : <TimerIcon />}
                   <select
                     aria-label={t('audio.sleepTimer')}
-                    className="yv:absolute yv:inset-0 yv:w-full yv:opacity-0 yv:cursor-pointer"
+                    {...playbackSelectProps}
                     value={timerMinutes}
                     onChange={(event) => setTimerMinutes(Number(event.target.value))}
                   >
@@ -306,36 +345,47 @@ export const AudioDrawer = memo(function AudioDrawer({
             </div>
           </div>
           <div className="yv:mt-3.5 yv:mb-4 yv:short:my-1">
-            <label className="yv:relative yv:inline-flex yv:gap-2 yv:items-center yv:border yv:border-border yv:rounded-full yv:px-3 yv:py-1 yv:text-[11px] yv:font-medium yv:focus-within:ring-2">
-              <span className="yv:max-w-[12rem] yv:truncate">
+            <span
+              className="yv:relative yv:inline-flex yv:max-w-full yv:cursor-default yv:gap-2 yv:items-center yv:border yv:border-border yv:rounded-full yv:px-3 yv:py-1 yv:text-[11px] yv:font-medium yv:focus-within:ring-2"
+              title={truncatedTitle === recording?.title ? truncatedTitle : undefined}
+              onPointerEnter={() => {
+                const title = narratorTitleRef.current;
+                setTruncatedTitle(
+                  title && title.scrollWidth > title.clientWidth ? recording?.title : undefined,
+                );
+              }}
+              onPointerLeave={() => setTruncatedTitle(undefined)}
+            >
+              <span ref={narratorTitleRef} className="yv:max-w-[12rem] yv:truncate">
                 {recording?.title ?? t('audio.switchNarrator')}
               </span>
-              {availableRecordings.length > 1 && (
-                <ChevronDownIcon aria-hidden="true" className="yv:size-4" />
+              {canSwitchNarrator && (
+                <>
+                  <ChevronDownIcon aria-hidden="true" className="yv:size-4 yv:shrink-0" />
+                  <select
+                    aria-label={t('audio.switchNarrator')}
+                    value={recording?.id ?? ''}
+                    className="yv:absolute yv:inset-0 yv:w-full yv:opacity-0 yv:cursor-pointer"
+                    onChange={(event) => {
+                      const selectedRecording = availableRecordings.find(
+                        (item) => item.recording.id === event.target.value,
+                      );
+                      if (selectedRecording) onRecordingSelect(selectedRecording);
+                    }}
+                  >
+                    {availableRecordings.map(({ recording: recordingMetadata }) => (
+                      <option key={recordingMetadata.id} value={recordingMetadata.id}>
+                        {recordingMetadata.dramatized
+                          ? t('audio.dramatizedNarrator', '{{narrator}} (Dramatized)', {
+                              narrator: recordingMetadata.title,
+                            })
+                          : recordingMetadata.title}
+                      </option>
+                    ))}
+                  </select>
+                </>
               )}
-              <select
-                aria-label={t('audio.switchNarrator')}
-                value={recording?.id ?? ''}
-                disabled={availableRecordings.length < 2}
-                className="yv:absolute yv:inset-0 yv:w-full yv:opacity-0 yv:cursor-pointer"
-                onChange={(event) => {
-                  const selectedRecording = availableRecordings.find(
-                    (item) => item.recording.id === event.target.value,
-                  );
-                  if (selectedRecording) onRecordingSelect(selectedRecording);
-                }}
-              >
-                {availableRecordings.map(({ recording: recordingMetadata }) => (
-                  <option key={recordingMetadata.id} value={recordingMetadata.id}>
-                    {recordingMetadata.dramatized
-                      ? t('audio.dramatizedNarrator', '{{narrator}} (Dramatized)', {
-                          narrator: recordingMetadata.title,
-                        })
-                      : recordingMetadata.title}
-                  </option>
-                ))}
-              </select>
-            </label>
+            </span>
           </div>
         </>
       )}
@@ -371,13 +421,15 @@ export const AudioDrawer = memo(function AudioDrawer({
           <DialogDescription className="yv:whitespace-pre-line yv:my-4">
             {recording?.copyright}
           </DialogDescription>
-          <Button
-            ref={closeAttributionButtonRef}
-            type="button"
-            onClick={() => setIsAttributionOpen(false)}
-          >
-            {t('close')}
-          </Button>
+          <div className="yv:flex yv:justify-end">
+            <Button
+              ref={closeAttributionButtonRef}
+              type="button"
+              onClick={() => setIsAttributionOpen(false)}
+            >
+              {t('close')}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>
