@@ -1,5 +1,13 @@
 # @youversion/platform-react-hooks
 
+## 3.4.0
+
+### Patch Changes
+
+- Updated dependencies [cd30f75]
+- Updated dependencies [1e36334]
+  - @youversion/platform-core@3.4.0
+
 ## 3.3.0
 
 ### Minor Changes
