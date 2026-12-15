@@ -209,15 +209,16 @@ function Lyrics({
     [shouldPlay, setBook, setChapter],
   );
   // The source can change through the picker, host selection or media fallback.
-  // Keep a verse anchor across a pending replacement, never across passages.
-  const verseResumeAnchor = useRef<{
+  // Keep the offset for a refreshed source and the displayed verse for a new narrator.
+  const resumeAnchor = useRef<{
     passageId: string;
-    verse: number;
+    verse: number | undefined;
+    positionSeconds: number;
     recordingKey: string;
   } | null>(null);
   const latestPlaybackState = useRef({ shouldPlay, cues: clip?.cues });
   useLayoutEffect(() => {
-    if (verseResumeAnchor.current?.passageId !== passageId) verseResumeAnchor.current = null;
+    if (resumeAnchor.current?.passageId !== passageId) resumeAnchor.current = null;
     latestPlaybackState.current = { shouldPlay, cues: clip?.cues };
     if (!('completedPassageId' in playbackIntent)) return;
     if (
@@ -259,20 +260,27 @@ function Lyrics({
       },
     );
     playbackSessionRef.current = session;
-    // StrictMode replays setup for the same recording. Keep its announcement.
-    const resumeVerseNumber =
-      verseResumeAnchor.current?.recordingKey === activeRecordingKey
-        ? undefined
-        : verseResumeAnchor.current?.verse;
+    const anchor = resumeAnchor.current;
+    const verse = anchor?.verse;
     const cue =
-      resumeVerseNumber === undefined
+      verse === undefined
         ? undefined
         : latestPlaybackState.current.cues?.find((candidateCue) =>
-            candidateCue.verses.includes(resumeVerseNumber),
+            candidateCue.verses.includes(verse),
           );
-    setPlaybackPositionSeconds(session.seek(cue ? cue.timing.start_ms / 1000 : start));
+    const resumeAt =
+      anchor && anchor.recordingKey === activeRecordingKey
+        ? anchor.positionSeconds
+        : cue
+          ? cue.timing.start_ms / 1000
+          : start;
+    setPlaybackPositionSeconds(session.seek(resumeAt));
     return () => {
       playbackSessionRef.current = null;
+      // The native clock can be ahead of the most recent timeupdate.
+      if (resumeAnchor.current && !audio.paused && audio.readyState > 0) {
+        resumeAnchor.current.positionSeconds = audio.currentTime;
+      }
       // Preserve playback intent when replacing a chapter or narrator.
       session.dispose({ suppressCallbacks: true });
     };
@@ -311,10 +319,13 @@ function Lyrics({
   }, []);
   useLayoutEffect(() => {
     if (clip)
-      verseResumeAnchor.current = activeVerseNumbers?.[0]
-        ? { passageId, verse: activeVerseNumbers[0], recordingKey: clip.recordingKey }
-        : null;
-  }, [clip, passageId, activeVerseNumbers]);
+      resumeAnchor.current = {
+        passageId,
+        verse: activeVerseNumbers?.[0],
+        recordingKey: clip.recordingKey,
+        positionSeconds: playbackPositionSeconds,
+      };
+  }, [clip, passageId, activeVerseNumbers, playbackPositionSeconds]);
   const playbackControls = useMemo(
     () => ({
       onRecordingSelect: (recording: AudioBibleRecording) =>
@@ -384,7 +395,7 @@ function Lyrics({
           availableRecordings={availableRecordings}
           chapterTitle={chapterTitle}
           versionAbbreviation={version?.localized_abbreviation ?? version?.abbreviation}
-          playing={!!clip && shouldPlay}
+          shouldPlay={!!clip && shouldPlay}
           playbackRate={playbackRate}
           setPlaybackRate={setPlaybackRate}
           seekToSeconds={seekToSeconds}

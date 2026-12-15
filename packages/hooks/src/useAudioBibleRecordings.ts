@@ -36,7 +36,11 @@ type UseAudioBibleRecordingsOptions = {
   excludedRecordingKeys?: readonly string[];
 };
 
-/** Playable chapter or exact-range recordings in host order, as chapters become available. */
+/**
+ * Playable chapter or exact-range recordings in host order, as chapters become available.
+ * Refetch retries failed reads. Without errors it refreshes the listing and rechecks
+ * chapter coverage if none of the selected recordings could play.
+ */
 export function useAudioBibleRecordings(
   { passageId, versionId }: AudioBibleReference,
   options: UseAudioBibleRecordingsOptions,
@@ -111,13 +115,12 @@ export function useAudioBibleRecordings(
         checkedCandidateCount++;
         const result = results[index];
         if (result?.isError && result.isFetching) isRetrying = true;
+        const clip = result?.data && resolveClipForChapter(result.data);
         if (
-          (result?.isPending || (result?.isError && result.isFetching && !result.data)) &&
+          (result?.isPending || (result?.isFetching && !clip)) &&
           (!activeRecording || recordingKey === preferredRecordingKey)
         )
           awaitingPriorityRecording = true;
-        if (!result?.data) continue;
-        const clip = resolveClipForChapter(result.data);
         if (!clip) continue;
         const choice = { ...clip, recording, recordingKey };
         availableRecordings.push(choice);
@@ -129,6 +132,13 @@ export function useAudioBibleRecordings(
       const evaluatedResults = loadAllRecordings
         ? results
         : results.slice(0, checkedCandidateCount);
+      const failures = evaluatedResults.filter((result) => result.isError);
+      // One denied recording must not hide another narrator's retryable failure.
+      const failure = failures.find(({ error }) => getHttpStatus(error) !== 403) ?? failures[0];
+      // A 404 or a timing gap is a successful read. Recheck it on an explicit refresh
+      // when there is no playable choice, even if the catalog returns the same IDs.
+      const chaptersToRefresh =
+        !failure && !activeRecording && !awaitingPriorityRecording ? evaluatedResults : failures;
       return {
         checkedCandidateCount,
         data:
@@ -136,10 +146,8 @@ export function useAudioBibleRecordings(
             ? { activeRecording, availableRecordings }
             : null,
         loading: awaitingPriorityRecording || isRetrying,
-        error: evaluatedResults.find((result) => result.error)?.error ?? null,
-        failedQueryRefetchers: evaluatedResults
-          .filter((result) => result.isError)
-          .map((result) => result.refetch),
+        error: failure?.error ?? null,
+        chapterRefetchers: chaptersToRefresh.map((result) => result.refetch),
       };
     },
     [orderedCandidates, preferredRecordingKey, resolveClipForChapter, loadAllRecordings],
@@ -214,8 +222,9 @@ export function useAudioBibleRecordings(
     error: catalog.error ?? recordingResult.error,
     refetch() {
       // A chapter retry should not replace a healthy listing or interrupt another narrator.
-      if (catalog.error || !recordingResult.failedQueryRefetchers.length) return catalog.refetch();
-      for (const retry of recordingResult.failedQueryRefetchers) void retry();
+      // Start catalog recovery first. Dependent reads await that request before using its IDs.
+      if (catalog.error || !recordingResult.error) catalog.refetch();
+      for (const retry of recordingResult.chapterRefetchers) void retry();
     },
   };
 }

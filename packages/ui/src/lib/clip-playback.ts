@@ -134,9 +134,16 @@ export function createClipPlayback(
       else finish('completed');
       return false;
     }
+    // An End seek on a paused, unloaded chapter used the catalog duration.
+    // Reapply the exclusive bound once the native duration is known.
+    const pastMediaEnd = !enforceClipEnd && requestedStartSeconds >= media.duration;
+    if (pastMediaEnd) requestedStartSeconds = Math.max(clip.start, media.duration - 0.001);
     // A seek may land just short of the requested frame. Never start a
     // second correction while the browser is processing the first one.
-    if (media.currentTime < requestedStartSeconds - seekToleranceSeconds && !correctingSeek) {
+    if (
+      (pastMediaEnd || media.currentTime < requestedStartSeconds - seekToleranceSeconds) &&
+      !correctingSeek
+    ) {
       correctingSeek = true;
       try {
         media.currentTime = requestedStartSeconds;

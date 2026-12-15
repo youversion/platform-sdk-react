@@ -34,8 +34,9 @@ The same batch exception applies to `useAudioBibleRecordings`. The catalog uses
 then checks the remaining candidates in host order until one is playable. Opening
 Lyrics enables the remaining chapter queries in parallel. A slower alternative
 must not block playback. Reader and BibleCard derive the
-same recording key from unique metadata after loading all catalog pages. Rows
-with indistinguishable metadata also include the request ID in the key.
+same recording key from the durable `stable_id` after loading all catalog pages.
+Rows with missing or duplicate stable IDs also include the listing-specific
+request ID in the key. Changes to titles and attribution preserve the choice.
 This preserves a cached fallback during revalidation without guessing which
 duplicate narrator received a different ID.
 

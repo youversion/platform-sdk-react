@@ -35,19 +35,17 @@ async function loadCatalog(
     if (pageToken) seenPageTokens.add(pageToken);
   } while (pageToken);
   // Check the entire catalog before filtering. A host selection can hide a duplicate.
-  const recordingKeyCounts = new Map<string, number>();
-  const entries = recordings.map((recording) => {
-    const { id: _token, ...metadata } = recording;
-    const recordingKey = JSON.stringify(metadata);
-    recordingKeyCounts.set(recordingKey, (recordingKeyCounts.get(recordingKey) ?? 0) + 1);
-    return { recording, recordingKey };
-  });
-  for (const entry of entries) {
-    // Never infer a match across different tokens when narrator metadata collides.
-    if (recordingKeyCounts.get(entry.recordingKey) !== 1)
-      entry.recordingKey = JSON.stringify([entry.recordingKey, entry.recording.id]);
+  const stableIdCounts = new Map<string, number>();
+  for (const { stable_id } of recordings) {
+    stableIdCounts.set(stable_id, (stableIdCounts.get(stable_id) ?? 0) + 1);
   }
-  return entries;
+  return recordings.map((recording) => {
+    // Ambiguous rows can only be matched within the current listing.
+    const key = [recording.stable_id];
+    if (!recording.stable_id || stableIdCounts.get(recording.stable_id) !== 1)
+      key.push(recording.id);
+    return { recording, recordingKey: JSON.stringify(key) };
+  });
 }
 
 export function selectRecordingCandidates(

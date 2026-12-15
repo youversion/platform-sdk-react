@@ -77,6 +77,16 @@ it('offers the first eligible Reader choice before slower alternatives and restr
   rerender({ passageId: 'GEN.1.8-9', loadAllRecordings: true });
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(result.current.data).toBeNull();
+
+  // An explicit refresh can discover new coverage even if no listing IDs rotate.
+  const covered = audioChapter([{ passage_id: 'GEN.1.8-9', start_ms: 1000, end_ms: 4000 }]);
+  const preferred = Promise.withResolvers<AudioBibleChapter>();
+  getChapter.mockImplementation(async (id) => (id === 'gap' ? preferred.promise : covered));
+  act(() => result.current.refetch());
+  await waitFor(() => expect(result.current.loading).toBe(true));
+  expect(result.current.data).toBeNull();
+  preferred.resolve(covered);
+  await waitFor(() => expect(result.current.data?.activeRecording.recording.id).toBe('gap'));
 });
 
 it('retains an unambiguous narrator across token rotation and falls back in retained order', async () => {
@@ -123,7 +133,11 @@ it('retains an unambiguous narrator across token rotation and falls back in reta
   rerender({ passageId: 'GEN.1', preferredRecordingKey });
   getChapter.mockClear();
   getAudioBibles.mockResolvedValue({
-    data: [recording('first'), { ...recording('second'), id: 'rotated' }, recording('third')],
+    data: [
+      recording('first'),
+      { ...recording('second'), id: 'rotated', copyright: 'Updated attribution' },
+      recording('third'),
+    ],
     next_page_token: null,
   });
   getChapter.mockResolvedValue(
@@ -187,6 +201,43 @@ it('reuses Reader chapters across version changes and revalidates with the lates
   refreshed.resolve({ data: [{ ...recording('original'), id: 'fresh' }], next_page_token: null });
   await waitFor(() => expect(requestedIds(getChapter)).toEqual(['original', 'other', 'fresh']));
   expect(result.current.data?.activeRecording.recordingKey).toBe(key);
+});
+
+it('retries a chapter waiting on a failed catalog refresh in one attempt', async () => {
+  const { getAudioBibles, getChapter } = stubCatalog('original');
+  getChapter.mockResolvedValue(verseEight());
+  const { result, rerender } = renderHook(
+    (reference) => useAudioBibleRecordings(reference, options),
+    { wrapper: createYVWrapper(), initialProps: { versionId: 111, passageId: 'GEN.1' } },
+  );
+  await waitFor(() => expect(result.current.data).not.toBeNull());
+  rerender({ versionId: 3034, passageId: 'GEN.1' });
+  await waitFor(() => expect(getChapter).toHaveBeenCalledTimes(2));
+
+  const failure = new Error('Catalog unavailable');
+  getAudioBibles.mockRejectedValueOnce(failure);
+  rerender({ versionId: 111, passageId: 'GEN.2' });
+  await waitFor(() => expect(result.current.error).toBe(failure));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  const catalogRetry = Promise.withResolvers<{ data: AudioBible[]; next_page_token: null }>();
+  const chapterRetry = Promise.withResolvers<AudioBibleChapter>();
+  getAudioBibles.mockReturnValueOnce(catalogRetry.promise);
+  getChapter.mockReturnValueOnce(chapterRetry.promise);
+  act(() => result.current.refetch());
+  await waitFor(() => expect(result.current.loading).toBe(true));
+  expect(getChapter).toHaveBeenCalledTimes(2);
+  catalogRetry.resolve({
+    data: [{ ...recording('original'), id: 'fresh' }],
+    next_page_token: null,
+  });
+  await waitFor(() => expect(getChapter).toHaveBeenCalledWith('fresh', 'GEN', '2'));
+  expect(result.current.loading).toBe(true);
+  expect(result.current.data).toBeNull();
+  chapterRetry.resolve(audioChapter(null));
+  await waitFor(() => expect(result.current.data?.activeRecording.recording.id).toBe('fresh'));
+  expect(result.current.loading).toBe(false);
+  expect(result.current.error).toBeNull();
+  expect(getChapter).toHaveBeenCalledTimes(3);
 });
 
 it('keeps Reader playback available while another Reader and Card load their catalogs', async () => {

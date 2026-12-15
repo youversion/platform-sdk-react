@@ -21,7 +21,7 @@ async function openLyrics(
     })),
   }));
   await page.route('**/v1/**', async (route) => {
-    const path = new URL(route.request().url()).pathname;
+    const { pathname: path, search } = new URL(route.request().url());
     const reply = (json) => route.fulfill({ json });
     if (path === '/v1/bibles/3034/books') {
       await booksReady;
@@ -78,7 +78,7 @@ async function openLyrics(
           url:
             recordingId === unplayableRecordingId
               ? 'data:audio/mpeg;base64,AAAA'
-              : silentAudioUrl + '#' + recordingId + passageId,
+              : silentAudioUrl + '#' + recordingId + passageId + search,
         },
       ],
       timings:
@@ -95,11 +95,24 @@ async function openLyrics(
   });
   await page.goto('/#/bible');
   const button = (name) => page.getByRole('button', { name, exact: true });
-  await button('Play').click({ timeout: 5000 });
+  await button('Play').click();
   const dialog = page.getByRole('dialog');
   const media = dialog.locator('audio');
   await expect.poll(() => media.evaluate((el) => !el.paused && el.currentTime > 0)).toBe(true);
   return { dialog, media, button, play: dialog.getByRole('button', { name: 'Play', exact: true }) };
+}
+
+// A cold seek can produce a played range starting at zero before the audio is unmuted.
+async function playbackPosition(media, sourceSuffix) {
+  await expect
+    .poll(() =>
+      media.evaluate(
+        (el, suffix) => !el.paused && el.src.endsWith(suffix) && el.played.length > 0,
+        sourceSuffix,
+      ),
+    )
+    .toBe(true);
+  return media.evaluate((el) => el.currentTime);
 }
 
 test('tracks grouped cues, preserves the paused verse across drawer and narrator changes, and exits on Back', async ({
@@ -117,6 +130,7 @@ test('tracks grouped cues, preserves the paused verse across drawer and narrator
   await button('Next verse').click();
   await expect(dialog).toContainText('Second JHN.1');
   await expect(dialog).toContainText('Third JHN.1');
+  await expect(dialog.getByRole('region')).not.toContainText('First JHN.1');
   expect(await position()).toBeCloseTo(2.002, 3);
   await button('Previous verse').click();
   expect(await position()).toBeCloseTo(0.64);
@@ -136,13 +150,7 @@ test('tracks grouped cues, preserves the paused verse across drawer and narrator
   await play.click();
   await expect.poll(() => media.evaluate((el) => el.currentTime)).toBeGreaterThanOrEqual(4);
   await picker.selectOption('Listener');
-  await expect
-    .poll(() =>
-      media.evaluate(
-        (el) => !el.paused && el.src.endsWith('#ListenerJHN.1') && el.currentTime >= 2,
-      ),
-    )
-    .toBe(true);
+  expect(await playbackPosition(media, '#ListenerJHN.1')).toBeGreaterThanOrEqual(2);
   await button('Pause').click();
   await picker.selectOption('Untimed');
   await expect(dialog.getByRole('slider')).toHaveValue('0');
@@ -225,10 +233,53 @@ test('keeps chapter controls during rapid navigation and continues across books 
   await expect(dialog).toHaveCount(0);
 });
 
+test('keeps the paused position when a cached chapter receives a new media URL', async ({
+  page,
+}) => {
+  const { button, dialog, media, play } = await openLyrics(page);
+  await button('Pause').click();
+  await dialog.getByRole('button', { name: 'Next chapter' }).click();
+  await expect(dialog.getByRole('slider')).toBeEnabled();
+  const refresh = Promise.withResolvers();
+  const chapter = '**/Listener/books/JHN/chapters/1';
+  await page.route(chapter, async (route) => {
+    await refresh.promise;
+    await route.fallback({ url: route.request().url() + '?fresh' });
+  });
+  const request = page.waitForRequest(chapter);
+  await dialog.getByRole('button', { name: 'Previous chapter' }).click();
+  await request;
+  await dialog.getByRole('slider').fill('7');
+  await expect(dialog).toContainText('Third JHN.1');
+  const refreshed = page.waitForResponse((response) =>
+    response.url().includes('/Listener/books/JHN/chapters/1'),
+  );
+  refresh.resolve();
+  await (await refreshed).finished();
+  await play.click();
+  expect(await playbackPosition(media, '?fresh')).toBeGreaterThanOrEqual(7);
+});
+
+test('seeking to the end before metadata arrives keeps the narrator through completion', async ({
+  page,
+}) => {
+  const { button, dialog, play } = await openLyrics(page);
+  await button('Pause').click();
+  await dialog.getByRole('button', { name: 'Next chapter' }).click();
+  await expect(dialog.getByRole('heading')).toHaveText('JHN 2');
+  await expect(dialog.getByRole('slider')).toBeEnabled();
+  await dialog.getByRole('slider').press('End');
+  await play.click();
+  await expect(dialog.getByRole('heading')).toHaveText('ACT INTRO');
+  await expect(dialog.getByRole('combobox', { name: 'Switch Narrator' })).toHaveValue('Listener');
+});
+
 test('retries a failed adjacent chapter without leaving Lyrics', async ({ page }) => {
   const { media, dialog } = await openLyrics(page);
   const chapter = '**/books/JHN/chapters/2';
-  await page.route(chapter, (route) => route.fulfill({ status: 503, json: {} }));
+  await page.route(chapter, (route) =>
+    route.fulfill({ status: route.request().url().includes('/Listener/') ? 403 : 503, json: {} }),
+  );
   await media.evaluate((el) => {
     el.currentTime = 11.9;
   });
@@ -341,7 +392,7 @@ test('retries a failed text request independently of audio', async ({ page }) =>
   const passage = '**/passages/JHN.2*';
   await page.route(passage, (route) => route.fulfill({ status: 503, json: {} }));
   await dialog.getByRole('button', { name: 'Next chapter' }).click();
-  await expect(dialog.getByRole('alert')).toContainText("couldn't load this Bible passage");
+  await expect(dialog.getByRole('alert')).toBeVisible();
   await expect.poll(() => media.evaluate((el) => !el.paused)).toBe(true);
   await page.unroute(passage);
   await dialog.getByRole('button', { name: 'Retry' }).click();

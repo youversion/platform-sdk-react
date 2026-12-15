@@ -31,7 +31,7 @@ type AudioDrawerProps = {
   onRecordingSelect: (selectedRecording: AudioBibleRecording) => void;
   chapterTitle: string;
   versionAbbreviation?: string;
-  playing: boolean;
+  shouldPlay: boolean;
   onTogglePlayback: () => void;
   playbackRate: number;
   setPlaybackRate: (playbackRate: number) => void;
@@ -177,7 +177,7 @@ export const AudioDrawer = memo(function AudioDrawer({
   onRecordingSelect,
   chapterTitle,
   versionAbbreviation,
-  playing,
+  shouldPlay,
   onTogglePlayback,
   playbackRate,
   setPlaybackRate,
@@ -215,11 +215,11 @@ export const AudioDrawer = memo(function AudioDrawer({
           ? 'yv:text-[var(--yv-bible-card-audio-progress)]'
           : 'yv:size-[59px] yv:short:size-11 yv:bg-foreground yv:text-background yv:shadow-sm',
       )}
-      aria-label={playing ? t('audio.pause', 'Pause') : t('audio.play', 'Play')}
+      aria-label={shouldPlay ? t('audio.pause', 'Pause') : t('audio.play', 'Play')}
       disabled={!clip}
       onClick={onTogglePlayback}
     >
-      {!playing ? (
+      {!shouldPlay ? (
         <PlayIcon />
       ) : isCollapsed ? (
         <span aria-hidden className="yv:flex yv:items-end yv:gap-0.5">
@@ -258,10 +258,10 @@ export const AudioDrawer = memo(function AudioDrawer({
         </Button>
         <div className="yv:pt-2 yv:short:pt-0">
           <DialogTitle className="yv:text-[13px] yv:font-bold yv:truncate">
-            {chapterTitle}
+            <bdi dir="auto">{chapterTitle}</bdi>
           </DialogTitle>
           <p className="yv:text-[11px] yv:font-bold yv:text-muted-foreground yv:mt-1">
-            {versionAbbreviation}
+            <bdi dir="auto">{versionAbbreviation}</bdi>
           </p>
         </div>
         {isCollapsed && playPauseButton}
@@ -357,7 +357,7 @@ export const AudioDrawer = memo(function AudioDrawer({
               onPointerLeave={() => setTruncatedTitle(undefined)}
             >
               <span ref={narratorTitleRef} className="yv:max-w-[12rem] yv:truncate">
-                {recording?.title ?? t('audio.switchNarrator')}
+                <bdi dir="auto">{recording?.title ?? t('audio.switchNarrator')}</bdi>
               </span>
               {canSwitchNarrator && (
                 <>
@@ -374,7 +374,7 @@ export const AudioDrawer = memo(function AudioDrawer({
                     }}
                   >
                     {availableRecordings.map(({ recording: recordingMetadata }) => (
-                      <option key={recordingMetadata.id} value={recordingMetadata.id}>
+                      <option dir="auto" key={recordingMetadata.id} value={recordingMetadata.id}>
                         {recordingMetadata.dramatized
                           ? t('audio.dramatizedNarrator', '{{narrator}} (Dramatized)', {
                               narrator: recordingMetadata.title,
@@ -397,7 +397,7 @@ export const AudioDrawer = memo(function AudioDrawer({
           onClick={() => setIsAttributionOpen(true)}
         >
           <span className="yv:truncate yv:max-w-[11rem]">
-            {recording.copyright || recording.title}
+            <bdi dir="auto">{recording.copyright || recording.title}</bdi>
           </span>
           <ChevronForwardIcon className="yv:size-4" />
         </button>
@@ -416,10 +416,10 @@ export const AudioDrawer = memo(function AudioDrawer({
           className="yv:max-h-[80dvh] yv:overflow-auto yv:overscroll-contain yv:wrap-anywhere"
         >
           <DialogTitle className="yv:font-bold">
-            {recording?.title ?? t('loadingPassageAriaLabel')}
+            <bdi dir="auto">{recording?.title ?? t('loadingPassageAriaLabel')}</bdi>
           </DialogTitle>
           <DialogDescription className="yv:whitespace-pre-line yv:my-4">
-            {recording?.copyright}
+            <bdi dir="auto">{recording?.copyright}</bdi>
           </DialogDescription>
           <div className="yv:flex yv:justify-end">
             <Button
