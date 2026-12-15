@@ -55,7 +55,9 @@ export default [
     name: 'ui / Separator only',
     path: 'packages/ui/dist/index.js',
     import: '{ Separator }',
-    limit: '24 KB',
+    // Separator embeds the shared component CSS, including the Lyrics slider styles.
+    // Measured brotlied size 24290 B; set to measured + ~10% per CONTRIBUTING.
+    limit: '26.7 KB',
     ignore: ['react', 'react-dom', 'react/jsx-runtime', '@tanstack/react-query'],
   },
   {
