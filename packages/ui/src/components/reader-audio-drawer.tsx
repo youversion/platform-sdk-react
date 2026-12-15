@@ -72,12 +72,13 @@ function TransportButton({
   icon: ReactNode;
   onClick?: () => void;
 }) {
+  const rtl = useInterfaceDirection() === 'rtl';
   return (
     <Button
       type="button"
       size="icon"
       variant="ghost"
-      className="yv:rtl:[&_svg]:-scale-x-100"
+      className={rtl ? 'yv:[&_svg]:-scale-x-100' : undefined}
       aria-label={label}
       disabled={!onClick}
       onClick={onClick}
@@ -126,7 +127,7 @@ function PlaybackProgress({
             </span>
             <span
               aria-hidden="true"
-              className="yv:absolute yv:bottom-0 yv:size-1.5 yv:-translate-x-1/2 yv:rtl:translate-x-1/2 yv:translate-y-1/2 yv:rotate-45 yv:bg-[var(--yv-lyrics-canvas)]"
+              className="yv:absolute yv:bottom-0 yv:size-1.5 yv:-ms-0.75 yv:translate-y-1/2 yv:rotate-45 yv:bg-[var(--yv-lyrics-canvas)]"
               style={{ insetInlineStart: trackStyle['--yv-played'] }}
             />
           </div>
