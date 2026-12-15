@@ -4,7 +4,14 @@ import { silentAudio } from './silent-audio.js';
 
 async function openLyrics(
   page,
-  { johnChapterTwoReady, missingAudioPassageId, unplayableRecordingId, booksReady, longVerse } = {},
+  {
+    johnChapterTwoReady,
+    recordingReady,
+    missingAudioPassageId,
+    unplayableRecordingId,
+    booksReady,
+    longVerse,
+  } = {},
 ) {
   const silentAudioUrl = silentAudio(12);
   const books = ['JHN', 'ACT'].map((id) => ({
@@ -58,6 +65,7 @@ async function openLyrics(
     const match = path.match(/audio-bibles\/(.+)\/books\/(.+)\/chapters\/(.+)/);
     if (!match) return route.fulfill({ status: 404, json: {} });
     const [, recordingId, book, chapterId] = match;
+    await recordingReady?.[recordingId];
     const passageId = book + '.' + chapterId;
     if (passageId === missingAudioPassageId) return route.fulfill({ status: 404, json: {} });
     if (passageId === 'JHN.2') await johnChapterTwoReady;
@@ -382,6 +390,52 @@ test('continues with the next narrator when the preferred media cannot play', as
   const { dialog, media } = await openLyrics(page, { unplayableRecordingId: 'Listener' });
   await expect(dialog.getByRole('combobox', { name: 'Switch Narrator' })).toHaveValue('Alternate');
   expect(await media.evaluate((el) => el.src.endsWith('#AlternateJHN.1'))).toBe(true);
+});
+
+test('keeps attribution through pending narrator changes and the closing animation', async ({
+  page,
+}) => {
+  const alternate = Promise.withResolvers();
+  const untimed = Promise.withResolvers();
+  const { dialog, media } = await openLyrics(page, {
+    recordingReady: { Alternate: alternate.promise, Untimed: untimed.promise },
+  });
+  const audio = await media.elementHandle();
+  await dialog.getByRole('button', { name: 'Complete attribution for Listener' }).click();
+  const attribution = page
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('button', { name: 'Close' }) });
+  const expectRecording = async (title) => {
+    await expect(attribution).toHaveAccessibleName(title);
+    await expect(attribution).toHaveAccessibleDescription('Complete attribution for ' + title);
+  };
+  const failRecording = async () => {
+    await audio.dispatchEvent('error');
+    // The failed clip is gone, but the next narrator's chapter is still pending.
+    await expect.poll(() => audio.evaluate((el) => el.hasAttribute('src'))).toBe(false);
+  };
+  await expectRecording('Listener');
+  await failRecording();
+  await expectRecording('Listener');
+  alternate.resolve();
+  await expectRecording('Alternate');
+  await expect
+    .poll(() => audio.evaluate((el) => !el.paused && el.src.endsWith('#AlternateJHN.1')))
+    .toBe(true);
+  await failRecording();
+  // Keep the exit animation in progress while inspecting its content.
+  await attribution.evaluate((el) => {
+    el.style.animationPlayState = 'paused';
+  });
+  await attribution.getByRole('button', { name: 'Close' }).click();
+  await expect(attribution).toHaveAttribute('data-state', 'closed');
+  await expectRecording('Alternate');
+  await attribution.evaluate((el) => el.getAnimations().forEach((animation) => animation.finish()));
+  await expect(attribution).toHaveCount(0);
+  untimed.resolve();
+  await expect(
+    dialog.getByRole('button', { name: 'Complete attribution for Untimed' }),
+  ).toBeVisible();
 });
 
 test('keeps Settings on screen and lets users scroll long verses in landscape', async ({

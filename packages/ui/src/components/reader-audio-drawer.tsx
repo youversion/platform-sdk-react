@@ -205,6 +205,10 @@ export const AudioDrawer = memo(function AudioDrawer({
   const [isAttributionOpen, setIsAttributionOpen] = useState(false);
   const { background } = useBibleReaderContext();
   const recording = clip?.recording;
+  // A failed clip can disappear before its replacement loads. Keep the last
+  // attribution visible through that gap and the dialog's exit animation.
+  const [attribution, setAttribution] = useState<typeof recording>();
+  if (isAttributionOpen && recording && recording !== attribution) setAttribution(recording);
   const narratorTitleRef = useRef<HTMLSpanElement>(null);
   const [truncatedTitle, setTruncatedTitle] = useState<string>();
   const canSwitchNarrator = availableRecordings.length > 1;
@@ -420,10 +424,10 @@ export const AudioDrawer = memo(function AudioDrawer({
           className="yv:max-h-[80dvh] yv:overflow-auto yv:overscroll-contain yv:wrap-anywhere"
         >
           <DialogTitle className="yv:font-bold">
-            <bdi dir="auto">{recording?.title ?? t('loadingPassageAriaLabel')}</bdi>
+            <bdi dir="auto">{attribution?.title}</bdi>
           </DialogTitle>
           <DialogDescription className="yv:whitespace-pre-line yv:my-4">
-            <bdi dir="auto">{recording?.copyright}</bdi>
+            <bdi dir="auto">{attribution?.copyright}</bdi>
           </DialogDescription>
           <div className="yv:flex yv:justify-end">
             <Button
