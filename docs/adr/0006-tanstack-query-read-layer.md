@@ -40,6 +40,11 @@ request ID in the key. Changes to titles and attribution preserve the choice.
 This preserves a cached fallback during revalidation without guessing which
 duplicate narrator received a different ID.
 
+Lyrics opts into `reuseActiveData` for `useVersion` and `usePassage`. On mount,
+an enabled observer of the same successful query can supply the displayed data
+without another request. Inactive, invalidated and failed queries still revalidate.
+Explicit retries and key changes retain the normal read behavior.
+
 Each Reader owns a catalog per version, separate from other Readers and
 BibleCard. This prevents one consumer's revalidation from replacing another's
 active narrator. The owner survives version changes while the player resets.

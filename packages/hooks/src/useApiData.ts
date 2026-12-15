@@ -20,6 +20,11 @@ export type UseApiDataOptions = {
   keepPreviousData?: boolean;
 };
 
+export type SharedReadOptions = UseApiDataOptions & {
+  /** Reuse a successful read while another enabled consumer is displaying the same data. */
+  reuseActiveData?: boolean;
+};
+
 type UseApiDataResult<TData> = {
   data: TData | null;
   loading: boolean;
@@ -48,7 +53,7 @@ type UseApiDataResult<TData> = {
 export function useApiData<TData>(
   queryKey: readonly unknown[],
   fetchFn: (context: { signal: AbortSignal }, discardCachedData: () => void) => Promise<TData>,
-  options: UseApiDataOptions & {
+  options: SharedReadOptions & {
     restartInitialFetchOnRefetch?: boolean;
     structuralSharing?: boolean;
     refetchOnReconnect?: false;
@@ -84,6 +89,14 @@ export function useApiData<TData>(
         }
       },
       enabled,
+      // TanStack registers this observer before deciding whether to fetch on mount.
+      // A disabled observer alone must not prevent a revisit from refreshing.
+      refetchOnMount: options.reuseActiveData
+        ? (query) =>
+            query.state.status !== 'success' ||
+            query.state.isInvalidated ||
+            query.observers.filter((observer) => observer.options.enabled !== false).length <= 1
+        : true,
       ...(options.refetchOnReconnect === false && { refetchOnReconnect: false }),
       ...(options.structuralSharing === false && { structuralSharing: false }),
       placeholderData: keepPreviousData ? keepPreviousDataPlaceholder : undefined,

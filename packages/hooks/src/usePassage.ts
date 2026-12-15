@@ -4,7 +4,7 @@ import { useContext } from 'react';
 import { getPassage, type BiblePassage } from '@youversion/platform-core';
 import { YouVersionContext } from './context/YouVersionContext';
 import { useApiClient } from './internal/useApiClient';
-import { useApiData, type UseApiDataOptions } from './useApiData';
+import { useApiData, type SharedReadOptions } from './useApiData';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
 import type { UseNamedQueryResult } from './useQueryResult';
 import { useHookOverride } from './useHookOverride';
@@ -21,7 +21,7 @@ export type UsePassageProps = {
    * running outside a DOM environment without the optional `jsdom` peer.
    */
   transform?: boolean;
-  options?: UseApiDataOptions;
+  options?: SharedReadOptions;
 };
 
 export type UsePassageResult = UseNamedQueryResult<'passage', BiblePassage>;
@@ -72,6 +72,7 @@ export function usePassage({
     {
       enabled: !override && options?.enabled !== false && isValidUsfm,
       keepPreviousData: options?.keepPreviousData,
+      reuseActiveData: options?.reuseActiveData,
     },
   );
 

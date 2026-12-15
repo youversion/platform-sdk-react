@@ -252,8 +252,12 @@ export function createClipPlayback(
     requestedStartSeconds = clip.start;
     phase = 'playing';
     setProgress(progressPercent());
-    frame = window?.requestAnimationFrame(tick);
-    scheduleEnd();
+    // Whole chapters use native timeupdate and ended events. Only a bounded clip
+    // needs frame-accurate stopping between those events.
+    if (enforceClipEnd) {
+      frame = window?.requestAnimationFrame(tick);
+      scheduleEnd();
+    }
     report(event);
   }
 
@@ -349,7 +353,7 @@ export function createClipPlayback(
   media.addEventListener('loadedmetadata', handleSeek);
   media.addEventListener('seeked', seeked);
   media.addEventListener('ratechange', scheduleEnd);
-  media.addEventListener('timeupdate', updatePosition);
+  if (enforceClipEnd) media.addEventListener('timeupdate', updatePosition);
   media.addEventListener('pause', mediaPaused);
   media.addEventListener('playing', mediaPlayed);
   media.addEventListener('ended', complete);

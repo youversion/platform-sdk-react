@@ -5,7 +5,7 @@ import type {
 } from '@youversion/platform-core';
 import type { useAudioBibleRecordings } from './useAudioBibleRecordings';
 import type { useAudioBibleClip } from './useAudioBibleClip';
-import type { UseApiDataOptions } from './useApiData';
+import type { SharedReadOptions, UseApiDataOptions } from './useApiData';
 import type { UseBooksResult } from './useBooks';
 import type { UseChapterNotesOptions, UseChapterNotesResult } from './useChapterNotes';
 import type { UseHighlightsResult } from './useHighlights';
@@ -56,7 +56,7 @@ export type HookOverrides = {
     apiOptions?: UseApiDataOptions,
   ) => UseUnifiedSearchResult;
   useTheme?: () => 'light' | 'dark';
-  useVersion?: (versionId: number, options?: UseApiDataOptions) => UseVersionResult;
+  useVersion?: (versionId: number, options?: SharedReadOptions) => UseVersionResult;
   useVersions?: (
     languageRanges?: string | string[],
     licenseId?: string | number,

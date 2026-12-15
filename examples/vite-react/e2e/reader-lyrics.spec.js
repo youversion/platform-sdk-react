@@ -115,6 +115,26 @@ async function playbackPosition(media, sourceSuffix) {
   return media.evaluate((el) => el.currentTime);
 }
 
+test('reuses the displayed passage and version when opening and reopening Lyrics', async ({
+  page,
+}) => {
+  let versionReads = 0;
+  let passageReads = 0;
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === '/v1/bibles/3034') versionReads++;
+    if (path === '/v1/bibles/3034/passages/JHN.1') passageReads++;
+  });
+  const { button, dialog } = await openLyrics(page);
+  await expect(dialog).toContainText('First JHN.1');
+  await button('Back').click();
+  await button('Play').click();
+  await expect(dialog).toContainText('First JHN.1');
+  await expect(button('Pause')).toBeVisible();
+  expect(versionReads).toBe(1);
+  expect(passageReads).toBe(1);
+});
+
 test('tracks grouped cues, preserves the paused verse across drawer and narrator changes, and exits on Back', async ({
   page,
 }) => {

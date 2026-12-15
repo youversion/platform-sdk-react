@@ -182,6 +182,19 @@ it.each([
   },
 );
 
+it('tracks frames only for playback with a clip boundary', async () => {
+  const frame = vi.spyOn(window, 'requestAnimationFrame');
+  onTestFinished(() => frame.mockRestore());
+  const chapter = setup({ start: 0, end: 12, endsAtMediaEnd: true });
+  await toggleAndFlush(chapter.playback);
+  chapter.playback.setPlaying(false);
+  await toggleAndFlush(chapter.playback);
+  expect(frame).not.toHaveBeenCalled();
+  const range = setup();
+  await toggleAndFlush(range.playback);
+  expect(frame).toHaveBeenCalledTimes(1);
+});
+
 it('keeps a paused scrub inside the native chapter when the API overstates its length', async () => {
   const { media, playback } = setup({ start: 0, end: 12.5, endsAtMediaEnd: true });
   Object.defineProperty(media, 'duration', { value: 12 });

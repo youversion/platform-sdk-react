@@ -13,9 +13,9 @@ import {
 import i18n from '@/i18n';
 import { canPlayHls, createClipPlayback, seekToleranceSeconds } from '@/lib/clip-playback';
 import { useResolvedScriptureDirection } from '@/lib/scripture-direction';
+import { extractLyricsLines } from '@/lib/verse-text';
 import { readerFontStack } from '@/lib/verse-html-utils';
 import { useBibleReaderContext } from './bible-reader-context';
-import { getCleanVerseText } from './verse';
 import { Dialog, DialogContent } from './ui/dialog';
 import { Button } from './ui/button';
 import { PlayIcon } from './icons/play';
@@ -153,7 +153,7 @@ function Lyrics({
   const { t } = useTranslation(undefined, { i18n });
   const { book, chapter, booksData, booksLoading, versionId, setBook, setChapter } =
     useBibleReaderContext();
-  const { version } = useVersion(versionId);
+  const { version } = useVersion(versionId, { reuseActiveData: true });
   // A controlled Reader can defer or decline a chapter request. Don't replay
   // the completed chapter while waiting for its adjacent destination.
   type PlaybackIntent =
@@ -438,32 +438,11 @@ const LyricsText = memo(function LyricsText({
     usfm: passageId,
     include_headings: true,
     include_notes: true,
-    options: { keepPreviousData: false },
+    options: { keepPreviousData: false, reuseActiveData: true },
   });
   const content = passage?.content;
   const direction = useResolvedScriptureDirection(content, scriptureDirection);
-  const lyricsLines = useMemo(() => {
-    if (!content) return [];
-    const body = document.importNode(
-      new DOMParser().parseFromString(content, 'text/html').body,
-      true,
-    );
-    const verseNumbers = new Set(
-      Array.from(body.querySelectorAll('.yv-v[v]'), (el) => Number(el.getAttribute('v'))),
-    );
-    // Audio-only editions can supply a publisher notice instead of numbered text.
-    if (!verseNumbers.size) {
-      for (const block of body.querySelectorAll('br, p, div, li, h1, h2, h3')) {
-        block.before(' ');
-        block.after(' ');
-      }
-      return [{ number: 0, text: body.textContent?.replace(/\s+/g, ' ').trim() }];
-    }
-    return Array.from(verseNumbers, (number) => ({
-      number,
-      text: getCleanVerseText(body, number),
-    }));
-  }, [content]);
+  const lyricsLines = useMemo(() => (content ? extractLyricsLines(content) : []), [content]);
   const lyricsRegionRef = useRef<HTMLDivElement>(null);
   const activeVerseKey = activeVerseNumbers?.join();
   useLayoutEffect(() => {
