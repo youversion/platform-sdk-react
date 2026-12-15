@@ -59,6 +59,8 @@
     "!dist/images.cjs",
     "!dist/videos.js",
     "!dist/videos.cjs",
+    "!dist/audio-bibles.js",
+    "!dist/audio-bibles.cjs",
     "!dist/organizations.js",
     "!dist/organizations.cjs",
     "!dist/data-exchange.js",

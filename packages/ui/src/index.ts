@@ -7,6 +7,7 @@ export * from './types';
 // evaluate the whole core barrel. Types come from `./types`.
 export {
   ApiClient,
+  AudioBiblesClient,
   BIBLE_CONTAINER_ATTRIBUTES,
   BIBLE_CSS_STYLESHEET_URL,
   BOOK_CANON,
