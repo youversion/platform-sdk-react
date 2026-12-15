@@ -225,17 +225,23 @@ describe.skipIf(Boolean(process.env.INTEGRATION_TESTS))('NotesClient', () => {
     const client = createClient();
     const create = { request_id: requestId, content: note.content, status: note.status };
     for (const status of [401, 403]) {
+      const statusText = status === 401 ? 'Unauthorized' : 'Forbidden';
       server.use(
-        http.all(`${collectionUrl}*`, () => HttpResponse.json({ message: 'Denied' }, { status })),
+        http.all(`${collectionUrl}*`, () =>
+          HttpResponse.json({ message: 'Denied' }, { status, statusText }),
+        ),
       );
+      const list = client.getNotes({}, 'token');
+      await expect(list.catch(getHttpStatus)).resolves.toBe(status);
+      await expect(list).rejects.toMatchObject({ statusText });
       for (const operation of [
-        () => client.getNotes({}, 'token'),
         () => client.getNote(noteId, 'token'),
         () => client.createNote(create, 'token'),
         () => client.updateNote(noteId, { title: null }, 'token'),
         () => client.deleteNote(noteId, 'token'),
       ]) {
-        await expect(operation().catch(getHttpStatus)).resolves.toBe(status);
+        const denied = operation();
+        await expect(denied.catch(getHttpStatus)).resolves.toBe(status);
       }
     }
   });
@@ -388,9 +394,8 @@ describe.skipIf(Boolean(process.env.INTEGRATION_TESTS))('NotesClient', () => {
         },
       ]) {
         Object.assign(config, filters);
-        await expect(
-          client.getNotes({ version_id: 3034 }, 'reader').catch(getHttpStatus),
-        ).resolves.toBe(403);
+        const refused = client.getNotes({ version_id: 3034 }, 'reader');
+        await expect(refused.catch(getHttpStatus)).resolves.toBe(403);
         await expect(client.createNote(create, 'writer').catch(getHttpStatus)).resolves.toBe(403);
         await expect(
           client.updateNote(noteId, { passage: note.passage }, 'writer').catch(getHttpStatus),

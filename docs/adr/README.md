@@ -2,6 +2,8 @@
 
 Numbered records stay `NNNN-kebab-case.md` and ticket-keyed records stay `YPE-<id>-kebab-case.md`; do not renumber either set.
 
+Follow the decision currently in force, including any partial replacements. If a PR changes a decision or adds an exception, explain why in the same PR. Amend the record or link it to a replacement that identifies which parts it supersedes.
+
 - [`0001-revert-brand-fonts-pending-licensing.md`](./0001-revert-brand-fonts-pending-licensing.md) — Revert brand fonts to Inter / Source Serif 4
 - [`0002-sdk-version-dev-suffix-on-build.md`](./0002-sdk-version-dev-suffix-on-build.md) — Suffix the X-YVP-Sdk version with `-dev` for non-published builds
 - [`0003-locale-ownership-gate-keys-on-pr-author.md`](./0003-locale-ownership-gate-keys-on-pr-author.md) — The Locale Ownership gate keys on PR author, not branch name

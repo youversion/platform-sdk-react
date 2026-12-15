@@ -60,6 +60,8 @@ const DialogDescription = DialogPrimitive.Description;
 
 type DialogContentProps = React.ComponentProps<typeof DialogPrimitive.Content> & {
   theme?: 'light' | 'dark';
+  /** Allow a scrollable card to bypass shadow-retargeted document scroll locking. */
+  scrollable?: boolean;
   /** Durable focus target when the dialog replaces an overlay that is closing. */
   restoreFocusTarget?: HTMLElement | null;
 };
@@ -74,8 +76,11 @@ type DialogContentProps = React.ComponentProps<typeof DialogPrimitive.Content> &
 function DialogContent({
   className,
   theme = 'light',
+  scrollable = false,
   children,
   onCloseAutoFocus,
+  onWheel,
+  onTouchMove,
   ref,
   restoreFocusTarget,
   ...props
@@ -93,6 +98,20 @@ function DialogContent({
     overlay: overlayNode,
     restoreFocusTarget,
   });
+
+  function containShadowScroll(event: React.UIEvent<HTMLDivElement>): void {
+    // The document-level scroll lock sees the shadow host rather than the
+    // content shard and cancels its scrolling. Keep content gestures local;
+    // overscroll containment prevents them from scrolling the page at an edge.
+    if (
+      scrollable &&
+      portal.modal &&
+      portal.container &&
+      event.nativeEvent.composedPath().includes(event.currentTarget)
+    ) {
+      event.stopPropagation();
+    }
+  }
 
   if (portal.awaitingPortalTarget) return null;
 
@@ -113,15 +132,24 @@ function DialogContent({
         data-yv-sdk
         data-yv-theme={theme}
         dir={direction}
+        onWheel={(event) => {
+          onWheel?.(event);
+          containShadowScroll(event);
+        }}
+        onTouchMove={(event) => {
+          onTouchMove?.(event);
+          containShadowScroll(event);
+        }}
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event);
           shadowFocus.onCloseAutoFocus(event);
         }}
         className={cn(
           'yv:fixed yv:left-1/2 yv:top-1/2 yv:z-50 yv:-translate-x-1/2 yv:-translate-y-1/2',
-          'yv:w-[calc(100vw-2rem)] yv:max-w-sm',
+          'yv:box-border yv:w-[calc(100vw-2rem)] yv:max-w-sm',
           'yv:bg-card yv:text-foreground',
           'yv:rounded-2xl yv:p-6 yv:shadow-lg',
+          scrollable && 'yv:overflow-y-auto yv:overscroll-contain',
           className,
           'yv:data-[state=open]:animate-in yv:data-[state=closed]:animate-out',
           'yv:data-[state=closed]:fade-out-0 yv:data-[state=open]:fade-in-0',

@@ -6,6 +6,7 @@ import type {
 import type { useAudioBibleClip } from './useAudioBibleClip';
 import type { UseApiDataOptions } from './useApiData';
 import type { UseBooksResult } from './useBooks';
+import type { UseChapterNotesOptions, UseChapterNotesResult } from './useChapterNotes';
 import type { UseHighlightsResult } from './useHighlights';
 import type { UseLanguageResult } from './useLanguage';
 import type { UseLanguagesResult } from './useLanguages';
@@ -26,6 +27,10 @@ import type { UseVerseOfTheDayResult } from './useVOTD';
 export type HookOverrides = {
   useAudioBibleClip?: typeof useAudioBibleClip;
   useBooks?: (versionId: number, options?: UseApiDataOptions) => UseBooksResult;
+  useChapterNotes?: (
+    options: UseChapterNotesOptions,
+    apiOptions?: UseApiDataOptions,
+  ) => UseChapterNotesResult;
   useFilteredVersions?: (
     versions: BibleVersion[],
     searchTerm: string,

@@ -707,11 +707,13 @@ export class YouVersionAPIUsers {
       }
 
       const tokens = TokenRefreshResponseSchema.parse(await response.json());
+      const currentSession = YouVersionPlatformConfiguration.readOAuthSession();
       if (
         YouVersionPlatformConfiguration.accessToken !== accessToken ||
         YouVersionPlatformConfiguration.refreshToken !== refreshToken ||
         YouVersionPlatformConfiguration.storedUserInfo?.id !== userId ||
-        YouVersionPlatformConfiguration.readOAuthSession() === null
+        currentSession === null ||
+        currentSession?.authorizationId !== oauthSession?.authorizationId
       ) {
         throw new Error('The authentication session changed during token refresh');
       }
@@ -733,7 +735,11 @@ export class YouVersionAPIUsers {
         rotatedRefreshToken,
         result.expiryDate || null,
         oauthSession
-          ? { scope: tokens.scope ?? oauthSession.scope, userId: oauthSession.userId }
+          ? {
+              scope: tokens.scope ?? currentSession?.scope ?? oauthSession.scope,
+              userId: oauthSession.userId,
+              authorizationId: oauthSession.authorizationId,
+            }
           : undefined,
       );
       if (!persisted) {
@@ -804,15 +810,16 @@ export class YouVersionAPIUsers {
   }
 
   /**
-   * Performs a single token refresh, clearing the session exactly once on
-   * failure. Callers must share this via {@link inFlightRefresh} so a duplicate
+   * Performs a single token refresh, clearing an unchanged session on
+   * initialization failure. Callers must share this via {@link inFlightRefresh} so a duplicate
    * refresh never runs concurrently. Each caller receives the same outcome.
    */
   private static async performTokenRefresh(): Promise<SignInWithYouVersionResult | null> {
     const accessToken = YouVersionPlatformConfiguration.accessToken;
     const refreshToken = YouVersionPlatformConfiguration.refreshToken;
     const userId = YouVersionPlatformConfiguration.storedUserInfo?.id;
-    if (YouVersionPlatformConfiguration.readOAuthSession() === null) {
+    const session = YouVersionPlatformConfiguration.readOAuthSession();
+    if (session === null) {
       // Do not interrupt a newer scoped write: it stages its binding before its
       // tokens/expiry. Only a later expired legacy rotation proves this binding
       // was left behind. Never inherit its Notes scopes onto unverified tokens.
@@ -829,12 +836,14 @@ export class YouVersionAPIUsers {
     try {
       return await this.rotateTokens(true);
     } catch {
-      // Refresh failed, clear tokens
+      // Clear a failed session only if it has not been replaced by a newer grant.
       if (
         YouVersionPlatformConfiguration.accessToken === accessToken &&
         YouVersionPlatformConfiguration.refreshToken === refreshToken &&
         YouVersionPlatformConfiguration.storedUserInfo?.id === userId &&
-        YouVersionPlatformConfiguration.readOAuthSession() !== null
+        YouVersionPlatformConfiguration.readOAuthSession() !== null &&
+        YouVersionPlatformConfiguration.readOAuthSession()?.authorizationId ===
+          session?.authorizationId
       ) {
         clearFailedRefreshSession();
       }

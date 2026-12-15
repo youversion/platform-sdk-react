@@ -71,7 +71,7 @@ console.log(trending.queries[0]?.text, verses.verses[0]?.id, unified.topics[0]?.
 `NotesClient` lists, fetches, creates, updates, and deletes the signed-in user's
 notes through `/v1/notes`. Reads require `read_notes` and writes require
 `write_notes`. With `YouVersionAPIUsers.signIn`, pass these as OAuth scopes in the
-second argument, not as data-exchange permissions. Pass a long access token
+second argument, not as data-exchange permissions. Pass an OAuth access token
 explicitly outside a signed-in browser session.
 
 ```ts
@@ -90,6 +90,12 @@ const note = await notes.createNote(
 );
 await notes.updateNote(note.id, { title: 'Morning reflection' }, accessToken);
 ```
+
+For the unchanged SDK session, a Notes collection 403 removes only its local
+`read_notes` grant and notifies mounted providers to discard private Notes. A
+collection 401 reports authentication failure without removing that grant.
+Version-preflight failures and explicit tokens belonging to another session never
+revoke the stored grant.
 
 Keep the filters unchanged when paging. A page can be empty and still have a
 next token. Generate a UUID for each new note and reuse it if you retry that

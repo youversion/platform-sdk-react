@@ -147,7 +147,9 @@ export default function YouVersionAuthProvider({
     };
 
     function syncSession(event: StorageEvent) {
-      if (!YouVersionPlatformConfiguration.isAuthSessionEvent(event)) {
+      if (
+        !YouVersionPlatformConfiguration.isAuthSessionEvent(event, { includeScopeChanges: false })
+      ) {
         return;
       }
       sessionChanged = true;
