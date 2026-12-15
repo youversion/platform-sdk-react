@@ -12,7 +12,7 @@ import {
 } from '@youversion/platform-core';
 import { resolveAudioBibleClip, type AudioBibleClip } from './internal/audio-bible-clip';
 import { useInternalQueryClient } from './internal/QueryClientContext';
-import { useAudioCatalog, selectCandidates } from './internal/useAudioCatalog';
+import { useAudioCatalog, selectRecordingCandidates } from './internal/useAudioCatalog';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
 import { useHookOverride } from './useHookOverride';
 import { useApiData } from './useApiData';
@@ -157,7 +157,12 @@ export function useAudioBibleClip(
   const { client, catalogKey, catalog } = useAudioCatalog(versionId, enabled, 'audioBibleCatalog');
   const [reconnect, retrySelection] = useReducer((count: number) => count + 1, 0);
   const { candidates, keys, attempt } = useMemo(() => {
-    const selected = selectCandidates(catalog.data, passageId, versionId, options.select).filter(
+    const selected = selectRecordingCandidates(
+      catalog.data,
+      passageId,
+      versionId,
+      options.select,
+    ).filter(
       ({ recording, recordingKey }) =>
         !options.exclude?.some(
           (item) => item.recordingId === recording.id || item.recordingKey === recordingKey,

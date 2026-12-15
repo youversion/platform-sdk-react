@@ -7,11 +7,11 @@ type PlaybackSession = {
   setPlaying: (playing: boolean) => void;
   seek: (seconds: number) => number;
   toggle: () => void;
-  dispose: (options?: { silent?: boolean }) => void;
+  dispose: (options?: { suppressCallbacks?: boolean }) => void;
 };
 
 // Native media clocks may round a seek down to the nearest audio frame.
-export const seekTolerance = 0.025;
+export const seekToleranceSeconds = 0.025;
 
 const playingInDocument = new WeakMap<Document, () => void>();
 
@@ -29,15 +29,15 @@ export function createClipPlayback(
   update: (percent: number | null | 'paused') => void,
   onEvent: (event: PlaybackEvent) => void,
 ): PlaybackSession {
-  const boundedEnd = !clip.endsAtMediaEnd;
+  const enforceClipEnd = !clip.endsAtMediaEnd;
   // Encoded duration and API duration may differ by several MP3 frames.
-  const endTolerance = boundedEnd ? seekTolerance : 0.25;
+  const endToleranceSeconds = enforceClipEnd ? seekToleranceSeconds : 0.25;
   const document = media.ownerDocument;
   const window = document.defaultView;
   let phase: 'idle' | 'pending' | 'playing' | 'paused' = 'idle';
-  let disposal: 'stopping' | 'disposed' | undefined;
+  let disposalState: 'stopping' | 'disposed' | undefined;
   let hasPlayed = false;
-  let startAt = clip.start;
+  let requestedStartSeconds = clip.start;
   let networkRetryUsed = false;
   // Ignore late play() results after a pause, stop, or ownership change.
   let playbackRevision = 0;
@@ -48,7 +48,7 @@ export function createClipPlayback(
   let lastPercent: number | null | 'paused' = null;
 
   function report(event: PlaybackEvent) {
-    if (disposal === 'disposed') return;
+    if (disposalState === 'disposed') return;
     try {
       onEvent(event);
     } catch (error) {
@@ -62,7 +62,7 @@ export function createClipPlayback(
   }
 
   function setProgress(percent: number | null | 'paused') {
-    if (disposal === 'disposed' || percent === lastPercent) return;
+    if (disposalState === 'disposed' || percent === lastPercent) return;
     lastPercent = percent;
     update(percent);
   }
@@ -94,7 +94,7 @@ export function createClipPlayback(
     media.load();
     setProgress(null);
     hasPlayed = false;
-    startAt = clip.start;
+    requestedStartSeconds = clip.start;
     if (wasPlaying) report(event);
   }
 
@@ -113,7 +113,8 @@ export function createClipPlayback(
     if (phase === 'idle') return false;
     if (
       Number.isFinite(media.duration) &&
-      (media.duration <= clip.start || (boundedEnd && media.duration + seekTolerance < clip.end))
+      (media.duration <= clip.start ||
+        (enforceClipEnd && media.duration + seekToleranceSeconds < clip.end))
     ) {
       unavailable();
       return false;
@@ -122,23 +123,23 @@ export function createClipPlayback(
     // Check where playback actually began before rejecting a clamped seek.
     if (
       !hasPlayed &&
-      media.currentTime > startAt + 0.25 &&
-      (!media.played.length || media.played.start(0) > startAt + 0.25)
+      media.currentTime > requestedStartSeconds + 0.25 &&
+      (!media.played.length || media.played.start(0) > requestedStartSeconds + 0.25)
     ) {
       unavailable();
       return false;
     }
-    if (boundedEnd && media.currentTime >= clip.end) {
+    if (enforceClipEnd && media.currentTime >= clip.end) {
       if (!hasPlayed) unavailable();
       else finish('completed');
       return false;
     }
     // A seek may land just short of the requested frame. Never start a
     // second correction while the browser is processing the first one.
-    if (media.currentTime < startAt - seekTolerance && !correctingSeek) {
+    if (media.currentTime < requestedStartSeconds - seekToleranceSeconds && !correctingSeek) {
       correctingSeek = true;
       try {
-        media.currentTime = startAt;
+        media.currentTime = requestedStartSeconds;
       } catch {
         unavailable();
         return false;
@@ -150,7 +151,11 @@ export function createClipPlayback(
   function missedStart() {
     // Allow one frame of rounding, but never play earlier verses if a
     // native stream silently ignores even the post-metadata correction.
-    return correctingSeek && !media.seeking && media.currentTime < startAt - seekTolerance;
+    return (
+      correctingSeek &&
+      !media.seeking &&
+      media.currentTime < requestedStartSeconds - seekToleranceSeconds
+    );
   }
 
   function seeked() {
@@ -167,7 +172,7 @@ export function createClipPlayback(
   function scheduleEnd() {
     if (phase !== 'playing') return;
     window?.clearTimeout(deadline);
-    if (!boundedEnd || media.playbackRate <= 0) return;
+    if (!enforceClipEnd || media.playbackRate <= 0) return;
     const remaining = (clip.end - media.currentTime) / media.playbackRate;
     if (remaining <= 0) {
       finish('completed');
@@ -183,7 +188,7 @@ export function createClipPlayback(
 
   function updatePosition() {
     if (phase !== 'playing') return;
-    if (boundedEnd && media.currentTime >= clip.end) {
+    if (enforceClipEnd && media.currentTime >= clip.end) {
       finish('completed');
       return;
     }
@@ -198,14 +203,14 @@ export function createClipPlayback(
 
   // Whole chapters follow the native duration. Keep the API boundary for
   // verse clips and streams that never expose a finite duration.
-  function playbackEnd() {
-    return !boundedEnd && Number.isFinite(media.duration) && media.duration > 0
+  function getPlaybackEndSeconds() {
+    return !enforceClipEnd && Number.isFinite(media.duration) && media.duration > 0
       ? media.duration
       : clip.end;
   }
 
   function complete() {
-    if (media.currentTime + endTolerance < playbackEnd()) unavailable();
+    if (media.currentTime + endToleranceSeconds < getPlaybackEndSeconds()) unavailable();
     else finish('completed');
   }
 
@@ -237,7 +242,7 @@ export function createClipPlayback(
     restoreVolume();
     const event = hasPlayed ? 'resumed' : 'started';
     hasPlayed = true;
-    startAt = clip.start;
+    requestedStartSeconds = clip.start;
     phase = 'playing';
     setProgress(progressPercent());
     frame = window?.requestAnimationFrame(tick);
@@ -290,12 +295,12 @@ export function createClipPlayback(
     if (attempt === playbackRevision) reportPlaying();
   }
 
-  function isPlaying() {
+  function isPlayingOrPending() {
     return phase === 'playing' || phase === 'pending';
   }
 
   function setPlaying(playing: boolean) {
-    if (disposal || playing === isPlaying()) return;
+    if (disposalState || playing === isPlayingOrPending()) return;
     if (!playing) {
       media.pause();
       paused();
@@ -313,7 +318,7 @@ export function createClipPlayback(
     setProgress(isFresh ? 0 : progressPercent());
 
     try {
-      if (!hasPlayed && startAt > 0 && !media.muted) {
+      if (!hasPlayed && requestedStartSeconds > 0 && !media.muted) {
         restoreSound = true;
         media.muted = true;
       }
@@ -322,7 +327,7 @@ export function createClipPlayback(
         // Native HLS may ignore or reject a seek until metadata arrives.
         // Keep play() in the user gesture and verify the start on metadata.
         try {
-          media.currentTime = startAt;
+          media.currentTime = requestedStartSeconds;
         } catch (error) {
           if (!(error instanceof DOMException && error.name === 'InvalidStateError')) throw error;
         }
@@ -345,17 +350,17 @@ export function createClipPlayback(
   window?.addEventListener('pagehide', stop);
 
   return {
-    toggle: () => setPlaying(!isPlaying()),
+    toggle: () => setPlaying(!isPlayingOrPending()),
     setPlaying,
     seek(seconds) {
       // The scrubber includes its maximum, but clip bounds are exclusive.
-      seconds = Math.max(clip.start, Math.min(seconds, playbackEnd() - 0.001));
-      if (!hasPlayed) startAt = seconds;
+      seconds = Math.max(clip.start, Math.min(seconds, getPlaybackEndSeconds() - 0.001));
+      if (!hasPlayed) requestedStartSeconds = seconds;
       if (phase !== 'idle') {
         try {
           media.currentTime = seconds;
         } catch (error) {
-          // A pending native stream retries startAt when its metadata arrives.
+          // A pending native stream retries requestedStartSeconds when its metadata arrives.
           if (hasPlayed || !(error instanceof DOMException && error.name === 'InvalidStateError')) {
             unavailable();
           }
@@ -363,10 +368,10 @@ export function createClipPlayback(
       }
       return seconds;
     },
-    dispose({ silent = false } = {}): void {
-      if (disposal) return;
+    dispose({ suppressCallbacks = false } = {}): void {
+      if (disposalState) return;
       // Block reentrant playback even while delivering the final stop to the host.
-      disposal = silent ? 'disposed' : 'stopping';
+      disposalState = suppressCallbacks ? 'disposed' : 'stopping';
       media.removeEventListener('seeking', handleSeek);
       media.removeEventListener('loadedmetadata', handleSeek);
       media.removeEventListener('seeked', seeked);
@@ -378,7 +383,7 @@ export function createClipPlayback(
       media.removeEventListener('error', unavailable);
       window?.removeEventListener('pagehide', stop);
       stop();
-      disposal = 'disposed';
+      disposalState = 'disposed';
     },
   };
 }

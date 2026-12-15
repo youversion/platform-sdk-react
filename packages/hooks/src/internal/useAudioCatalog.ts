@@ -13,69 +13,73 @@ import { useApiData } from '../useApiData';
 import { useApiClient } from './useApiClient';
 import { useQueryKeyBase } from './useQueryKeyBase';
 
-export type CatalogEntry = {
+export type AudioCatalogEntry = {
   recording: AudioBible;
   /** Opaque narrator preference. Never use this as an API recording ID. */
   recordingKey: string;
 };
 
-async function loadCatalog(client: AudioBiblesClient, versionId: number): Promise<CatalogEntry[]> {
+async function loadCatalog(
+  client: AudioBiblesClient,
+  versionId: number,
+): Promise<AudioCatalogEntry[]> {
   const recordings: AudioBible[] = [];
-  const seen = new Set<string>();
-  let token: string | null = null;
+  const seenPageTokens = new Set<string>();
+  let pageToken: string | null = null;
   do {
-    const page = await client.getAudioBibles({ bible_id: versionId, page_token: token });
+    const page = await client.getAudioBibles({ bible_id: versionId, page_token: pageToken });
     recordings.push(...page.data);
-    token = page.next_page_token ?? null;
-    if (token && seen.has(token)) throw new Error('Repeated Audio Bible catalog page token');
-    if (token) seen.add(token);
-  } while (token);
+    pageToken = page.next_page_token ?? null;
+    if (pageToken && seenPageTokens.has(pageToken))
+      throw new Error('Repeated Audio Bible catalog page token');
+    if (pageToken) seenPageTokens.add(pageToken);
+  } while (pageToken);
   // Check the entire catalog before filtering. A host selection can hide a duplicate.
-  const counts = new Map<string, number>();
+  const recordingKeyCounts = new Map<string, number>();
   const entries = recordings.map((recording) => {
     const { id: _token, ...metadata } = recording;
     const recordingKey = JSON.stringify(metadata);
-    counts.set(recordingKey, (counts.get(recordingKey) ?? 0) + 1);
+    recordingKeyCounts.set(recordingKey, (recordingKeyCounts.get(recordingKey) ?? 0) + 1);
     return { recording, recordingKey };
   });
   for (const entry of entries) {
     // Never infer a match across different tokens when narrator metadata collides.
-    if (counts.get(entry.recordingKey) !== 1)
+    if (recordingKeyCounts.get(entry.recordingKey) !== 1)
       entry.recordingKey = JSON.stringify([entry.recordingKey, entry.recording.id]);
   }
   return entries;
 }
 
-export function selectCandidates(
-  catalog: readonly CatalogEntry[] | null,
+export function selectRecordingCandidates(
+  catalog: readonly AudioCatalogEntry[] | null,
   passageId: string,
   versionId: number,
   select: AudioBibleSelection | undefined,
-  timedOnly = true,
-): CatalogEntry[] {
+  requiresTimings = true,
+): AudioCatalogEntry[] {
   if (!catalog) return [];
-  const allowed = new Map(
+  const eligibleEntriesById = new Map(
     catalog
-      .filter(({ recording }) => !timedOnly || recording.has_timings)
+      .filter(({ recording }) => !requiresTimings || recording.has_timings)
       .map((entry) => [entry.recording.id, entry]),
   );
-  if (!select) return [...allowed.values()];
-  const selected = select(
+  if (!select) return [...eligibleEntriesById.values()];
+  const hostSelectedRecordings = select(
     { passageId, versionId },
     catalog.map(({ recording }) => ({ ...recording, bible_ids: [...recording.bible_ids] })),
   );
-  const candidates = new Map<string, CatalogEntry>();
-  for (const { id } of selected) {
-    const row = allowed.get(id);
-    if (row) candidates.set(id, row);
+  const candidatesById = new Map<string, AudioCatalogEntry>();
+  for (const { id } of hostSelectedRecordings) {
+    const catalogEntry = eligibleEntriesById.get(id);
+    if (catalogEntry) candidatesById.set(id, catalogEntry);
   }
-  return [...candidates.values()];
+  return [...candidatesById.values()];
 }
 
 type AudioCatalogResult = {
   client: AudioBiblesClient;
   catalogKey: readonly unknown[];
-  catalog: ReturnType<typeof useApiData<CatalogEntry[]>>;
+  catalog: ReturnType<typeof useApiData<AudioCatalogEntry[]>>;
 };
 
 export function useAudioCatalog(
@@ -87,13 +91,13 @@ export function useAudioCatalog(
   const apiClient = useApiClient();
   const client = useMemo(() => new AudioBiblesClient(apiClient), [apiClient]);
   // Mount revalidation must never rotate another Reader's active listing.
-  const owner = useId();
+  const catalogInstanceId = useId();
   const catalogKey = useMemo(() => {
     const key = [...keyBase, scope, versionId];
-    if (scope === 'readerAudioCatalog') key.push(owner);
+    if (scope === 'readerAudioCatalog') key.push(catalogInstanceId);
     return key;
-  }, [keyBase, scope, versionId, owner]);
-  const catalog = useApiData<CatalogEntry[]>(
+  }, [keyBase, scope, versionId, catalogInstanceId]);
+  const catalog = useApiData<AudioCatalogEntry[]>(
     catalogKey,
     async (discard) => {
       try {

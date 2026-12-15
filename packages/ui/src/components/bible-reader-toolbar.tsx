@@ -238,7 +238,7 @@ export function Toolbar({
   const nextResult = getAdjacentChapter(booksData, book, chapter, 'next');
   const canNavigatePrevious = !booksLoading && prevResult !== null;
   const canNavigateNext = !booksLoading && nextResult !== null;
-  const chapterButton = useRef<HTMLButtonElement>(null);
+  const chapterButtonRef = useRef<HTMLButtonElement>(null);
   const showSearch = search !== 'none';
 
   return (
@@ -302,7 +302,7 @@ export function Toolbar({
                     variant="secondary"
                     className="yv:px-0 yv:font-bold yv:text-foreground yv:min-w-[5ch]"
                     disabled={loading}
-                    ref={chapterButton}
+                    ref={chapterButtonRef}
                     aria-label={t('changeBibleBookAndChapterAriaLabel')}
                   >
                     {loading ? (
@@ -385,7 +385,10 @@ export function Toolbar({
 
         {audio && (
           <Suspense fallback={null}>
-            <ReaderAudio chapterButton={chapterButton} selection={audioBibleSelection} />
+            <ReaderAudio
+              chapterButtonRef={chapterButtonRef}
+              audioBibleSelection={audioBibleSelection}
+            />
           </Suspense>
         )}
         {showSearch ? <BibleReaderSearch /> : null}

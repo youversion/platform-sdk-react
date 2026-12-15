@@ -11,7 +11,7 @@ import {
   type AudioBibleSelection,
 } from '@youversion/platform-react-hooks';
 import i18n from '@/i18n';
-import { canPlayHls, createClipPlayback, seekTolerance } from '@/lib/clip-playback';
+import { canPlayHls, createClipPlayback, seekToleranceSeconds } from '@/lib/clip-playback';
 import { useResolvedScriptureDirection } from '@/lib/scripture-direction';
 import { readerFontStack } from '@/lib/verse-html-utils';
 import { useBibleReaderContext } from './bible-reader-context';
@@ -25,64 +25,81 @@ import { AudioDrawer, PlaybackPositionContext } from './reader-audio-drawer';
 const preambleVerses = [1];
 
 export function ReaderAudio({
-  selection,
-  chapterButton,
+  audioBibleSelection,
+  chapterButtonRef,
 }: {
-  selection?: AudioBibleSelection;
-  chapterButton: React.RefObject<HTMLButtonElement | null>;
+  audioBibleSelection?: AudioBibleSelection;
+  chapterButtonRef: React.RefObject<HTMLButtonElement | null>;
 }): React.ReactNode {
   const { book, chapter, versionId, verseFocus, background } = useBibleReaderContext();
   const { t } = useTranslation(undefined, { i18n });
-  const [audioVersion, setAudioVersion] = useState(versionId);
-  const [open, setOpen] = useState(false);
-  const [preferred, setPreferred] = useState<string>();
+  const [playbackVersionId, setPlaybackVersionId] = useState(versionId);
+  const [isLyricsOpen, setIsLyricsOpen] = useState(false);
+  const [preferredRecordingKey, setPreferredRecordingKey] = useState<string>();
   const [supportsHls] = useState(canPlayHls);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const range =
+  const playButtonRef = useRef<HTMLButtonElement>(null);
+  const isVerseRange =
     verseFocus?.versionId === versionId &&
     verseFocus.book === book &&
     verseFocus.chapter === chapter &&
     verseFocus.verses.length > 0 &&
     !verseFocus.showsFullChapter;
-  const passageId = range ? verseFocus.passageId : `${book}.${chapter}`;
-  const [failed, setFailed] = useState<{ passageId: string; rows: string[] }>();
-  const exclude = failed?.passageId === passageId && open ? failed.rows : undefined;
-  if (failed && !exclude) setFailed(undefined);
-  const onUnavailable = useCallback(
-    (row: string) => {
-      setFailed((previous) => ({ passageId, rows: [...(previous?.rows ?? []), row] }));
+  const passageId = isVerseRange ? verseFocus.passageId : `${book}.${chapter}`;
+  const [playbackFailures, setPlaybackFailures] = useState<{
+    passageId: string;
+    recordingKeys: string[];
+  }>();
+  const excludedRecordingKeys =
+    playbackFailures?.passageId === passageId && isLyricsOpen
+      ? playbackFailures.recordingKeys
+      : undefined;
+  if (playbackFailures && !excludedRecordingKeys) setPlaybackFailures(undefined);
+  const handleRecordingUnavailable = useCallback(
+    (recordingKey: string) => {
+      setPlaybackFailures((previous) => ({
+        passageId,
+        recordingKeys: [...(previous?.recordingKeys ?? []), recordingKey],
+      }));
     },
     [passageId],
   );
   const { data, loading, error, refetch } = useAudioBibleRecordings(
     { versionId, passageId },
-    { supportsHls, select: selection, preferred, exclude, loadAllRecordings: open },
+    {
+      supportsHls,
+      select: audioBibleSelection,
+      preferredRecordingKey,
+      excludedRecordingKeys,
+      loadAllRecordings: isLyricsOpen,
+    },
   );
-  const retry = !data && !loading && error && getHttpStatus(error) !== 403 ? refetch : undefined;
-  const recording = data?.active.recordingKey;
+  const retryRecordingLoad =
+    !data && !loading && error && getHttpStatus(error) !== 403 ? refetch : undefined;
+  const activeRecordingKey = data?.activeRecording.recordingKey;
   // Reset the player without remounting the Reader's catalog owner.
-  if (audioVersion !== versionId) {
-    setAudioVersion(versionId);
-    setOpen(false);
-    setPreferred(undefined);
-    setFailed(undefined);
-  } else if (open && !loading && !data && !retry) setOpen(false);
-  else if (open && recording && recording !== preferred) setPreferred(recording);
+  if (playbackVersionId !== versionId) {
+    setPlaybackVersionId(versionId);
+    setIsLyricsOpen(false);
+    setPreferredRecordingKey(undefined);
+    setPlaybackFailures(undefined);
+  } else if (isLyricsOpen && !loading && !data && !retryRecordingLoad) setIsLyricsOpen(false);
+  else if (isLyricsOpen && activeRecordingKey && activeRecordingKey !== preferredRecordingKey)
+    setPreferredRecordingKey(activeRecordingKey);
   return (
     <>
-      {(data || open) && (
+      {(data || isLyricsOpen) && (
         <Button
-          ref={trigger}
+          ref={playButtonRef}
           type="button"
           size="icon"
           variant="secondary"
           aria-label={t('audio.play', 'Play')}
-          onClick={() => setOpen(true)}
+          onClick={() => setIsLyricsOpen(true)}
         >
           <PlayIcon className="yv:size-4" />
         </Button>
       )}
-      <Dialog key={versionId} open={open} onOpenChange={setOpen}>
+      <Dialog key={versionId} open={isLyricsOpen} onOpenChange={setIsLyricsOpen}>
         <DialogContent
           theme={background}
           // Outside the shadow root the document scroll lock sees only the host.
@@ -92,20 +109,20 @@ export function ReaderAudio({
           aria-describedby={undefined}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            (trigger.current ?? chapterButton.current)?.focus({ preventScroll: true });
+            (playButtonRef.current ?? chapterButtonRef.current)?.focus({ preventScroll: true });
           }}
           className="yv:flex yv:flex-col yv:w-full yv:max-w-lg yv:h-dvh yv:max-h-[56rem] yv:overflow-hidden yv:overscroll-contain yv:p-0 yv:bg-[var(--yv-lyrics-canvas)] yv:rounded-[28px]"
         >
-          {open && (
+          {isLyricsOpen && (
             <Lyrics
               passageId={passageId}
-              wholeChapter={!range}
-              clip={data?.active}
-              retry={retry}
-              choices={data?.choices ?? []}
-              select={setPreferred}
-              onUnavailable={onUnavailable}
-              close={() => setOpen(false)}
+              isWholeChapter={!isVerseRange}
+              clip={data?.activeRecording}
+              retryRecordingLoad={retryRecordingLoad}
+              availableRecordings={data?.availableRecordings ?? []}
+              onRecordingKeyChange={setPreferredRecordingKey}
+              onRecordingUnavailable={handleRecordingUnavailable}
+              close={() => setIsLyricsOpen(false)}
             />
           )}
         </DialogContent>
@@ -116,21 +133,21 @@ export function ReaderAudio({
 
 function Lyrics({
   passageId,
-  wholeChapter,
+  isWholeChapter,
   clip,
-  choices,
-  retry,
-  select,
-  onUnavailable,
+  availableRecordings,
+  retryRecordingLoad,
+  onRecordingKeyChange,
+  onRecordingUnavailable,
   close,
 }: {
   passageId: string;
-  wholeChapter: boolean;
+  isWholeChapter: boolean;
   clip?: AudioBibleRecording;
-  choices: AudioBibleRecording[];
-  retry?: () => void;
-  select: (recording: string) => void;
-  onUnavailable: (recording: string) => void;
+  availableRecordings: AudioBibleRecording[];
+  retryRecordingLoad?: () => void;
+  onRecordingKeyChange: (recordingKey: string) => void;
+  onRecordingUnavailable: (recordingKey: string) => void;
   close: () => void;
 }) {
   const { t } = useTranslation(undefined, { i18n });
@@ -139,141 +156,189 @@ function Lyrics({
   const { version } = useVersion(versionId);
   // A controlled Reader can defer or decline a chapter request. Don't replay
   // the completed chapter while waiting for its adjacent destination.
-  type Intent = { playing: boolean } | { completed: string } | { target: string };
-  const [intent, setIntent] = useState<Intent>({ playing: true });
-  const playing =
-    'playing' in intent ? intent.playing : 'target' in intent && intent.target === passageId;
-  if ('target' in intent && playing) setIntent({ playing: true });
-  const player = useRef<ReturnType<typeof createClipPlayback>>(null);
-  const [timer, setTimer] = useState<{ minutes: number; deadline: number } | null>(null);
+  type PlaybackIntent =
+    | { shouldPlay: boolean }
+    | { completedPassageId: string }
+    | { pendingPassageId: string };
+  const [playbackIntent, setPlaybackIntent] = useState<PlaybackIntent>({ shouldPlay: true });
+  const shouldPlay =
+    'shouldPlay' in playbackIntent
+      ? playbackIntent.shouldPlay
+      : 'pendingPassageId' in playbackIntent && playbackIntent.pendingPassageId === passageId;
+  if ('pendingPassageId' in playbackIntent && shouldPlay) setPlaybackIntent({ shouldPlay: true });
+  const playbackSessionRef = useRef<ReturnType<typeof createClipPlayback>>(null);
+  const [sleepTimer, setSleepTimer] = useState<{ minutes: number; expiresAtMs: number } | null>(
+    null,
+  );
   useLayoutEffect(() => {
-    if (!timer) return;
+    if (!sleepTimer) return;
     const timeout = window.setTimeout(
       () => {
-        player.current?.setPlaying(false);
-        setTimer(null);
-        setIntent({ playing: false });
+        playbackSessionRef.current?.setPlaying(false);
+        setSleepTimer(null);
+        setPlaybackIntent({ shouldPlay: false });
       },
-      Math.max(0, timer.deadline - Date.now()),
+      Math.max(0, sleepTimer.expiresAtMs - Date.now()),
     );
     return () => window.clearTimeout(timeout);
-  }, [timer]);
-  const [speed, setSpeed] = useState(1);
-  const [offset, setOffset] = useState(clip?.start ?? 0);
-  const media = useRef<HTMLAudioElement>(null);
-  const { previous, next, chapterTitle } = useMemo(() => {
-    const chapterTitle = (booksData.find((row) => row.id === book)?.title ?? book) + ' ' + chapter;
-    const canNavigate = wholeChapter && !booksLoading;
+  }, [sleepTimer]);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [playbackPositionSeconds, setPlaybackPositionSeconds] = useState(clip?.start ?? 0);
+  const audioElementRef = useRef<HTMLAudioElement>(null);
+  const { previousChapter, nextChapter, chapterTitle } = useMemo(() => {
+    const chapterTitle =
+      (booksData.find((bookMetadata) => bookMetadata.id === book)?.title ?? book) + ' ' + chapter;
+    const canNavigate = isWholeChapter && !booksLoading;
     return {
-      previous: canNavigate ? getAdjacentChapter(booksData, book, chapter, 'previous') : null,
-      next: canNavigate ? getAdjacentChapter(booksData, book, chapter, 'next') : null,
+      previousChapter: canNavigate
+        ? getAdjacentChapter(booksData, book, chapter, 'previous')
+        : null,
+      nextChapter: canNavigate ? getAdjacentChapter(booksData, book, chapter, 'next') : null,
       chapterTitle,
     };
-  }, [wholeChapter, booksLoading, booksData, book, chapter]);
-  const navigate = useCallback(
-    (target: NonNullable<typeof next>, nextIntent: Intent = { playing }) => {
-      setIntent(nextIntent);
-      setBook(target.bookId);
-      setChapter(target.chapterId);
+  }, [isWholeChapter, booksLoading, booksData, book, chapter]);
+  const navigateToChapter = useCallback(
+    (
+      targetChapter: NonNullable<typeof nextChapter>,
+      nextIntent: PlaybackIntent = { shouldPlay },
+    ) => {
+      setPlaybackIntent(nextIntent);
+      setBook(targetChapter.bookId);
+      setChapter(targetChapter.chapterId);
     },
-    [playing, setBook, setChapter],
+    [shouldPlay, setBook, setChapter],
   );
   // The source can change through the picker, host selection or media fallback.
   // Keep a verse anchor across a pending replacement, never across passages.
-  const anchor = useRef<{ passageId: string; verse: number; recording: string } | null>(null);
-  const playback = useRef({ playing, cues: clip?.cues });
+  const verseResumeAnchor = useRef<{
+    passageId: string;
+    verse: number;
+    recordingKey: string;
+  } | null>(null);
+  const latestPlaybackState = useRef({ shouldPlay, cues: clip?.cues });
   useLayoutEffect(() => {
-    if (anchor.current?.passageId !== passageId) anchor.current = null;
-    playback.current = { playing, cues: clip?.cues };
-    if (!('completed' in intent)) return;
-    if (intent.completed !== passageId || (timer && Date.now() >= timer.deadline)) {
-      setIntent({ playing: false });
+    if (verseResumeAnchor.current?.passageId !== passageId) verseResumeAnchor.current = null;
+    latestPlaybackState.current = { shouldPlay, cues: clip?.cues };
+    if (!('completedPassageId' in playbackIntent)) return;
+    if (
+      playbackIntent.completedPassageId !== passageId ||
+      (sleepTimer && Date.now() >= sleepTimer.expiresAtMs)
+    ) {
+      setPlaybackIntent({ shouldPlay: false });
       return;
     }
     // The independent book index can arrive after a short recording ends.
-    if (wholeChapter && booksLoading) return;
-    if (!next) return close();
-    navigate(next, { target: next.bookId + '.' + next.chapterId });
+    if (isWholeChapter && booksLoading) return;
+    if (!nextChapter) return close();
+    navigateToChapter(nextChapter, {
+      pendingPassageId: nextChapter.bookId + '.' + nextChapter.chapterId,
+    });
   });
 
   const url = clip?.url;
   const start = clip?.start;
   const end = clip?.end;
-  const recording = clip?.recordingKey;
+  const activeRecordingKey = clip?.recordingKey;
   useLayoutEffect(() => {
-    const audio = media.current;
+    const audio = audioElementRef.current;
     if (!audio || !url || start === undefined || end === undefined) return;
     const session = createClipPlayback(
       audio,
-      { url, start, end, endsAtMediaEnd: wholeChapter },
-      (value) => {
-        if (value === null || value === 'paused') setIntent({ playing: false });
+      { url, start, end, endsAtMediaEnd: isWholeChapter },
+      (playbackProgress) => {
+        if (playbackProgress === null || playbackProgress === 'paused')
+          setPlaybackIntent({ shouldPlay: false });
       },
       (event) => {
-        if (event === 'completed') setIntent({ completed: passageId });
-        if (event === 'started' || event === 'resumed') setIntent({ playing: true });
-        if (event === 'unavailable' && recording) {
-          onUnavailable(recording);
-          setIntent({ playing: playback.current.playing });
+        if (event === 'completed') setPlaybackIntent({ completedPassageId: passageId });
+        if (event === 'started' || event === 'resumed') setPlaybackIntent({ shouldPlay: true });
+        if (event === 'unavailable' && activeRecordingKey) {
+          onRecordingUnavailable(activeRecordingKey);
+          setPlaybackIntent({ shouldPlay: latestPlaybackState.current.shouldPlay });
         }
       },
     );
-    player.current = session;
+    playbackSessionRef.current = session;
     // StrictMode replays setup for the same recording. Keep its announcement.
-    const verse = anchor.current?.recording === recording ? undefined : anchor.current?.verse;
-    const cue =
-      verse === undefined
+    const resumeVerseNumber =
+      verseResumeAnchor.current?.recordingKey === activeRecordingKey
         ? undefined
-        : playback.current.cues?.find((item) => item.verses.includes(verse));
-    setOffset(session.seek(cue ? cue.timing.start_ms / 1000 : start));
+        : verseResumeAnchor.current?.verse;
+    const cue =
+      resumeVerseNumber === undefined
+        ? undefined
+        : latestPlaybackState.current.cues?.find((candidateCue) =>
+            candidateCue.verses.includes(resumeVerseNumber),
+          );
+    setPlaybackPositionSeconds(session.seek(cue ? cue.timing.start_ms / 1000 : start));
     return () => {
-      player.current = null;
+      playbackSessionRef.current = null;
       // Preserve playback intent when replacing a chapter or narrator.
-      session.dispose({ silent: true });
+      session.dispose({ suppressCallbacks: true });
     };
-  }, [url, start, end, recording, passageId, wholeChapter, onUnavailable]);
+  }, [url, start, end, activeRecordingKey, passageId, isWholeChapter, onRecordingUnavailable]);
   useLayoutEffect(() => {
-    const audio = media.current;
+    const audio = audioElementRef.current;
     if (!audio) return;
-    audio.defaultPlaybackRate = speed;
-    audio.playbackRate = speed;
-  }, [speed, url, recording]);
+    audio.defaultPlaybackRate = playbackRate;
+    audio.playbackRate = playbackRate;
+  }, [playbackRate, url, activeRecordingKey]);
   useLayoutEffect(() => {
     // Background tabs can deliver a pending chapter before an overdue timeout.
-    player.current?.setPlaying(playing && (!timer || Date.now() < timer.deadline));
+    playbackSessionRef.current?.setPlaying(
+      shouldPlay && (!sleepTimer || Date.now() < sleepTimer.expiresAtMs),
+    );
   });
 
   const cues = clip?.cues ?? [];
   // A chapter may have an announcement but no verse-one timing.
-  const first = cues[0];
-  const preamble = wholeChapter && first && offset < first.timing.start_ms / 1000;
+  const firstCue = cues[0];
+  const isBeforeFirstCue =
+    isWholeChapter && firstCue && playbackPositionSeconds < firstCue.timing.start_ms / 1000;
   // Only a standalone verse-one cue can be skipped during the announcement.
-  let index = preamble && first.verses.some((verse) => verse !== 1) ? -1 : 0;
-  while (index + 1 < cues.length && cues[index + 1]!.timing.start_ms / 1000 <= offset) index++;
-  const prevCue = cues[index - 1];
-  const nextCue = cues[index + 1];
-  const verses = preamble ? preambleVerses : cues[index]?.verses;
-  const seek = useCallback((value: number) => {
-    if (player.current) setOffset(player.current.seek(value));
+  let currentCueIndex = isBeforeFirstCue && firstCue.verses.some((verse) => verse !== 1) ? -1 : 0;
+  while (
+    currentCueIndex + 1 < cues.length &&
+    cues[currentCueIndex + 1]!.timing.start_ms / 1000 <= playbackPositionSeconds
+  )
+    currentCueIndex++;
+  const previousCue = cues[currentCueIndex - 1];
+  const nextCue = cues[currentCueIndex + 1];
+  const activeVerseNumbers = isBeforeFirstCue ? preambleVerses : cues[currentCueIndex]?.verses;
+  const seekToSeconds = useCallback((positionSeconds: number) => {
+    if (playbackSessionRef.current)
+      setPlaybackPositionSeconds(playbackSessionRef.current.seek(positionSeconds));
   }, []);
   useLayoutEffect(() => {
     if (clip)
-      anchor.current = verses?.[0]
-        ? { passageId, verse: verses[0], recording: clip.recordingKey }
+      verseResumeAnchor.current = activeVerseNumbers?.[0]
+        ? { passageId, verse: activeVerseNumbers[0], recordingKey: clip.recordingKey }
         : null;
-  }, [clip, passageId, verses]);
-  const controls = useMemo(
+  }, [clip, passageId, activeVerseNumbers]);
+  const playbackControls = useMemo(
     () => ({
-      select: (choice: AudioBibleRecording) => select(choice.recordingKey),
-      toggle: () => setIntent({ playing: !playing }),
-      previousVerse: prevCue ? () => seek(prevCue.timing.start_ms / 1000) : undefined,
-      nextVerse: nextCue ? () => seek(nextCue.timing.start_ms / 1000) : undefined,
-      previousChapter: previous ? () => navigate(previous) : undefined,
-      nextChapter: next ? () => navigate(next) : undefined,
+      onRecordingSelect: (recording: AudioBibleRecording) =>
+        onRecordingKeyChange(recording.recordingKey),
+      onTogglePlayback: () => setPlaybackIntent({ shouldPlay: !shouldPlay }),
+      onPreviousVerse: previousCue
+        ? () => seekToSeconds(previousCue.timing.start_ms / 1000)
+        : undefined,
+      onNextVerse: nextCue ? () => seekToSeconds(nextCue.timing.start_ms / 1000) : undefined,
+      onPreviousChapter: previousChapter ? () => navigateToChapter(previousChapter) : undefined,
+      onNextChapter: nextChapter ? () => navigateToChapter(nextChapter) : undefined,
       setTimerMinutes: (minutes: number) =>
-        setTimer(minutes ? { minutes, deadline: Date.now() + minutes * 60000 } : null),
+        setSleepTimer(minutes ? { minutes, expiresAtMs: Date.now() + minutes * 60000 } : null),
     }),
-    [select, playing, prevCue, nextCue, seek, previous, next, navigate],
+    [
+      onRecordingKeyChange,
+      shouldPlay,
+      previousCue,
+      nextCue,
+      seekToSeconds,
+      previousChapter,
+      nextChapter,
+      navigateToChapter,
+    ],
   );
   return (
     <>
@@ -289,35 +354,43 @@ function Lyrics({
       </Button>
       <audio
         hidden
-        ref={media}
+        ref={audioElementRef}
         preload="none"
         onTimeUpdate={(event) => {
           const audio = event.currentTarget;
           if (!audio.hasAttribute('src')) return;
           // A paused seek may land one audio frame before its requested cue.
-          if (audio.paused && Math.abs(audio.currentTime - offset) <= seekTolerance) return;
-          setOffset(audio.currentTime);
+          if (
+            audio.paused &&
+            Math.abs(audio.currentTime - playbackPositionSeconds) <= seekToleranceSeconds
+          )
+            return;
+          setPlaybackPositionSeconds(audio.currentTime);
         }}
       />
-      {retry ? (
-        <LyricsError message={t('generic.requestErrorBody')} retry={retry} />
+      {retryRecordingLoad ? (
+        <LyricsError message={t('generic.requestErrorBody')} retry={retryRecordingLoad} />
       ) : (
-        <LyricsText passageId={passageId} verses={verses} chapterTitle={chapterTitle} />
+        <LyricsText
+          passageId={passageId}
+          activeVerseNumbers={activeVerseNumbers}
+          chapterTitle={chapterTitle}
+        />
       )}
-      <PlaybackPositionContext.Provider value={offset}>
+      <PlaybackPositionContext.Provider value={playbackPositionSeconds}>
         <AudioDrawer
-          {...controls}
+          {...playbackControls}
           clip={clip}
-          choices={choices}
-          title={chapterTitle}
-          version={version?.localized_abbreviation ?? version?.abbreviation}
-          playing={!!clip && playing}
-          speed={speed}
-          setSpeed={setSpeed}
-          seek={seek}
-          verses={verses}
-          wholeChapter={wholeChapter}
-          timerMinutes={timer?.minutes ?? 0}
+          availableRecordings={availableRecordings}
+          chapterTitle={chapterTitle}
+          versionAbbreviation={version?.localized_abbreviation ?? version?.abbreviation}
+          playing={!!clip && shouldPlay}
+          playbackRate={playbackRate}
+          setPlaybackRate={setPlaybackRate}
+          seekToSeconds={seekToSeconds}
+          activeVerseNumbers={activeVerseNumbers}
+          isWholeChapter={isWholeChapter}
+          timerMinutes={sleepTimer?.minutes ?? 0}
         />
       </PlaybackPositionContext.Provider>
     </>
@@ -340,12 +413,12 @@ function LyricsError({ message, retry }: { message: string; retry: () => void })
 
 const LyricsText = memo(function LyricsText({
   passageId,
-  verses,
+  activeVerseNumbers,
   chapterTitle,
 }: {
   chapterTitle: string;
   passageId: string;
-  verses?: number[];
+  activeVerseNumbers?: number[];
 }) {
   const { versionId, currentFontFamily, scriptureDirection } = useBibleReaderContext();
   const { t } = useTranslation(undefined, { i18n });
@@ -358,34 +431,37 @@ const LyricsText = memo(function LyricsText({
   });
   const content = passage?.content;
   const direction = useResolvedScriptureDirection(content, scriptureDirection);
-  const text = useMemo(() => {
+  const lyricsLines = useMemo(() => {
     if (!content) return [];
     const body = document.importNode(
       new DOMParser().parseFromString(content, 'text/html').body,
       true,
     );
-    const numbers = new Set(
+    const verseNumbers = new Set(
       Array.from(body.querySelectorAll('.yv-v[v]'), (el) => Number(el.getAttribute('v'))),
     );
     // Audio-only editions can supply a publisher notice instead of numbered text.
-    if (!numbers.size) {
+    if (!verseNumbers.size) {
       for (const block of body.querySelectorAll('br, p, div, li, h1, h2, h3')) {
         block.before(' ');
         block.after(' ');
       }
       return [{ number: 0, text: body.textContent?.replace(/\s+/g, ' ').trim() }];
     }
-    return Array.from(numbers, (number) => ({ number, text: getCleanVerseText(body, number) }));
+    return Array.from(verseNumbers, (number) => ({
+      number,
+      text: getCleanVerseText(body, number),
+    }));
   }, [content]);
-  const region = useRef<HTMLDivElement>(null);
-  const cue = verses?.join();
+  const lyricsRegionRef = useRef<HTMLDivElement>(null);
+  const activeVerseKey = activeVerseNumbers?.join();
   useLayoutEffect(() => {
-    if (region.current) region.current.scrollTop = 0;
-  }, [passageId, cue]);
+    if (lyricsRegionRef.current) lyricsRegionRef.current.scrollTop = 0;
+  }, [passageId, activeVerseKey]);
   if (error && !passage) return <LyricsError message={t('genericPassageError')} retry={refetch} />;
   return (
     <div
-      ref={region}
+      ref={lyricsRegionRef}
       role="region"
       aria-label={chapterTitle}
       tabIndex={0}
@@ -396,14 +472,21 @@ const LyricsText = memo(function LyricsText({
         dir={direction}
         style={{ fontFamily: readerFontStack(currentFontFamily) }}
       >
-        {text
-          .filter((row) => !row.number || !verses || verses.includes(row.number))
-          .map((row) => (
-            <span key={row.number} style={{ fontFamily: 'inherit' }}>
-              {row.number > 0 && (
-                <sup className="yv:text-sm yv:text-muted-foreground yv:font-bold">{row.number}</sup>
+        {lyricsLines
+          .filter(
+            (lyricsLine) =>
+              !lyricsLine.number ||
+              !activeVerseNumbers ||
+              activeVerseNumbers.includes(lyricsLine.number),
+          )
+          .map((lyricsLine) => (
+            <span key={lyricsLine.number} style={{ fontFamily: 'inherit' }}>
+              {lyricsLine.number > 0 && (
+                <sup className="yv:text-sm yv:text-muted-foreground yv:font-bold">
+                  {lyricsLine.number}
+                </sup>
               )}{' '}
-              {row.text}{' '}
+              {lyricsLine.text}{' '}
             </span>
           ))}
       </p>

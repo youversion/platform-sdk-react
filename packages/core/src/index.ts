@@ -46,7 +46,11 @@ export {
   isValidStructuralUsfmReference,
 } from './schemas/search';
 export { parseSearchLanguageRange } from './schemas/language-range';
-export { parseChapterReference, parseUsfmReference, type UsfmReference } from './usfm-reference';
+export {
+  parseUsfmReferenceWithIntro,
+  parseUsfmReference,
+  type UsfmReference,
+} from './usfm-reference';
 export { OrganizationsClient } from './organizations';
 export { ImagesClient } from './images';
 export {

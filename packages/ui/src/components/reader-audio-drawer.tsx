@@ -16,28 +16,32 @@ import { PreviousChapterIcon } from './icons/previous-chapter';
 import { NextVerseIcon } from './icons/next-verse';
 import { PreviousVerseIcon } from './icons/previous-verse';
 
-type DrawerProps = {
+type AudioDrawerProps = {
   clip?: AudioBibleRecording;
-  choices: AudioBibleRecording[];
-  select: (choice: AudioBibleRecording) => void;
-  title: string;
-  version?: string;
+  availableRecordings: AudioBibleRecording[];
+  onRecordingSelect: (selectedRecording: AudioBibleRecording) => void;
+  chapterTitle: string;
+  versionAbbreviation?: string;
   playing: boolean;
-  toggle: () => void;
-  speed: number;
-  setSpeed: (speed: number) => void;
-  seek: (position: number) => void;
-  verses?: number[];
-  previousVerse?: () => void;
-  nextVerse?: () => void;
-  previousChapter?: () => void;
-  nextChapter?: () => void;
-  wholeChapter: boolean;
+  onTogglePlayback: () => void;
+  playbackRate: number;
+  setPlaybackRate: (playbackRate: number) => void;
+  seekToSeconds: (positionSeconds: number) => void;
+  activeVerseNumbers?: number[];
+  onPreviousVerse?: () => void;
+  onNextVerse?: () => void;
+  onPreviousChapter?: () => void;
+  onNextChapter?: () => void;
+  isWholeChapter: boolean;
   timerMinutes: number;
   setTimerMinutes: (minutes: number) => void;
 };
 
-function timerLabel(minutes: number, language: string, unitDisplay: 'long' | 'narrow' = 'long') {
+function formatSleepTimerLabel(
+  minutes: number,
+  language: string,
+  unitDisplay: 'long' | 'narrow' = 'long',
+) {
   return new Intl.NumberFormat(language, {
     style: 'unit',
     unit: minutes < 60 ? 'minute' : 'hour',
@@ -45,18 +49,18 @@ function timerLabel(minutes: number, language: string, unitDisplay: 'long' | 'na
   }).format(minutes < 60 ? minutes : minutes / 60);
 }
 
-function clock(seconds: number) {
+function formatPlaybackTime(seconds: number) {
   return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
 }
 
 function TransportButton({
   label,
   icon,
-  action,
+  onClick,
 }: {
   label: string;
   icon: ReactNode;
-  action?: () => void;
+  onClick?: () => void;
 }) {
   return (
     <Button
@@ -64,8 +68,8 @@ function TransportButton({
       size="icon"
       variant="ghost"
       aria-label={label}
-      disabled={!action}
-      onClick={action}
+      disabled={!onClick}
+      onClick={onClick}
     >
       {icon}
     </Button>
@@ -75,14 +79,17 @@ function TransportButton({
 // Only the scrubber and clocks need updates between verse changes.
 export const PlaybackPositionContext = createContext(0);
 
-function PlaybackProgress({ clip, seek }: Pick<DrawerProps, 'clip' | 'seek'>) {
+function PlaybackProgress({
+  clip,
+  seekToSeconds,
+}: Pick<AudioDrawerProps, 'clip' | 'seekToSeconds'>) {
   const { t } = useTranslation(undefined, { i18n });
   const position = useContext(PlaybackPositionContext);
   const duration = clip ? clip.end - clip.start : 0;
   const elapsed = clip ? Math.max(0, Math.min(duration, position - clip.start)) : 0;
   return (
     <>
-      <span>{clock(elapsed)}</span>
+      <span>{formatPlaybackTime(elapsed)}</span>
       <input
         type="range"
         min={0}
@@ -93,60 +100,62 @@ function PlaybackProgress({ clip, seek }: Pick<DrawerProps, 'clip' | 'seek'>) {
         aria-label={t('audio.progress', 'Playback progress')}
         className="yv:min-w-0 yv:flex-1 yv:accent-foreground yv:cursor-pointer"
         onChange={(event) => {
-          if (clip) seek(clip.start + event.target.valueAsNumber);
+          if (clip) seekToSeconds(clip.start + event.target.valueAsNumber);
         }}
       />
-      <span>-{clock(duration - elapsed)}</span>
+      <span>-{formatPlaybackTime(duration - elapsed)}</span>
     </>
   );
 }
 
 export const AudioDrawer = memo(function AudioDrawer({
   clip,
-  choices,
-  select,
-  title,
-  version,
+  availableRecordings,
+  onRecordingSelect,
+  chapterTitle,
+  versionAbbreviation,
   playing,
-  toggle,
-  speed,
-  setSpeed,
-  seek,
-  verses,
-  previousVerse,
-  nextVerse,
-  previousChapter,
-  nextChapter,
-  wholeChapter,
+  onTogglePlayback,
+  playbackRate,
+  setPlaybackRate,
+  seekToSeconds,
+  activeVerseNumbers,
+  onPreviousVerse,
+  onNextVerse,
+  onPreviousChapter,
+  onNextChapter,
+  isWholeChapter,
   timerMinutes,
   setTimerMinutes,
-}: DrawerProps): ReactNode {
+}: AudioDrawerProps): ReactNode {
   const { t } = useTranslation(undefined, { i18n });
-  const [compact, setCompact] = useState(false);
-  const attribution = useRef<HTMLButtonElement>(null);
-  const closeDetails = useRef<HTMLButtonElement>(null);
-  const [showDetails, setShowDetails] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(false);
+  const attributionButtonRef = useRef<HTMLButtonElement>(null);
+  const closeAttributionButtonRef = useRef<HTMLButtonElement>(null);
+  const [isAttributionOpen, setIsAttributionOpen] = useState(false);
   const { background } = useBibleReaderContext();
   const recording = clip?.recording;
-  const activeTimer = timerMinutes ? timerLabel(timerMinutes, i18n.language, 'narrow') : null;
-  const play = (
+  const sleepTimerLabel = timerMinutes
+    ? formatSleepTimerLabel(timerMinutes, i18n.language, 'narrow')
+    : null;
+  const playPauseButton = (
     <Button
       type="button"
       size="icon"
-      variant={compact ? 'ghost' : 'default'}
+      variant={isCollapsed ? 'ghost' : 'default'}
       className={cn(
         'yv:rounded-full',
-        compact
+        isCollapsed
           ? 'yv:text-[var(--yv-bible-card-audio-progress)]'
           : 'yv:size-[59px] yv:short:size-11 yv:bg-foreground yv:text-background yv:shadow-sm',
       )}
       aria-label={playing ? t('audio.pause', 'Pause') : t('audio.play', 'Play')}
       disabled={!clip}
-      onClick={toggle}
+      onClick={onTogglePlayback}
     >
       {!playing ? (
         <PlayIcon />
-      ) : compact ? (
+      ) : isCollapsed ? (
         <span aria-hidden className="yv:flex yv:items-end yv:gap-0.5">
           {[12, 16, 9].map((height) => (
             <span
@@ -168,81 +177,85 @@ export const AudioDrawer = memo(function AudioDrawer({
           type="button"
           size="icon"
           variant="ghost"
-          aria-expanded={!compact}
+          aria-expanded={!isCollapsed}
           aria-label={
-            compact
+            isCollapsed
               ? t('audio.expandControls', 'Expand audio controls')
               : t('audio.collapseControls', 'Collapse audio controls')
           }
-          onClick={() => setCompact(!compact)}
+          onClick={() => setIsCollapsed(!isCollapsed)}
         >
           <ChevronDownIcon
             aria-hidden="true"
-            className={cn('yv:opacity-30', compact && 'yv:rotate-180')}
+            className={cn('yv:opacity-30', isCollapsed && 'yv:rotate-180')}
           />
         </Button>
         <div className="yv:pt-2 yv:short:pt-0">
-          <DialogTitle className="yv:text-[13px] yv:font-bold yv:truncate">{title}</DialogTitle>
-          <p className="yv:text-[11px] yv:font-bold yv:text-muted-foreground yv:mt-1">{version}</p>
+          <DialogTitle className="yv:text-[13px] yv:font-bold yv:truncate">
+            {chapterTitle}
+          </DialogTitle>
+          <p className="yv:text-[11px] yv:font-bold yv:text-muted-foreground yv:mt-1">
+            {versionAbbreviation}
+          </p>
         </div>
-        {compact && play}
+        {isCollapsed && playPauseButton}
       </div>
-      {!compact && (
+      {!isCollapsed && (
         <>
           <div
             dir="ltr"
             className="yv:mx-auto yv:mt-6 yv:short:mt-1 yv:flex yv:max-w-[17.25rem] yv:gap-1 yv:items-center yv:justify-between"
           >
-            {wholeChapter && (
+            {isWholeChapter && (
               <TransportButton
                 label={t('previousChapterAriaLabel')}
                 icon={<PreviousChapterIcon />}
-                action={previousChapter}
+                onClick={onPreviousChapter}
               />
             )}
-            {(verses || !clip) && (
+            {(activeVerseNumbers || !clip) && (
               <TransportButton
                 label={t('audio.previousVerse', 'Previous verse')}
                 icon={<PreviousVerseIcon className="yv:size-[26px]" />}
-                action={previousVerse}
+                onClick={onPreviousVerse}
               />
             )}
-            <div className="yv:mx-auto">{play}</div>
-            {(verses || !clip) && (
+            <div className="yv:mx-auto">{playPauseButton}</div>
+            {(activeVerseNumbers || !clip) && (
               <TransportButton
                 label={t('audio.nextVerse', 'Next verse')}
                 icon={<NextVerseIcon className="yv:size-[26px]" />}
-                action={nextVerse}
+                onClick={onNextVerse}
               />
             )}
-            {wholeChapter && (
+            {isWholeChapter && (
               <TransportButton
                 label={t('nextChapterAriaLabel')}
                 icon={<NextChapterIcon />}
-                action={nextChapter}
+                onClick={onNextChapter}
               />
             )}
           </div>
           <div className="yv:mt-2 yv:text-[11px] yv:font-medium yv:tabular-nums" dir="ltr">
             <div className="yv:h-5">
-              {verses && (
+              {activeVerseNumbers && (
                 <span className="yv:rounded-full yv:bg-[var(--yv-lyrics-canvas)] yv:px-5 yv:py-1">
-                  {verses.length === 1
-                    ? t('verseLabel', { verseNum: verses[0] })
+                  {activeVerseNumbers.length === 1
+                    ? t('verseLabel', { verseNum: activeVerseNumbers[0] })
                     : t('audio.versesIndicator', 'Verses {{verses}}', {
-                        verses: verses.join(', '),
+                        verses: activeVerseNumbers.join(', '),
                       })}
                 </span>
               )}
             </div>
             <div className="yv:flex yv:items-center yv:gap-2">
               <label className="yv:relative yv:font-bold yv:text-xs yv:size-9 yv:grid yv:place-items-center yv:focus-within:ring-2">
-                {speed}×
+                {playbackRate}×
                 <select
                   aria-label={t('audio.playbackSpeed', 'Playback speed')}
                   className="yv:absolute yv:inset-0 yv:w-full yv:opacity-0 yv:cursor-pointer"
-                  value={speed}
-                  onChange={(event) => setSpeed(Number(event.target.value))}
+                  value={playbackRate}
+                  onChange={(event) => setPlaybackRate(Number(event.target.value))}
                 >
                   {[0.75, 1, 1.25, 1.5, 2].map((rate) => (
                     <option key={rate} value={rate}>
@@ -251,10 +264,10 @@ export const AudioDrawer = memo(function AudioDrawer({
                   ))}
                 </select>
               </label>
-              <PlaybackProgress clip={clip} seek={seek} />
-              {wholeChapter && (
+              <PlaybackProgress clip={clip} seekToSeconds={seekToSeconds} />
+              {isWholeChapter && (
                 <label className="yv:relative yv:h-9 yv:min-w-9 yv:text-xs yv:grid yv:place-items-center yv:focus-within:ring-2">
-                  {activeTimer ? <span>{activeTimer}</span> : <TimerIcon />}
+                  {sleepTimerLabel ? <span>{sleepTimerLabel}</span> : <TimerIcon />}
                   <select
                     aria-label={t('audio.sleepTimer')}
                     className="yv:absolute yv:inset-0 yv:w-full yv:opacity-0 yv:cursor-pointer"
@@ -264,7 +277,7 @@ export const AudioDrawer = memo(function AudioDrawer({
                     <option value={0}>{t('audio.sleepTimerOff')}</option>
                     {[5, 10, 15, 30, 60, 120].map((minutes) => (
                       <option key={minutes} value={minutes}>
-                        {timerLabel(minutes, i18n.language)}
+                        {formatSleepTimerLabel(minutes, i18n.language)}
                       </option>
                     ))}
                   </select>
@@ -277,24 +290,28 @@ export const AudioDrawer = memo(function AudioDrawer({
               <span className="yv:max-w-[12rem] yv:truncate">
                 {recording?.title ?? t('audio.switchNarrator')}
               </span>
-              {choices.length > 1 && <ChevronDownIcon aria-hidden="true" className="yv:size-4" />}
+              {availableRecordings.length > 1 && (
+                <ChevronDownIcon aria-hidden="true" className="yv:size-4" />
+              )}
               <select
                 aria-label={t('audio.switchNarrator')}
                 value={recording?.id ?? ''}
-                disabled={choices.length < 2}
+                disabled={availableRecordings.length < 2}
                 className="yv:absolute yv:inset-0 yv:w-full yv:opacity-0 yv:cursor-pointer"
                 onChange={(event) => {
-                  const choice = choices.find((item) => item.recording.id === event.target.value);
-                  if (choice) select(choice);
+                  const selectedRecording = availableRecordings.find(
+                    (item) => item.recording.id === event.target.value,
+                  );
+                  if (selectedRecording) onRecordingSelect(selectedRecording);
                 }}
               >
-                {choices.map(({ recording: row }) => (
-                  <option key={row.id} value={row.id}>
-                    {row.dramatized
+                {availableRecordings.map(({ recording: recordingMetadata }) => (
+                  <option key={recordingMetadata.id} value={recordingMetadata.id}>
+                    {recordingMetadata.dramatized
                       ? t('audio.dramatizedNarrator', '{{narrator}} (Dramatized)', {
-                          narrator: row.title,
+                          narrator: recordingMetadata.title,
                         })
-                      : row.title}
+                      : recordingMetadata.title}
                   </option>
                 ))}
               </select>
@@ -304,10 +321,10 @@ export const AudioDrawer = memo(function AudioDrawer({
       )}
       {recording && (
         <button
-          ref={attribution}
+          ref={attributionButtonRef}
           type="button"
           className="yv:inline-flex yv:max-w-full yv:items-center yv:text-[13px] yv:font-medium yv:text-muted-foreground yv:cursor-pointer"
-          onClick={() => setShowDetails(true)}
+          onClick={() => setIsAttributionOpen(true)}
         >
           <span className="yv:truncate yv:max-w-[11rem]">
             {recording.copyright || recording.title}
@@ -315,16 +332,16 @@ export const AudioDrawer = memo(function AudioDrawer({
           <ChevronForwardIcon className="yv:size-4" />
         </button>
       )}
-      <Dialog open={showDetails} onOpenChange={setShowDetails}>
+      <Dialog open={isAttributionOpen} onOpenChange={setIsAttributionOpen}>
         <DialogContent
           theme={background}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
-            closeDetails.current?.focus({ preventScroll: true });
+            closeAttributionButtonRef.current?.focus({ preventScroll: true });
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            attribution.current?.focus({ preventScroll: true });
+            attributionButtonRef.current?.focus({ preventScroll: true });
           }}
           className="yv:max-h-[80dvh] yv:overflow-auto yv:overscroll-contain yv:wrap-anywhere"
         >
@@ -334,7 +351,11 @@ export const AudioDrawer = memo(function AudioDrawer({
           <DialogDescription className="yv:whitespace-pre-line yv:my-4">
             {recording?.copyright}
           </DialogDescription>
-          <Button ref={closeDetails} type="button" onClick={() => setShowDetails(false)}>
+          <Button
+            ref={closeAttributionButtonRef}
+            type="button"
+            onClick={() => setIsAttributionOpen(false)}
+          >
             {t('close')}
           </Button>
         </DialogContent>

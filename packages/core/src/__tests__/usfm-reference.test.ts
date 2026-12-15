@@ -1,24 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { parseChapterReference, parseUsfmReference } from '../usfm-reference';
+import { parseUsfmReferenceWithIntro, parseUsfmReference } from '../usfm-reference';
 
-describe('parseChapterReference', () => {
+describe('parseUsfmReferenceWithIntro', () => {
   it('accepts introductions without extending numeric USFM validation', () => {
-    expect(parseChapterReference('ACT.INTRO')).toEqual({
+    expect(parseUsfmReferenceWithIntro('ACT.INTRO')).toEqual({
       book: 'ACT',
       chapter: 'INTRO',
       verses: [],
     });
-    expect(parseChapterReference('A.intro')).toEqual({ book: 'A', chapter: 'intro', verses: [] });
-    expect(parseChapterReference('act.intro')).toBeNull();
-    expect(parseChapterReference('act.1')).toBeNull();
+    expect(parseUsfmReferenceWithIntro('A.intro')).toEqual({
+      book: 'A',
+      chapter: 'intro',
+      verses: [],
+    });
+    expect(parseUsfmReferenceWithIntro('act.intro')).toBeNull();
+    expect(parseUsfmReferenceWithIntro('act.1')).toBeNull();
     expect(parseUsfmReference('ACT.INTRO')).toBeNull();
-    expect(parseChapterReference('ACT.INTRO.1')).toBeNull();
-    expect(parseChapterReference('ACTS.INTRO')).toBeNull();
+    expect(parseUsfmReferenceWithIntro('ACT.INTRO.1')).toBeNull();
+    expect(parseUsfmReferenceWithIntro('ACTS.INTRO')).toBeNull();
   });
 
   it('delegates numbered references to the existing range parser', () => {
-    expect(parseChapterReference('1JN.1.2-4')).toEqual(parseUsfmReference('1JN.1.2-4'));
-    expect(parseChapterReference('1JN.1.4-2')).toBeNull();
+    expect(parseUsfmReferenceWithIntro('1JN.1.2-4')).toEqual(parseUsfmReference('1JN.1.2-4'));
+    expect(parseUsfmReferenceWithIntro('1JN.1.4-2')).toBeNull();
   });
 });
 

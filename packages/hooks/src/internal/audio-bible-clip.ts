@@ -144,7 +144,7 @@ function findEligibleCues(
     .sort((a, b) => a.timing.start_ms - b.timing.start_ms);
 }
 
-export function resolveRecording(
+export function resolveRecordingClip(
   reference: UsfmReference,
   chapter: AudioBibleChapter,
   supportsHls: boolean,
@@ -180,23 +180,25 @@ function resolveVerseRange(
   cues: readonly Cue[],
   requestedVerses: readonly number[],
 ): RecordingClip | null {
-  const requested = new Set(requestedVerses);
+  const requestedVerseSet = new Set(requestedVerses);
   // A cut needs an in-bounds end. Overlong cues can still block unwanted verses.
-  const blocking = findBlockingCues(cues, requested);
-  const valid = cues.filter((cue) => cue.timing.end_ms <= durationMs);
-  const eligible = findEligibleCues(valid, requested, blocking);
+  const blockingCues = findBlockingCues(cues, requestedVerseSet);
+  const inBoundsCues = cues.filter((cue) => cue.timing.end_ms <= durationMs);
+  const eligibleCues = findEligibleCues(inBoundsCues, requestedVerseSet, blockingCues);
 
-  const fullRange = eligible.find(({ verses }) => verses.length === requestedVerses.length);
-  const coverage = fullRange ? [fullRange] : coverVerses(eligible, requestedVerses, blocking);
-  const first = coverage?.[0];
-  if (!coverage || !first) return null;
-  const end = coverage.reduce((latest, { timing }) => Math.max(latest, timing.end_ms), 0);
+  const fullRangeCue = eligibleCues.find(({ verses }) => verses.length === requestedVerses.length);
+  const coveringCues = fullRangeCue
+    ? [fullRangeCue]
+    : coverVerses(eligibleCues, requestedVerses, blockingCues);
+  const firstCue = coveringCues?.[0];
+  if (!coveringCues || !firstCue) return null;
+  const clipEndMs = coveringCues.reduce((latest, { timing }) => Math.max(latest, timing.end_ms), 0);
 
   return {
     url,
-    start: clipStartMs(first) / 1000,
-    end: end / 1000,
-    cues: coverage,
+    start: clipStartMs(firstCue) / 1000,
+    end: clipEndMs / 1000,
+    cues: coveringCues,
   };
 }
 
@@ -207,6 +209,6 @@ export function resolveAudioBibleClip(
 ): AudioBibleClip | null {
   // Bible Card only plays explicit verse selections. Reader can play whole chapters.
   if (!reference.verses.length) return null;
-  const clip = resolveRecording(reference, chapter, supportsHls);
+  const clip = resolveRecordingClip(reference, chapter, supportsHls);
   return clip && { url: clip.url, start: clip.start, end: clip.end };
 }

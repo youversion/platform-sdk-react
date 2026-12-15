@@ -2,8 +2,11 @@ import { expect, test } from 'playwright/test';
 import { bibleVersion, catalogRow } from './audio-fixtures.js';
 import { silentAudio } from './silent-audio.js';
 
-async function openLyrics(page, { hold, gap, broken, booksReady, longVerse } = {}) {
-  const url = silentAudio(12);
+async function openLyrics(
+  page,
+  { johnChapterTwoReady, missingAudioPassageId, unplayableRecordingId, booksReady, longVerse } = {},
+) {
+  const silentAudioUrl = silentAudio(12);
   const books = ['JHN', 'ACT'].map((id) => ({
     id,
     title: id,
@@ -54,36 +57,39 @@ async function openLyrics(page, { hold, gap, broken, booksReady, longVerse } = {
       });
     const match = path.match(/audio-bibles\/(.+)\/books\/(.+)\/chapters\/(.+)/);
     if (!match) return route.fulfill({ status: 404, json: {} });
-    const [, voice, book, id] = match;
-    const passage = book + '.' + id;
-    if (passage === gap) return route.fulfill({ status: 404, json: {} });
-    if (passage === 'JHN.2') await hold;
-    const cue = (verse, start_ms, end_ms) => ({
-      passage_id: passage + '.' + verse,
+    const [, recordingId, book, chapterId] = match;
+    const passageId = book + '.' + chapterId;
+    if (passageId === missingAudioPassageId) return route.fulfill({ status: 404, json: {} });
+    if (passageId === 'JHN.2') await johnChapterTwoReady;
+    const createVerseCue = (verse, start_ms, end_ms) => ({
+      passage_id: passageId + '.' + verse,
       start_ms,
       end_ms,
     });
     return reply({
-      id,
-      passage_id: passage,
+      id: chapterId,
+      passage_id: passageId,
       // Like live BSB John 1, the catalog, final cue and media differ by a few frames.
       // JHN.2 deliberately overstates the 12-second recording by half a second.
-      duration_ms: passage === 'JHN.2' ? 12500 : 12047,
+      duration_ms: passageId === 'JHN.2' ? 12500 : 12047,
       playback_sources: [
         {
           format: 'mp3',
-          url: voice === broken ? 'data:audio/mpeg;base64,AAAA' : url + '#' + voice + passage,
+          url:
+            recordingId === unplayableRecordingId
+              ? 'data:audio/mpeg;base64,AAAA'
+              : silentAudioUrl + '#' + recordingId + passageId,
         },
       ],
       timings:
-        voice === 'Untimed' || id === 'INTRO'
+        recordingId === 'Untimed' || chapterId === 'INTRO'
           ? null
-          : passage === 'ACT.1'
-            ? [cue('1-2', 4000, 8000), cue('3-4', 8000, 12000)]
+          : passageId === 'ACT.1'
+            ? [createVerseCue('1-2', 4000, 8000), createVerseCue('3-4', 8000, 12000)]
             : [
-                cue('1', 640, 1500),
-                cue('2-3', voice === 'Listener' ? 2002 : 4000, 6000),
-                cue('4', 8000, 12090),
+                createVerseCue('1', 640, 1500),
+                createVerseCue('2-3', recordingId === 'Listener' ? 2002 : 4000, 6000),
+                createVerseCue('4', 8000, 12090),
               ],
     });
   });
@@ -170,8 +176,10 @@ test('tracks grouped cues, preserves the paused verse across drawer and narrator
 test('keeps chapter controls during rapid navigation and continues across books only to the Bible boundary', async ({
   page,
 }) => {
-  const slow = Promise.withResolvers();
-  const { button, media, dialog, play } = await openLyrics(page, { hold: slow.promise });
+  const delayedChapterResponse = Promise.withResolvers();
+  const { button, media, dialog, play } = await openLyrics(page, {
+    johnChapterTwoReady: delayedChapterResponse.promise,
+  });
   await button('Pause').click();
   const next = dialog.getByRole('button', { name: 'Next chapter' });
   const requested = page.waitForRequest('**/Listener/books/JHN/chapters/2');
@@ -183,7 +191,7 @@ test('keeps chapter controls during rapid navigation and continues across books 
   const settled = page.waitForResponse((response) =>
     response.url().endsWith('/Listener/books/JHN/chapters/2'),
   );
-  slow.resolve();
+  delayedChapterResponse.resolve();
   await (await settled).finished();
   await expect(dialog.getByRole('heading')).toHaveText('ACT INTRO');
   await expect(dialog.getByRole('slider')).toHaveValue('0');
@@ -238,7 +246,7 @@ test('retries a failed adjacent chapter without leaving Lyrics', async ({ page }
 test('ends Lyrics at the first adjacent coverage gap', async ({ page }) => {
   const books = Promise.withResolvers();
   const { media, dialog, play } = await openLyrics(page, {
-    gap: 'JHN.2',
+    missingAudioPassageId: 'JHN.2',
     booksReady: books.promise,
   });
   await media.evaluate(
@@ -262,9 +270,11 @@ test('ends Lyrics at the first adjacent coverage gap', async ({ page }) => {
 test('replaces a wall-clock timer and pauses a pending chapter even while collapsed', async ({
   page,
 }) => {
-  const slow = Promise.withResolvers();
+  const delayedChapterResponse = Promise.withResolvers();
   await page.clock.install();
-  const { button, media, dialog, play } = await openLyrics(page, { hold: slow.promise });
+  const { button, media, dialog, play } = await openLyrics(page, {
+    johnChapterTwoReady: delayedChapterResponse.promise,
+  });
   const timer = dialog.getByRole('combobox', { name: 'Sleep Timer' });
   await timer.selectOption('60');
   await expect(dialog.getByText('1h', { exact: true })).toBeVisible();
@@ -286,7 +296,7 @@ test('replaces a wall-clock timer and pauses a pending chapter even while collap
   await button('Collapse audio controls').click();
   // Cross the deadline within the client's request timeout.
   await page.clock.fastForward(5000);
-  slow.resolve();
+  delayedChapterResponse.resolve();
   await button('Expand audio controls').click();
   await expect(timer).toHaveValue('0');
   await expect(dialog.getByRole('slider')).toBeEnabled();
@@ -296,7 +306,7 @@ test('replaces a wall-clock timer and pauses a pending chapter even while collap
 });
 
 test('continues with the next narrator when the preferred media cannot play', async ({ page }) => {
-  const { dialog, media } = await openLyrics(page, { broken: 'Listener' });
+  const { dialog, media } = await openLyrics(page, { unplayableRecordingId: 'Listener' });
   await expect(dialog.getByRole('combobox', { name: 'Switch Narrator' })).toHaveValue('Alternate');
   expect(await media.evaluate((el) => el.src.endsWith('#AlternateJHN.1'))).toBe(true);
 });

@@ -79,7 +79,7 @@ export {
   isValidStructuralUsfmReference,
   isVersionFilterActive,
   isVersionIdDecidablyUnusable,
-  parseChapterReference,
+  parseUsfmReferenceWithIntro,
   parseDataExchangeCallback,
   parseGrantedPermissions,
   parseSearchLanguageRange,

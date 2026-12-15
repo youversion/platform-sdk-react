@@ -8,7 +8,7 @@ const USFM_REFERENCE_PATTERN = /^([A-Z0-9]{1,3})\.(\d+)(?:\.(\d+)(?:-(\d+))?)?$/
 const INTRO_REFERENCE_PATTERN = /^([A-Z0-9]{1,3})\.([Ii][Nn][Tt][Rr][Oo])$/;
 
 /** Accepts a book introduction such as `ACT.INTRO` or any numbered USFM reference. */
-export function parseChapterReference(usfm: string): UsfmReference | null {
+export function parseUsfmReferenceWithIntro(usfm: string): UsfmReference | null {
   const intro = INTRO_REFERENCE_PATTERN.exec(usfm);
   if (!intro) return parseUsfmReference(usfm);
   return { book: intro[1]!, chapter: intro[2]!, verses: [] };
