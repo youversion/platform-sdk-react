@@ -1,4 +1,12 @@
-import { createContext, memo, useContext, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  memo,
+  useContext,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AudioBibleRecording } from '@youversion/platform-react-hooks';
 import i18n from '@/i18n';
@@ -87,6 +95,9 @@ function PlaybackProgress({
   const position = useContext(PlaybackPositionContext);
   const duration = clip ? clip.end - clip.start : 0;
   const elapsed = clip ? Math.max(0, Math.min(duration, position - clip.start)) : 0;
+  const trackStyle: CSSProperties & { '--yv-played': string } = {
+    '--yv-played': `${duration > 0 ? (elapsed / duration) * 100 : 0}%`,
+  };
   return (
     <>
       <span>{formatPlaybackTime(elapsed)}</span>
@@ -98,7 +109,16 @@ function PlaybackProgress({
         step="any"
         value={elapsed}
         aria-label={t('audio.progress', 'Playback progress')}
-        className="yv:min-w-0 yv:flex-1 yv:accent-foreground yv:cursor-pointer"
+        style={trackStyle}
+        className={cn(
+          'yv:h-9 yv:min-w-0 yv:flex-1 yv:cursor-pointer yv:appearance-none yv:bg-transparent yv:text-foreground yv:forced-colors:appearance-auto',
+          'yv:focus-visible:outline-2 yv:focus-visible:outline-offset-2 yv:focus-visible:outline-foreground',
+          'yv:[--yv-played:0%] yv:[--yv-track:linear-gradient(to_right,currentColor_var(--yv-played),transparent_var(--yv-played))]',
+          'yv:[&::-webkit-slider-runnable-track]:h-1 yv:[&::-webkit-slider-runnable-track]:rounded-full yv:[&::-webkit-slider-runnable-track]:bg-foreground/20 yv:[&::-webkit-slider-runnable-track]:bg-[image:var(--yv-track)]',
+          'yv:[&::-webkit-slider-thumb]:-mt-1.5 yv:[&::-webkit-slider-thumb]:size-4 yv:[&::-webkit-slider-thumb]:appearance-none yv:[&::-webkit-slider-thumb]:rounded-full yv:[&::-webkit-slider-thumb]:bg-foreground yv:[&::-webkit-slider-thumb]:shadow-sm',
+          'yv:[&::-moz-range-track]:h-1 yv:[&::-moz-range-track]:rounded-full yv:[&::-moz-range-track]:bg-foreground/20 yv:[&::-moz-range-track]:bg-[image:var(--yv-track)]',
+          'yv:[&::-moz-range-thumb]:size-4 yv:[&::-moz-range-thumb]:rounded-full yv:[&::-moz-range-thumb]:border-0 yv:[&::-moz-range-thumb]:bg-foreground yv:[&::-moz-range-thumb]:shadow-sm',
+        )}
         onChange={(event) => {
           if (clip) seekToSeconds(clip.start + event.target.valueAsNumber);
         }}
