@@ -18,6 +18,7 @@ import { useAudioBibleClip, type AudioBibleSelection } from './useAudioBibleClip
 function recording(id: string): AudioBible {
   return {
     id,
+    stable_id: `stable-${id}`,
     title: id,
     dramatized: false,
     has_timings: true,

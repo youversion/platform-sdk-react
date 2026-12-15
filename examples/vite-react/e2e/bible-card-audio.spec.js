@@ -26,6 +26,7 @@ async function mockBibleCard(context, recordings = ['narrator']) {
       json: {
         data: recordings.map((id) => ({
           id,
+          stable_id: `stable-${id}`,
           title: 'NIV',
           dramatized: false,
           has_timings: true,

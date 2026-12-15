@@ -30,6 +30,7 @@ const ChapterCollectionSchema = object({ data: z.array(BibleChapterSchema) });
 type AudioBiblesQuery = {
   bible_id?: number;
   'language_ranges[]'?: string[];
+  'stable_ids[]'?: string[];
   page_size?: number;
   page_token?: string;
 };
@@ -64,16 +65,15 @@ export class AudioBiblesClient {
 
   /**
    * Lists recordings the app can play, in catalog order, or in rank order
-   * when `bible_id` is set. Keep `bible_id` and `language_ranges` unchanged
-   * across pages.
-   * @param options Bible version and language filters, and pagination.
-   * @param lat Optional access token, sent for telemetry only.
+   * when `bible_id` is set. Keep filters unchanged across pages.
+   * @param options Bible version, language and stable recording filters, and pagination.
+   * @param accessToken Optional access token, sent for telemetry only.
    * @returns One page in server order. `next_page_token` is `null` on the last
    *   page. An empty page with no `total_size` means HTTP 204.
    */
   async getAudioBibles(
     options: GetAudioBiblesOptions = {},
-    lat?: string,
+    accessToken?: string,
   ): Promise<Collection<AudioBible>> {
     const parsed = GetAudioBiblesOptionsSchema.parse(options);
     const query: AudioBiblesQuery = {};
@@ -81,13 +81,14 @@ export class AudioBiblesClient {
     if (parsed.language_ranges !== undefined) {
       query['language_ranges[]'] = [...parsed.language_ranges];
     }
+    if (parsed.stable_ids !== undefined) query['stable_ids[]'] = [...parsed.stable_ids];
     if (parsed.page_size !== undefined) query.page_size = parsed.page_size;
     if (parsed.page_token != null) query.page_token = parsed.page_token;
 
     const response = await this.client.getWithStatus<unknown>(
       AUDIO_BIBLES_PATH,
       query,
-      telemetryHeaders(lat),
+      telemetryHeaders(accessToken),
     );
     if (response.status === 204) {
       return { data: [], next_page_token: null };
@@ -105,11 +106,11 @@ export class AudioBiblesClient {
   /**
    * Fetches a recording's metadata.
    * @param audioBibleId A recording id from a listing, passed unchanged.
-   * @param lat Optional access token, sent for telemetry only.
+   * @param accessToken Optional access token, sent for telemetry only.
    * @throws Status 404 when no recording the app can play has this id.
    */
-  async getAudioBible(audioBibleId: string, lat?: string): Promise<AudioBible> {
-    return this.getResource(AudioBibleSchema, audioBibleId, [], lat);
+  async getAudioBible(audioBibleId: string, accessToken?: string): Promise<AudioBible> {
+    return this.getResource(AudioBibleSchema, audioBibleId, [], accessToken);
   }
 
   /**
@@ -117,8 +118,8 @@ export class AudioBiblesClient {
    * have no audio; check `getChapter` before offering playback.
    * @throws Status 404 when no recording the app can play has this id.
    */
-  async getIndex(audioBibleId: string, lat?: string): Promise<AudioBibleIndex> {
-    return this.getResource(AudioBibleIndexSchema, audioBibleId, ['index'], lat);
+  async getIndex(audioBibleId: string, accessToken?: string): Promise<AudioBibleIndex> {
+    return this.getResource(AudioBibleIndexSchema, audioBibleId, ['index'], accessToken);
   }
 
   /**
@@ -126,8 +127,13 @@ export class AudioBiblesClient {
    * without audio.
    * @throws Status 404 when no recording the app can play has this id.
    */
-  async getBooks(audioBibleId: string, lat?: string): Promise<BibleBook[]> {
-    const books = await this.getResource(BookCollectionSchema, audioBibleId, ['books'], lat);
+  async getBooks(audioBibleId: string, accessToken?: string): Promise<BibleBook[]> {
+    const books = await this.getResource(
+      BookCollectionSchema,
+      audioBibleId,
+      ['books'],
+      accessToken,
+    );
     return books.data;
   }
 
@@ -135,19 +141,28 @@ export class AudioBiblesClient {
    * Fetches one book of the recording.
    * @throws Status 404 when the recording does not have this book.
    */
-  async getBook(audioBibleId: string, bookId: string, lat?: string): Promise<BibleBook> {
+  async getBook(audioBibleId: string, bookId: string, accessToken?: string): Promise<BibleBook> {
     const book = BibleBookIdSchema.parse(bookId);
-    return this.getResource(BibleBookSchema, audioBibleId, ['books', book], lat);
+    return this.getResource(BibleBookSchema, audioBibleId, ['books', book], accessToken);
   }
 
   /**
    * Lists a book's chapters. The list can include chapters without audio.
    * @throws Status 404 when the recording does not have this book.
    */
-  async getChapters(audioBibleId: string, bookId: string, lat?: string): Promise<BibleChapter[]> {
+  async getChapters(
+    audioBibleId: string,
+    bookId: string,
+    accessToken?: string,
+  ): Promise<BibleChapter[]> {
     const book = BibleBookIdSchema.parse(bookId);
     const path = ['books', book, 'chapters'];
-    const chapters = await this.getResource(ChapterCollectionSchema, audioBibleId, path, lat);
+    const chapters = await this.getResource(
+      ChapterCollectionSchema,
+      audioBibleId,
+      path,
+      accessToken,
+    );
     return chapters.data;
   }
 
@@ -163,26 +178,28 @@ export class AudioBiblesClient {
     audioBibleId: string,
     bookId: string,
     chapterId: string,
-    lat?: string,
+    accessToken?: string,
   ): Promise<AudioBibleChapter | null> {
     const book = BibleBookIdSchema.parse(bookId);
     const chapter = AudioBibleChapterIdSchema.parse(chapterId);
     const path = ['books', book, 'chapters', chapter];
-    return this.getResource(AudioBibleChapterSchema, audioBibleId, path, lat).catch(nullOnNotFound);
+    return this.getResource(AudioBibleChapterSchema, audioBibleId, path, accessToken).catch(
+      nullOnNotFound,
+    );
   }
 
   private async getResource<T>(
     schema: z.ZodMiniType<T>,
     audioBibleId: string,
     path: string[],
-    lat?: string,
+    accessToken?: string,
   ): Promise<T> {
     const id = AudioBibleIdSchema.parse(audioBibleId);
     const segments = [id, ...path].map(encodeURIComponent).join('/');
     const body = await this.client.get<unknown>(
       `${AUDIO_BIBLES_PATH}/${segments}`,
       undefined,
-      telemetryHeaders(lat),
+      telemetryHeaders(accessToken),
     );
     const parsed = schema.safeParse(body);
     if (!parsed.success) throw contractError(parsed.error);
@@ -191,8 +208,8 @@ export class AudioBiblesClient {
 }
 
 /** Sends the caller's token, or the session's unexpired token, without requiring one. */
-function telemetryHeaders(lat?: string): { Authorization: string } | undefined {
-  const token = lat || sessionAccessToken();
+function telemetryHeaders(accessToken?: string): { Authorization: string } | undefined {
+  const token = accessToken || sessionAccessToken();
   return token ? { Authorization: `Bearer ${token}` } : undefined;
 }
 
