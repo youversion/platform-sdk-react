@@ -13,9 +13,7 @@ on:
 jobs:
   integration-tests:
     name: Integration Tests
-    runs-on: ubuntu-latest
-    container:
-      image: mcr.microsoft.com/playwright:v1.56.1-noble
+    runs-on: ubuntu-24.04
     env:
       STORYBOOK_YOUVERSION_APP_KEY: ${{ secrets.STORYBOOK_YOUVERSION_APP_KEY }}
       STORYBOOK_AUTH_REDIRECT_URL: ${{ secrets.STORYBOOK_AUTH_REDIRECT_URL }}
@@ -35,13 +33,17 @@ jobs:
       - name: Build packages
         run: pnpm build
 
+      - name: Install Chromium headless shell
+        run: pnpm --filter @youversion/platform-react-ui exec playwright install --with-deps --only-shell chromium
+
       - name: Run mocked Reader Notes app smoke
         run: pnpm --filter vite-react test:notes
 
-      - name: Run integration tests
-        run: cd packages/ui && pnpm run test:integration
+      # CI's Test job runs the UI unit project with coverage on every PR.
+      - name: Run Chromium Storybook tests
+        run: pnpm --filter @youversion/platform-react-ui exec vitest run --project storybook --passWithNoTests=false
         env:
-          # # Our tests intentionally need to run on staging API.
+          # Unmocked requests use the staging API.
           YVP_API_HOST: ${{ secrets.YVP_API_HOST }}
           YVP_APP_KEY: ${{ secrets.YVP_APP_KEY }}
           STORYBOOK_YOUVERSION_API_HOST: ${{ secrets.YVP_API_HOST }}
