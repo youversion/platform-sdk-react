@@ -181,7 +181,7 @@ export function useAudioBibleClip(
   const tokens = JSON.stringify(candidates);
   const clip = useApiData<CachedClip | null>(
     clipKey,
-    (discard, getSignal) => {
+    ({ signal }, discard) => {
       if (!reference) return Promise.resolve(null);
       const query = queryClient.getQueryCache().find({ queryKey: clipKey, exact: true });
       const request: ClipRequest = {
@@ -195,7 +195,6 @@ export function useAudioBibleClip(
         restarts.delete(query);
         requests.set(query, request);
       }
-      const signal = getSignal();
       const isActive = () => !signal.aborted && !!query?.isActive();
       function shareWithdrawal(denied: string, scope: 'chapter' | 'passage') {
         // Missing timings or playable sources only rule out this passage and capability.

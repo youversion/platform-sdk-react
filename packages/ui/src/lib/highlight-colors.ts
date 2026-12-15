@@ -117,25 +117,20 @@ export function highlightFillColorMix(
 export type VerseActionSwatch = {
   color: string;
   showRemove: boolean;
-  key: string;
 };
 
 export type BuildVerseActionSwatchesInput = {
   /** Distinct valid colors on the current selection (ANY rule). */
   activeHighlights: ReadonlySet<string>;
-  selectedVerses: readonly number[];
-  highlightedVerses: Readonly<HighlightedVerses>;
 };
 
 /**
- * Builds the verse-action popover swatch row: remove circles (checkmark) for
- * every distinct valid color on the selection — palette or not — then apply
- * circles for palette colors only. Invalid hex never appears.
+ * Builds one swatch per color. Palette colors keep their canonical order and
+ * show a checkmark when active. Saved non-palette colors precede the palette
+ * as remove-only swatches. Invalid hex never appears.
  */
 export function buildVerseActionSwatches({
   activeHighlights,
-  selectedVerses,
-  highlightedVerses,
 }: BuildVerseActionSwatchesInput): VerseActionSwatch[] {
   const normalizedActive = new Set<string>();
   for (const color of activeHighlights) {
@@ -143,25 +138,16 @@ export function buildVerseActionSwatches({
     if (normalized !== null) normalizedActive.add(normalized);
   }
 
-  const activePalette = HIGHLIGHT_COLORS.filter((color) => normalizedActive.has(color));
   const activeNonPalette = [...normalizedActive]
     .filter((color) => !HIGHLIGHT_COLOR_SET.has(color))
-    // Deterministic tray order across renders; palette colors stay in canonical order above.
+    // Deterministic tray order across renders.
     .sort();
 
-  const removeColors = [...activePalette, ...activeNonPalette];
-
-  const highlightedVerseCount = selectedVerses.filter((verse) => highlightedVerses[verse]).length;
-  const unHighlightedCount = selectedVerses.length - highlightedVerseCount;
-  const allPaletteColorsActive = HIGHLIGHT_COLORS.every((color) => normalizedActive.has(color));
-  const showAllApplyColors =
-    !allPaletteColorsActive && (unHighlightedCount > 0 || normalizedActive.size > 1);
-  const colorsToApply = showAllApplyColors
-    ? HIGHLIGHT_COLORS
-    : HIGHLIGHT_COLORS.filter((color) => !normalizedActive.has(color));
-
   return [
-    ...removeColors.map((color) => ({ color, showRemove: true, key: `${color}-clear` })),
-    ...colorsToApply.map((color) => ({ color, showRemove: false, key: `${color}-apply` })),
+    ...activeNonPalette.map((color) => ({ color, showRemove: true })),
+    ...HIGHLIGHT_COLORS.map((color) => {
+      const showRemove = normalizedActive.has(color);
+      return { color, showRemove };
+    }),
   ];
 }

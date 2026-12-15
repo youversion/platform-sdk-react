@@ -261,6 +261,7 @@ function catalog(suffix = '') {
   return {
     data: ['a', 'b'].map((title) => ({
       id: title + suffix,
+      stable_id: `stable-${title}`,
       title,
       dramatized: false,
       has_timings: true,

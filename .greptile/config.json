@@ -15,7 +15,27 @@
     {
       "id": "changeset-consumer-impact",
       "scope": [".changeset/*.md"],
-      "rule": "Read the PR's changesets together. Flag a consumer-visible change they collectively omit or misstate; name the affected caller and behavior. For an explicit backfill, compare the note with the referenced change. An empty note is fine when another note covers the change or there is nothing to release. Skip wording-only edits and release-generated version bumps; CI checks presence."
+      "rule": "Read the PR's changesets together. Flag omitted or misstated consumer impact, naming the affected export and behavior (e.g. a hook now refreshes other queries or a component renders differently). For backfills, check the referenced change. Allow empty notes when covered elsewhere or nothing ships. Skip wording-only edits and generated version bumps; CI checks presence."
+    },
+    {
+      "id": "public-api-release-level",
+      "scope": ["packages/*/src/**", "packages/*/package.json"],
+      "rule": "New public API needs at least a minor changeset for that package. Show the new capability through a supported entry point, including members added to exported classes or types. Check both JavaScript and declarations: @internal alone does not hide a runtime member. A declaration fix restoring documented behavior alone is not a new capability."
+    },
+    {
+      "id": "read-layer-refresh-not-patch",
+      "scope": ["packages/hooks/src/**"],
+      "rule": "Flag a cached read populated with a write response or an invented result, such as an empty list after a 401/403. Show how it differs from a fresh read. Clearing private data on access loss is expected. Skip tests."
+    },
+    {
+      "id": "read-layer-stale-refresh",
+      "scope": ["packages/hooks/src/**"],
+      "rule": "Trace a read that starts before a successful write and finishes afterward. Show the request order if pre-write data wins after refresh, for example when invalidation reuses a pending first read. Allow caller-owned batch refreshes and settled data during revalidation. Skip tests."
+    },
+    {
+      "id": "query-key-ownership",
+      "scope": ["packages/hooks/src/**"],
+      "rule": "Flag filters that guess another module's key positions or parse its serialized segments. Show which entries the filter can miss or match incorrectly. The key owner may interpret its own tuple. Skip tests."
     },
     {
       "id": "core-response-compatibility",

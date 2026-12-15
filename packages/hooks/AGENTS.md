@@ -17,7 +17,7 @@ Keep this file brief. Put task-specific guidance behind a pointer.
 
 ## Data fetching
 
-Data hook, query-key, cache, or refetch changes: read `docs/adr/0006-tanstack-query-read-layer.md` at the repo root. New data hooks use `useApiData`; the ADR describes the batch exception.
+Data hook, query-key, cache, refetch, or write-hook changes: read `docs/adr/0006-tanstack-query-read-layer.md` at the repo root. New data hooks use `useApiData`; the ADR describes the batch exception.
 
 ## Public API and usage
 

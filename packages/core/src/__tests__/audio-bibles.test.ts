@@ -11,10 +11,12 @@ const base = `https://${apiHost}/v1/audio-bibles`;
 // Opaque ids carry characters that must be encoded exactly once on the path.
 const opaqueId = 'eyJh.b/c+d=';
 const encodedId = encodeURIComponent(opaqueId);
+const stableId = 'Ab3dE5fG7hJ9kL2mN4pQ6g';
 
 function recording(id: string, title: string) {
   return {
     id,
+    stable_id: stableId,
     title,
     dramatized: false,
     has_timings: true,
@@ -46,7 +48,7 @@ function createClient() {
   );
 }
 
-describe('AudioBiblesClient.getAudioBibles', () => {
+describe('AudioBiblesClient', () => {
   it('walks pages in server order, keeping bible_id and passing tokens unchanged', async () => {
     const requests: URL[] = [];
     server.use(
@@ -104,26 +106,36 @@ describe('AudioBiblesClient.getAudioBibles', () => {
     });
   });
 
-  it('sends ordered, normalized language_ranges[] with bible_id on every page', async () => {
+  it('keeps stable ids, ordered language ranges and bible_id on every page', async () => {
+    const otherId = 'Zx8wV6uT4sR2qP0oN8mL6g';
     const requests: URL[] = [];
     server.use(
       http.get(base, ({ request }) => {
         const url = new URL(request.url);
         requests.push(url);
         return HttpResponse.json({
-          data: [recording('a', 'First')],
+          data: url.searchParams.has('page_token')
+            ? [{ ...recording('b', 'Second'), stable_id: otherId }]
+            : [recording(opaqueId, 'First')],
           next_page_token: url.searchParams.has('page_token') ? null : 'tok-2',
           total_size: 2,
         });
       }),
     );
     const client = createClient();
-    const options = { bible_id: 111, language_ranges: [' XX ', 'en_US', 'es'] };
+    const options = {
+      bible_id: 111,
+      language_ranges: [' XX ', 'en_US', 'es'],
+      stable_ids: [otherId, stableId],
+    };
 
     const first = await client.getAudioBibles(options);
-    await client.getAudioBibles({ ...options, page_token: first.next_page_token });
+    const second = await client.getAudioBibles({ ...options, page_token: first.next_page_token });
 
+    expect(first.data[0]).toMatchObject({ id: opaqueId, stable_id: stableId });
+    expect(second.data[0]?.stable_id).toBe(otherId);
     for (const url of requests) {
+      expect(url.searchParams.getAll('stable_ids[]')).toEqual([otherId, stableId]);
       expect(url.searchParams.getAll('language_ranges[]')).toEqual(['xx', 'en-us', 'es']);
       expect(url.searchParams.get('bible_id')).toBe('111');
     }
@@ -135,6 +147,9 @@ describe('AudioBiblesClient.getAudioBibles', () => {
     await expect(client.getAudioBibles({ page_size: 100 })).rejects.toThrow('1 to 99');
     await expect(client.getAudioBibles({ bible_id: 0 })).rejects.toThrow();
     await expect(client.getAudioBibles({ page_token: '' })).rejects.toThrow();
+    await expect(client.getAudioBibles({ stable_ids: [] })).rejects.toThrow();
+    await expect(client.getAudioBibles({ stable_ids: [opaqueId] })).rejects.toThrow();
+    await expect(client.getAudioBibles({ stable_ids: Array(51).fill(stableId) })).rejects.toThrow();
     await expect(client.getAudioBibles({ language_ranges: [] })).rejects.toThrow(
       'at least one language range',
     );
@@ -167,9 +182,7 @@ describe('AudioBiblesClient.getAudioBibles', () => {
       'Unexpected audio Bibles API response',
     );
   });
-});
 
-describe('AudioBiblesClient auth', () => {
   function captureAuthorization() {
     const seen: (string | null)[] = [];
     server.use(
@@ -215,9 +228,7 @@ describe('AudioBiblesClient auth', () => {
       YouVersionPlatformConfiguration.saveAuthData(null, null, null);
     }
   });
-});
 
-describe('AudioBiblesClient recording routes', () => {
   it('encodes the opaque id once and returns metadata, index, books, and chapters', async () => {
     const paths: string[] = [];
     const book = { id: 'JHN', title: 'John', full_title: 'John', canon: 'new_testament' };
@@ -240,7 +251,10 @@ describe('AudioBiblesClient recording routes', () => {
     );
     const client = createClient();
 
-    expect((await client.getAudioBible(opaqueId)).id).toBe(opaqueId);
+    expect(await client.getAudioBible(opaqueId)).toMatchObject({
+      id: opaqueId,
+      stable_id: stableId,
+    });
     expect((await client.getIndex(opaqueId)).books[0]?.chapters?.[0]?.passage_id).toBe('JHN.3');
     expect(await client.getBooks(opaqueId)).toEqual([book]);
     expect(await client.getBook(opaqueId, 'JHN')).toEqual(book);
@@ -272,9 +286,7 @@ describe('AudioBiblesClient recording routes', () => {
     await expect(client.getChapter('r', 'JHN', '')).rejects.toThrow('Chapter ID');
     await expect(client.getBook('r', 'JOHN')).rejects.toThrow('Book ID');
   });
-});
 
-describe('AudioBiblesClient.getChapter', () => {
   const chapterUrl = `${base}/:id/books/:book/chapters/:chapter`;
 
   it('returns sources as issued and ordered timings with offset zero and combined ids', async () => {

@@ -3,6 +3,7 @@
 import { useCallback, useRef } from 'react';
 import { keepPreviousData as keepPreviousDataPlaceholder, useQuery } from '@tanstack/react-query';
 import { useInternalQueryClient } from './internal/QueryClientContext';
+import { refreshQueries } from './internal/refreshQueries';
 
 export type UseApiDataOptions = {
   enabled?: boolean;
@@ -46,11 +47,7 @@ type UseApiDataResult<TData> = {
  */
 export function useApiData<TData>(
   queryKey: readonly unknown[],
-  fetchFn: (
-    discardCachedData: () => void,
-    /** Read lazily so only multi-stage fetches opting in consume the abort signal. */
-    getSignal: () => AbortSignal,
-  ) => Promise<TData>,
+  fetchFn: (context: { signal: AbortSignal }, discardCachedData: () => void) => Promise<TData>,
   options: UseApiDataOptions & {
     restartInitialFetchOnRefetch?: boolean;
     structuralSharing?: boolean;
@@ -73,17 +70,14 @@ export function useApiData<TData>(
       queryKey,
       queryFn: async (context) => {
         try {
-          return await fetchFn(
-            () => {
-              // A failed revalidation normally retains data. Only discard it when
-              // this request has established that it is no longer valid.
-              if (context.signal.aborted) return;
-              queryClient.setQueryData<TData | null>(queryKey, (cached) =>
-                cached != null ? null : undefined,
-              );
-            },
-            () => context.signal,
-          );
+          return await fetchFn(context, () => {
+            // A failed revalidation normally retains data. Only discard it when
+            // this request has established that it is no longer valid.
+            if (context.signal.aborted) return;
+            queryClient.setQueryData<TData | null>(queryKey, (cached) =>
+              cached != null ? null : undefined,
+            );
+          });
         } catch (err) {
           // Consumers are promised `Error | null`; normalize non-Error throws.
           throw err instanceof Error ? err : new Error('Request failed');
@@ -106,17 +100,11 @@ export function useApiData<TData>(
   // `query.refetch()` calls an observer that is no longer active.
   const refetch = useCallback(() => {
     const filters = { queryKey: queryKeyRef.current, exact: true };
-    const state = restartInitialFetchOnRefetch
-      ? queryClient.getQueryState(filters.queryKey)
-      : undefined;
-    if (state?.fetchStatus === 'fetching' && state.data === undefined) {
-      // Invalidation alone reuses an in-flight first fetch, which may predate the write.
-      void queryClient
-        .cancelQueries({ ...filters, type: 'active' })
-        .then(() => queryClient.invalidateQueries(filters));
-      return;
+    if (restartInitialFetchOnRefetch) {
+      void refreshQueries(queryClient, filters, true);
+    } else {
+      void queryClient.invalidateQueries(filters, { cancelRefetch });
     }
-    void queryClient.invalidateQueries(filters, { cancelRefetch });
   }, [queryClient, restartInitialFetchOnRefetch, cancelRefetch]);
 
   // If `enabled` is false, `data` and `error` are `null`.

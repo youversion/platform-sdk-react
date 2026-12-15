@@ -7,14 +7,12 @@ A type-safe TypeScript SDK for accessing the YouVersion Platform APIs. Get Bible
 ## When to use this package
 
 Use `@youversion/platform-core` when you need:
-
 - ✅ Direct access to YouVersion Platform APIs
 - ✅ Server-side/Node.js Bible data fetching
 - ✅ Full control over API calls and data handling
 - ✅ Minimal dependencies (works anywhere JavaScript runs)
 
 **Use other packages instead if:**
-
 - ❌ Building React components → Use [@youversion/platform-react-hooks](../hooks/README.md) for hooks with state management
 - ❌ Need ready-made UI → Use [@youversion/platform-react-ui](../ui/README.md) for production-ready components
 
@@ -71,7 +69,7 @@ console.log(trending.queries[0]?.text, verses.verses[0]?.id, unified.topics[0]?.
 `NotesClient` lists, fetches, creates, updates, and deletes the signed-in user's
 notes through `/v1/notes`. Reads require `read_notes` and writes require
 `write_notes`. With `YouVersionAPIUsers.signIn`, pass these as OAuth scopes in the
-second argument, not as data-exchange permissions. Pass a long access token
+second argument, not as data-exchange permissions. Pass an OAuth access token
 explicitly outside a signed-in browser session.
 
 ```ts
@@ -91,6 +89,12 @@ const note = await notes.createNote(
 await notes.updateNote(note.id, { title: 'Morning reflection' }, accessToken);
 ```
 
+For the unchanged SDK session, a Notes collection 403 removes only its local
+`read_notes` grant and notifies mounted providers to discard private Notes. A
+collection 401 reports authentication failure without removing that grant.
+Version-preflight failures and explicit tokens belonging to another session never
+revoke the stored grant.
+
 Keep the filters unchanged when paging. A page can be empty and still have a
 next token. Generate a UUID for each new note and reuse it if you retry that
 create. For updates, omit fields to keep their values or pass `null` to clear
@@ -109,15 +113,18 @@ creating, updating, or deleting a colored note attached to a passage.
 
 `AudioBiblesClient` reads the Audio Bibles API at `/v1/audio-bibles`.
 It works signed out. When a user is signed in, their token goes along for
-request telemetry only; the server decides what the app may play. Pass recording
-ids and page tokens back unchanged, and keep `bible_id` and `language_ranges` the
-same on every page.
-An id can differ between listings, so do not store it as a stable key.
+request telemetry only; the server decides what the app may play.
+
+Save `recording.stable_id` to remember a listener's choice. To find it again,
+call `audio.getAudioBibles({ stable_ids: [savedId] })` with up to 50 saved IDs.
+Use the returned `recording.id` for playback because it can change between listings.
+Keep all filters the same across pages and pass page tokens back unchanged.
 
 ```ts
 import { ApiClient, AudioBiblesClient } from '@youversion/platform-core';
 
 const audio = new AudioBiblesClient(new ApiClient({ appKey: 'YOUR_APP_KEY' }));
+const audioElement = new Audio(); // Browser playback
 
 const page = await audio.getAudioBibles({ language_ranges: ['en'], page_size: 10 });
 const [recording] = page.data; // An empty page means no recording matches.
@@ -310,12 +317,11 @@ your page. On a server, HTML transformation requires the optional `jsdom` peer
 dependency.
 
 ## Documentation and API Reference
-
-- [developers.youversion.com/sdks/typescript](https://developers.youversion.com/sdks/typescript)
+* [developers.youversion.com/sdks/typescript](https://developers.youversion.com/sdks/typescript)
 
 ## License
 
-This SDK is licensed under [Apache 2.0](./LICENSE).
+This SDK is licensed under [Apache 2.0](./LICENSE). 
 
-Licensing information for the Bible versions is available
+Licensing information for the Bible versions is available 
 at the [YouVersion Platform](https://platform.youversion.com/) site.

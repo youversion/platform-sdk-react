@@ -16,8 +16,8 @@ Rewrite `useApiData` on TanStack Query v5, exact-pinned (`5.101.4`, no caret) as
 
 ## Hook implementation
 
-New data hooks call `useApiData([...useQueryKeyBase(), '<hookName>', ...params], fetchFn)`.
-Use serializable key segments, without class instances. Account-scoped hooks append
+New data hooks call `useApiData(queryKey, fetchFn)`. Include `useQueryKeyBase()`
+and use serializable key segments, without class instances. Account-scoped hooks include
 `useUserScope()`, pass `keepPreviousData: false`, and disable the query when the
 scope is `null`.
 
@@ -48,22 +48,56 @@ shows its data immediately and waits for catalog revalidation before requesting
 chapters with current IDs. A catalog refresh replaces reads using retired IDs
 without invalidating every unchanged narrator.
 
-The cache is memory-only. `refetch` performs exact query invalidation. Highlight
-writes stay outside this read layer, owned by the highlights machine, and refresh
-via `refetch` after the write. Reader Notes saves also use `refetch` to refresh the
-displayed chapter's highlights.
+## Refresh after writes
 
-Highlight refetch also restarts an active initial read when it has no cached
-result. That read may have started before the write and could return outdated
-data; the restart fetches the post-write state. Settled cached data stays visible
-during revalidation. Other read hooks retain exact invalidation without this
-initial-read restart.
+The cache is memory-only. The caller that coordinates a write refreshes affected
+reads after success, once per batch even if only some writes succeeded. A rejected
+write alone does not require a refresh. If the outcome is uncertain, follow the
+operation's recovery contract. Never insert a write response into a cached list:
+it cannot establish the complete, filtered result. Record exceptions here with
+the reason a fresh read cannot meet the requirement.
+
+The highlights machine calls `refetch` for an exact key. For a verified account,
+`useRefreshAfterNoteMutation` refreshes active chapter Notes and Highlights after
+create, update or delete and marks inactive matches stale. Callers using unverified
+tokens own their refresh. Match the provider configuration and account captured
+for the write. Other headers, locales and version filters revalidate on next mount.
+Derive prefixes and predicates from the read's key definition (`chapterNotesKey`
+for Notes). Only that definition should interpret tuple positions or serialized
+segments. Where callers rely on stable callbacks, preserve identity across
+unrelated renders while tracking changes to the account and configuration.
+
+Invalidation can reuse an initial read started before the write. `refreshQueries`
+cancels and restarts affected active reads without cached data when requested
+by Highlights and chapter Notes. Keep settled data visible during revalidation
+and publish only complete paginated Notes snapshots.
+
+## Failed reads and access loss
+
+On a Notes read 401 or 403, discard the failed snapshot. Keep the actual error
+for enabled readers until retry and evict inactive failed queries. An empty list
+means a successful read with no results. A collection 401 leaves the grant intact
+and triggers no automatic token refresh or retry. A later read can recover.
+
+Each provider owns a separate client and subscribes to core's
+`subscribeToAuthSessionChanges` through `subscribeToChapterNotesRevocation`.
+When an account loses `read_notes`, every provider cancels its pending Notes reads,
+hides mounted data and evicts inactive Notes for that account across all partitions.
+A reader disabled by a grant change returns `data: null` and `error: null`;
+it may never have made a failed request.
+
+Core retains an authorization identity on the stored OAuth binding so a delayed
+403 cannot revoke a newer grant. Notes cache keys do not use that identity, and
+token rotation does not separately refresh Notes. Historical
+storage events still clear snapshots and cancel pending reads even if the grant
+has already been restored by the time those events arrive.
 
 ## Why
 
 - **Direct dep, not peer.** A peer would push an infrastructure choice onto every consumer and invite version skew against our compat mapping. Exact pin: the mapping (`isPending`, masking, invalidation) is version-sensitive, and the repo's 3-day `minimumReleaseAge` makes floating ranges a supply-chain surface.
 - **Private client.** Exposing the client (or accepting the host's) makes our query keys public API and lets a host's defaults (retries, persisters) rewrite our semantics. Cost accepted: an app already using TanStack Query carries a second client and cache copy — bounded, memory-only. The provider also does not render TanStack's `QueryClientProvider`: when the host's own `@tanstack/react-query` import resolves to the copy this package pins, that provider would shadow the host's client for every host component rendered inside the SDK tree. The client travels on a package-private context instead and reaches `useQuery`/`useQueries` as an explicit argument, so TanStack's context is never touched in either direction.
 - **User-scoped keys, not imperative clearing.** With the user id in the key, serving one account's rows to another is structurally impossible and switch-back restores the previous account's cache instantly. Clearing on auth transitions had to be remembered at every transition; keys cannot be forgotten. The guarantee needs the `null` scope to hold: `'anon'` as a fallback for *unidentified* accounts would put two of them in one entry, which is the leak the keys exist to prevent. Not fetching is the safe answer — `useHighlights` is public and defaults to `enabled: true`, so it cannot rely on callers gating on a resolved profile.
+- **Notes access revocation is a narrow exception to key-only isolation.** Account-scoped keys prevent one account from reading another account's Notes. They cannot represent the same account losing `read_notes`. Removing that account's Notes queries on access loss is required to stop showing its private data; it supplements, rather than replaces, account-scoped keys. A definitive Notes collection 403 removes only the local read grant for the unchanged SDK session, so every provider observes the revocation. Bible-version preflight failures do not remove the grant. The read captures its authorization before preflight and rechecks the live binding before a scope-only write, so an older denial cannot rewrite credentials or revoke a newer grant.
 - **`retry: false`.** The pre-TQ layer never retried; TQ's default (3 retries with backoff) would delay error surfacing behind partner-visible repeat traffic.
 - **`networkMode: 'always'`.** Hooks promise to attempt the request and report a transport failure as `error`. TQ's default pauses a fetch whenever the browser reports offline, which strands a first load at `loading: true` forever and, after a key change, leaves the previous key's data on screen with `loading: false` and no error — the reader would render the last chapter as though it were the requested one. The browser's offline signal is a hint, not a verdict; the request itself is the authority.
 - **`refetchOnWindowFocus: false`.** TQ revalidates every mounted query when the tab regains focus; the pre-TQ layer did not, and a mounted reader holds several queries at once (version, books, chapter, highlights). For Bible content — which does not change while the reader is open — that is net-new partner-visible traffic buying nothing. Mount, key change, and `refetch` still revalidate, which is every point where staleness is actually reachable. Chosen over a blanket `staleTime`, which would also suppress revalidation on mount and re-enable and so weaken the cache contract below the pre-TQ layer's freshness.

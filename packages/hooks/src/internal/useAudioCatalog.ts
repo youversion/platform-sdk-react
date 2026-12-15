@@ -99,7 +99,7 @@ export function useAudioCatalog(
   }, [keyBase, scope, versionId, catalogInstanceId]);
   const catalog = useApiData<AudioCatalogEntry[]>(
     catalogKey,
-    async (discard) => {
+    async (_context, discard) => {
       try {
         if (isVersionIdDecidablyUnusable(versionId)) throwUnusableBibleVersion();
         if (getVersionFilterSnapshot().permittedLanguageTags !== undefined) {

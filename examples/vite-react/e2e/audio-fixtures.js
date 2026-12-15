@@ -17,6 +17,7 @@ export function bibleVersion(
 export function catalogRow(id, overrides = {}) {
   return {
     id,
+    stable_id: `stable-${id}`,
     title: id,
     has_timings: true,
     copyright: null,
