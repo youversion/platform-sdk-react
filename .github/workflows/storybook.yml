@@ -10,13 +10,13 @@ on:
       - '.github/workflows/storybook.yml'
       - 'pnpm-lock.yaml'
 
+permissions:
+  contents: read
+
 jobs:
   integration-tests:
     name: Integration Tests
     runs-on: ubuntu-24.04
-    env:
-      STORYBOOK_YOUVERSION_APP_KEY: ${{ secrets.STORYBOOK_YOUVERSION_APP_KEY }}
-      STORYBOOK_AUTH_REDIRECT_URL: ${{ secrets.STORYBOOK_AUTH_REDIRECT_URL }}
     steps:
       - uses: actions/checkout@v5
 
@@ -48,6 +48,7 @@ jobs:
           YVP_APP_KEY: ${{ secrets.YVP_APP_KEY }}
           STORYBOOK_YOUVERSION_API_HOST: ${{ secrets.YVP_API_HOST }}
           STORYBOOK_YOUVERSION_APP_KEY: ${{ secrets.STORYBOOK_YOUVERSION_APP_KEY }}
+          STORYBOOK_AUTH_REDIRECT_URL: ${{ secrets.STORYBOOK_AUTH_REDIRECT_URL }}
 
   shadow-browser-tests:
     name: Shadow DOM (${{ matrix.browser }})
@@ -60,8 +61,6 @@ jobs:
         browser: [firefox, webkit]
     env:
       VITEST_BROWSER: ${{ matrix.browser }}
-      STORYBOOK_YOUVERSION_APP_KEY: ${{ secrets.STORYBOOK_YOUVERSION_APP_KEY }}
-      STORYBOOK_AUTH_REDIRECT_URL: ${{ secrets.STORYBOOK_AUTH_REDIRECT_URL }}
     steps:
       - uses: actions/checkout@v5
 
@@ -82,3 +81,5 @@ jobs:
         run: cd packages/ui && pnpm run test:shadow-browser
         env:
           HOME: /root
+          STORYBOOK_YOUVERSION_APP_KEY: ${{ secrets.STORYBOOK_YOUVERSION_APP_KEY }}
+          STORYBOOK_AUTH_REDIRECT_URL: ${{ secrets.STORYBOOK_AUTH_REDIRECT_URL }}
