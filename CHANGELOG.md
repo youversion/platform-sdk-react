@@ -10,6 +10,94 @@ affected.
 Generated from the per-package changelogs by `scripts/build-root-changelog.mjs` — edit those,
 or the changeset, rather than this file.
 
+## 3.3.0
+
+### Minor Changes
+
+- _(all packages)_ 4509e4c: Show saved Notes behind verse numbers and in a drawer with passage, visibility,
+  localized age, color, and expandable six-line previews. Indicator backgrounds use
+  25% gray over highlights and 55% blue otherwise, with contrasting verse-number
+  text and semantic theme tokens. Standalone `BibleTextView` callers can handle
+  Notes indicators with `onNoteIndicatorPress`.
+
+  Existing `getVerseIndicator` marks now fill the verse-number background instead
+  of appearing as dots below it. Custom backgrounds should contrast with the text.
+  The `[data-slot="verse-indicator-mark"]` element is now a sibling of the indicator
+  button; hosts querying it inside the button must query the parent instead.
+
+  Add `useChapterNotes` and `UseChapterNotesOptions`. Successful `useCreateNote`
+  and `useUpdateNote` calls refresh chapter Notes and highlights for the verified
+  signed-in account, preserving settled data and restarting pending reads. Callers
+  can remove manual `refetch()` for those account/provider reads; explicit
+  unverified tokens still need host-owned refresh. Empty page tokens end pagination.
+  Skip chapter Notes reads when neither built-in markers nor Save/history can
+  show them, retaining reads for an already-open Notes view.
+
+  A Notes collection 403 for the matching request app, host, and current session
+  removes only the local `read_notes` grant and clears private Notes across providers.
+  Preserve credentials, other permissions, and newer grants. A collection 401 hides
+  the failed snapshot and surfaces the error without removing access or automatically
+  refreshing and retrying. Expose auth-session change subscriptions; scope-only
+  changes in another tab preserve completed OAuth draft recovery. Normal token
+  refresh preserves current grants when its response omits scopes.
+
+  Keep one swatch per color with existing colors checked. Tapping a checked color
+  clears it, including mixed selections. Clearing the last color closes the
+  selection; reselect the verses to apply a different color. Deprecate the unused
+  `VerseActionPopover.selectedVerses` and `highlightedVerses` props in favor of
+  `activeHighlights`, and make them optional.
+
+  Add `VerseActionPopover.savedNoteCount` with a localized accessible description.
+  The Save composer retains history, caps editing at three lines, scrolls, and
+  disables Save until a draft changes. Give color toggles stable localized names
+  and mixed states, preserving editor focus when clearing a custom color. Include
+  padding in shared dialog widths so they fit narrow viewports. Use distinct
+  localized minute/month ages and localized weeks, months, and years for older Notes.
+
+  Controlled composer colors use host highlight callbacks and wait for prop updates;
+  Notes writes omit color in this mode. Preserve untouched inherited colors during
+  uncertain-create recovery, and omit clears when there was no highlight to remove.
+
+- _(all packages)_ 2cc2375: Edit or delete saved notes from the Bible Reader. Updates preserve the saved passage
+  and send only changed fields in ordinary saves. After an uncertain PATCH, a retry
+  can send a reverted field to reconcile its value on the server. The existing
+  discard confirmation also applies when editing a saved note. Confirm before
+  replacing a draft or deleting a saved note.
+
+  Removing a note color sends an explicit clear when the Reader manages highlights.
+  Readers with host-controlled highlights continue to emit highlight intents.
+
+  Clear the initiating verse selection when signing out while editing a saved note
+  that covers a wider passage.
+
+  With built-in sign-in, readers with `read_notes` can use Edit and Delete to
+  request `write_notes` before saving or deleting a note.
+
+  Export `useDeleteNote` from the supported hooks entry. Successful deletions refresh
+  matching chapter Notes and highlights. With the matching stored write token and
+  provider cache, a DELETE 404 also resolves and refreshes because the note is
+  already absent for the account. Transport and server failures stay retryable.
+  With the same account scope, `useUpdateNote` refreshes notes and highlights
+  when the PATCH returns `404` and still rejects the update.
+
+  If replaying a note create returns 404 after the note was deleted, keep the draft
+  and use a fresh request ID on the next Save. Core's HTTP status helper can filter
+  by uppercase request method so a failed lookup cannot reset a pending create.
+
+### Patch Changes
+
+- _(@youversion/platform-core, @youversion/platform-react-ui)_ 96f9f57: Reduce layout shift while SDK components load. `BibleCard` and `VerseOfTheDay` reserve the height of a typical verse (and Verse of the Day its copyright line) while the passage loads, `BibleCard`'s version button and the Reader's book title keep their loaded size, and Inter and Untitled Serif now have metric-matched local fallbacks so text does not move when the web fonts arrive. If Untitled Serif fails to load, its fallback is removed so Source Serif 4 renders.
+
+  `BibleCard` and `VerseOfTheDay` also hold up with long references, abbreviations, and copyright text: nothing leaves the card at narrow widths or 200% zoom, and right-to-left references keep the version abbreviation after the reference. A `BibleCard` copyright longer than about four lines beside the logo now spans the card with the logo underneath. Scripture in cards can be long-pressed to select and copy, buttons respond to touch without the double-tap delay and press down on touch, and button and popover motion uses exact properties, a strong ease-out, and honors reduced motion.
+
+- _(@youversion/platform-react-ui)_ f55b083: Sync localization from platform-localization (3d77c7d): add Finnish (fi), Hungarian (hu), Japanese (ja); update 223 keys in af, ar, cs, cy, de, es, fr, ig, it, ko, nl, no, pt, ro, ru, sr, sv, tr, uk, vi, zh.
+
+- _(@youversion/platform-react-ui)_ 93d58fb: Sync localization from platform-localization (5f97d55): update 6 keys in en.
+
+- _(@youversion/platform-react-ui)_ b782d58: Sync localization from platform-localization (b05e4ad): update 1 keys in en.
+
+- _(@youversion/platform-react-ui)_ b6aa204: Sync localization from platform-localization (e1ea8f3): update 3 keys in en.
+
 ## 3.2.0
 
 ### Minor Changes

@@ -29,10 +29,10 @@ export class DataExchangeClient {
   /**
    * Reads the auth token from the argument or the ambient platform
    * configuration, mirroring {@link HighlightsClient}. Server-side callers
-   * (no `localStorage`) must pass `lat` explicitly.
+   * (no `localStorage`) must pass `accessToken` explicitly.
    */
-  private getAuthToken(lat?: string): string {
-    return resolveAuthToken(lat, 'requesting a data exchange');
+  private getAuthToken(accessToken?: string): string {
+    return resolveAuthToken(accessToken, 'requesting a data exchange');
   }
 
   /**
@@ -42,11 +42,14 @@ export class DataExchangeClient {
    * `Authorization: Bearer <accessToken>` and body
    * `{"requested_permissions": [...]}`. Expects `201 { "token": "..." }`.
    *
+   * @param permissions - Permissions to request from the user.
+   * @param accessToken - The signed-in user's OAuth access token. If omitted, the SDK uses
+   *   the token it stored during browser sign-in.
    * @throws when no app key or access token is available, or the server
    *   responds with a non-2xx status (401 = not permitted), or the response
    *   fails schema validation.
    */
-  async updateToken(permissions: string[], lat?: string): Promise<string> {
+  async updateToken(permissions: string[], accessToken?: string): Promise<string> {
     const appKey = this.client.config.appKey;
     if (!appKey) {
       throw new Error('App key is required to request a data exchange token.');
@@ -56,7 +59,7 @@ export class DataExchangeClient {
       `/data-exchange/token`,
       { requested_permissions: permissions },
       { 'app-key': appKey },
-      { Authorization: `Bearer ${this.getAuthToken(lat)}` },
+      { Authorization: `Bearer ${this.getAuthToken(accessToken)}` },
     );
 
     const parsed = DataExchangeTokenResponseSchema.safeParse(response);

@@ -28,6 +28,10 @@ For local verification prerequisites and focused commands, follow
 - Does the code follow the monorepo structure and package boundaries?
 - Are TypeScript types properly defined and avoiding `any` types?
 
+### Design Size and Decisions
+- Does the diff follow the applicable [architecture decisions](./adr/README.md), or document a change or exception in this PR?
+- If the change duplicates state, adds manual synchronization or repeatedly fixes the same race, could one owner enforce the invariant? Propose a simpler design only when you can name what it removes and how it preserves required behavior.
+
 ### Security Assessment
 - Do the changes introduce any security vulnerabilities or risks?
 - Are user inputs properly validated and sanitized?
@@ -73,6 +77,7 @@ For local verification prerequisites and focused commands, follow
 - Is error handling comprehensive and user-friendly?
 - Are all promised features fully implemented and working?
 - Do changes work across all supported browsers?
+- Does the description follow [the PR template](../.github/pull_request_template.md), with current verification and before/after evidence for visible UI changes only?
 
 ### Testing and Documentation
 - Are appropriate tests included for new functionality (using Vitest)?
@@ -80,7 +85,7 @@ For local verification prerequisites and focused commands, follow
 - Do existing tests still pass?
 - Is the code self-documenting with clear variable and function names?
 - Are complex logic sections properly commented?
-- Are API changes documented with proper TypeScript JSDoc?
+- Does the JSDoc match the public behavior, including new side effects such as automatic refetches?
 - Are breaking changes clearly identified in changesets?
 - Is test coverage maintained or improved?
 
