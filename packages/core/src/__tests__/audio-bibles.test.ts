@@ -46,7 +46,7 @@ function createClient() {
   );
 }
 
-describe('AudioBiblesClient.getAudioBibles', () => {
+describe('AudioBiblesClient', () => {
   it('walks pages in server order, keeping bible_id and passing tokens unchanged', async () => {
     const requests: URL[] = [];
     server.use(
@@ -167,9 +167,7 @@ describe('AudioBiblesClient.getAudioBibles', () => {
       'Unexpected audio Bibles API response',
     );
   });
-});
 
-describe('AudioBiblesClient auth', () => {
   function captureAuthorization() {
     const seen: (string | null)[] = [];
     server.use(
@@ -215,9 +213,7 @@ describe('AudioBiblesClient auth', () => {
       YouVersionPlatformConfiguration.saveAuthData(null, null, null);
     }
   });
-});
 
-describe('AudioBiblesClient recording routes', () => {
   it('encodes the opaque id once and returns metadata, index, books, and chapters', async () => {
     const paths: string[] = [];
     const book = { id: 'JHN', title: 'John', full_title: 'John', canon: 'new_testament' };
@@ -272,9 +268,7 @@ describe('AudioBiblesClient recording routes', () => {
     await expect(client.getChapter('r', 'JHN', '')).rejects.toThrow('Chapter ID');
     await expect(client.getBook('r', 'JOHN')).rejects.toThrow('Book ID');
   });
-});
 
-describe('AudioBiblesClient.getChapter', () => {
   const chapterUrl = `${base}/:id/books/:book/chapters/:chapter`;
 
   it('returns sources as issued and ordered timings with offset zero and combined ids', async () => {
