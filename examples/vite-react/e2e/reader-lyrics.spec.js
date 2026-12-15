@@ -16,7 +16,7 @@ async function openLyrics(
       id === 'ACT' ? { id: 'INTRO', title: 'Introduction', passage_id: 'ACT.INTRO' } : undefined,
     chapters: ['1', '2'].map((number) => ({
       id: number,
-      title: number,
+      title: id === 'ACT' && number === '1' ? 'One' : number,
       passage_id: id + '.' + number,
     })),
   }));
@@ -221,7 +221,9 @@ test('keeps chapter controls during rapid navigation and continues across books 
   );
   delayedChapterResponse.resolve();
   await (await settled).finished();
-  await expect(dialog.getByRole('heading')).toHaveText('ACT INTRO');
+  await expect(dialog.getByRole('heading')).toHaveText('ACT Introduction');
+  await expect(dialog).toHaveAccessibleName('ACT Introduction');
+  await expect(dialog.getByRole('region', { name: 'ACT Introduction' })).toBeVisible();
   await expect(dialog.getByRole('slider')).toHaveValue('0');
   await expect(play).toBeVisible();
   await play.click();
@@ -239,7 +241,7 @@ test('keeps chapter controls during rapid navigation and continues across books 
   }
   await finish('JHN.2');
   await finish('ACT.INTRO');
-  await expect(dialog.getByRole('heading')).toHaveText('ACT 1');
+  await expect(dialog.getByRole('heading')).toHaveText('ACT One');
   await expect(dialog.getByRole('slider')).toBeEnabled();
   await button('Pause').click();
   await dialog.getByRole('slider').fill('0');
@@ -290,7 +292,7 @@ test('seeking to the end before metadata arrives keeps the narrator through comp
   await expect(dialog.getByRole('slider')).toBeEnabled();
   await dialog.getByRole('slider').press('End');
   await play.click();
-  await expect(dialog.getByRole('heading')).toHaveText('ACT INTRO');
+  await expect(dialog.getByRole('heading')).toHaveText('ACT Introduction');
   await expect(dialog.getByRole('combobox', { name: 'Switch Narrator' })).toHaveValue('Listener');
 });
 
@@ -418,4 +420,50 @@ test('retries a failed text request independently of audio', async ({ page }) =>
   await dialog.getByRole('button', { name: 'Retry' }).click();
   await expect(dialog).toContainText('JHN.2');
   await expect(dialog.getByRole('alert')).toHaveCount(0);
+});
+
+test.describe('Arabic interface', () => {
+  test.use({ locale: 'ar' });
+
+  test('mirrors Lyrics controls and progress while preserving navigation order', async ({
+    page,
+  }) => {
+    const { dialog, button } = await openLyrics(page);
+    await button('Pause').click();
+    const slider = dialog.getByRole('slider');
+    await slider.fill('9');
+    const previous = dialog.getByRole('button', { name: 'الإصحاح السابق' });
+    const next = dialog.getByRole('button', { name: 'الإصحاح التالي' });
+    const previousVerse = button('Previous verse');
+    const nextVerse = button('Next verse');
+    const center = async (locator) => {
+      const box = await locator.boundingBox();
+      return box.x + box.width / 2;
+    };
+    await expect(dialog).toHaveCSS('direction', 'rtl');
+    expect(await center(previous)).toBeGreaterThan(await center(next));
+    expect(await center(previousVerse)).toBeGreaterThan(await center(nextVerse));
+    for (const control of [previous, previousVerse, nextVerse, next]) {
+      expect(await control.locator('svg').evaluate((svg) => svg.getScreenCTM().a)).toBeLessThan(0);
+    }
+    const speed = dialog.getByRole('combobox', { name: 'Playback speed' });
+    const timer = dialog.getByRole('combobox', { name: 'Sleep Timer' });
+    expect(await center(speed)).toBeGreaterThan(await center(slider));
+    expect(await center(timer)).toBeLessThan(await center(slider));
+    await expect(slider).toHaveCSS('direction', 'rtl');
+    await expect(slider).toHaveCSS('--yv-track', /to left/);
+    const track = await slider.boundingBox();
+    const verse = dialog.getByText('الآية 4', { exact: true });
+    await expect(verse).toBeVisible();
+    // Nine seconds into the twelve-second recording is near the left quarter in RTL.
+    expect(Math.abs((await center(verse)) - (track.x + track.width / 4))).toBeLessThan(8);
+    await previousVerse.click();
+    await expect(dialog.getByRole('region')).toContainText('Second JHN.1');
+    await nextVerse.click();
+    await expect(dialog.getByRole('region')).toContainText('Fourth JHN.1');
+    await next.click();
+    await expect(dialog).toHaveAccessibleName('JHN 2');
+    await previous.click();
+    await expect(dialog).toHaveAccessibleName('JHN 1');
+  });
 });

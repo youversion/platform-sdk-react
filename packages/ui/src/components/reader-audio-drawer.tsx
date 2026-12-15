@@ -11,6 +11,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import type { AudioBibleRecording } from '@youversion/platform-react-hooks';
 import i18n from '@/i18n';
+import { useInterfaceDirection } from '@/lib/direction';
 import { cn } from '@/lib/utils';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dialog';
@@ -76,6 +77,7 @@ function TransportButton({
       type="button"
       size="icon"
       variant="ghost"
+      className="yv:rtl:[&_svg]:-scale-x-100"
       aria-label={label}
       disabled={!onClick}
       onClick={onClick}
@@ -94,6 +96,7 @@ function PlaybackProgress({
   seekToSeconds,
 }: Pick<AudioDrawerProps, 'clip' | 'activeVerseNumbers' | 'seekToSeconds'>) {
   const { t } = useTranslation(undefined, { i18n });
+  const rtl = useInterfaceDirection() === 'rtl';
   const position = useContext(PlaybackPositionContext);
   const duration = clip ? clip.end - clip.start : 0;
   const elapsed = clip ? Math.max(0, Math.min(duration, position - clip.start)) : 0;
@@ -112,7 +115,7 @@ function PlaybackProgress({
               className="yv:block yv:w-max yv:max-w-[calc(100%+6rem)] yv:truncate yv:rounded-full yv:bg-[var(--yv-lyrics-canvas)] yv:px-5 yv:py-1"
               style={{
                 // Allow the pill to extend over the clocks while the pointer stays on the thumb.
-                transform: `translateX(clamp(-3rem, calc(${playedPercent}cqi - 50%), calc(100cqi + 3rem - 100%)))`,
+                transform: `translateX(calc(${rtl ? -1 : 1} * clamp(-3rem, calc(${playedPercent}cqi - 50%), calc(100cqi + 3rem - 100%))))`,
               }}
             >
               {activeVerseNumbers.length === 1
@@ -123,7 +126,7 @@ function PlaybackProgress({
             </span>
             <span
               aria-hidden="true"
-              className="yv:absolute yv:bottom-0 yv:size-1.5 yv:-translate-x-1/2 yv:translate-y-1/2 yv:rotate-45 yv:bg-[var(--yv-lyrics-canvas)]"
+              className="yv:absolute yv:bottom-0 yv:size-1.5 yv:-translate-x-1/2 yv:rtl:translate-x-1/2 yv:translate-y-1/2 yv:rotate-45 yv:bg-[var(--yv-lyrics-canvas)]"
               style={{ insetInlineStart: trackStyle['--yv-played'] }}
             />
           </div>
@@ -140,7 +143,10 @@ function PlaybackProgress({
           className={cn(
             'yv:block yv:h-9 yv:w-full yv:cursor-pointer yv:appearance-none yv:bg-transparent yv:text-foreground yv:forced-colors:appearance-auto',
             'yv:peer yv:focus-visible:outline-hidden',
-            'yv:[--yv-played:0%] yv:[--yv-track:linear-gradient(to_right,currentColor_var(--yv-played),transparent_var(--yv-played))]',
+            'yv:[--yv-played:0%]',
+            rtl
+              ? 'yv:[--yv-track:linear-gradient(to_left,currentColor_var(--yv-played),transparent_var(--yv-played))]'
+              : 'yv:[--yv-track:linear-gradient(to_right,currentColor_var(--yv-played),transparent_var(--yv-played))]',
             'yv:[&::-webkit-slider-runnable-track]:h-1 yv:[&::-webkit-slider-runnable-track]:rounded-full yv:[&::-webkit-slider-runnable-track]:bg-foreground/20 yv:[&::-webkit-slider-runnable-track]:bg-[image:var(--yv-track)]',
             'yv:[&::-webkit-slider-thumb]:-mt-1.5 yv:[&::-webkit-slider-thumb]:size-4 yv:[&::-webkit-slider-thumb]:appearance-none yv:[&::-webkit-slider-thumb]:rounded-full yv:[&::-webkit-slider-thumb]:bg-foreground yv:[&::-webkit-slider-thumb]:shadow-sm',
             'yv:[&::-moz-range-track]:h-1 yv:[&::-moz-range-track]:rounded-full yv:[&::-moz-range-track]:bg-foreground/20 yv:[&::-moz-range-track]:bg-[image:var(--yv-track)]',
@@ -268,10 +274,7 @@ export const AudioDrawer = memo(function AudioDrawer({
       </div>
       {!isCollapsed && (
         <>
-          <div
-            dir="ltr"
-            className="yv:mx-auto yv:mt-6 yv:short:mt-1 yv:flex yv:max-w-[17.25rem] yv:gap-1 yv:items-center yv:justify-between"
-          >
+          <div className="yv:mx-auto yv:mt-6 yv:short:mt-1 yv:flex yv:max-w-[17.25rem] yv:gap-1 yv:items-center yv:justify-between">
             {isWholeChapter && (
               <TransportButton
                 label={t('previousChapterAriaLabel')}
@@ -302,7 +305,7 @@ export const AudioDrawer = memo(function AudioDrawer({
               />
             )}
           </div>
-          <div className="yv:mt-2 yv:pt-5 yv:text-[11px] yv:font-medium yv:tabular-nums" dir="ltr">
+          <div className="yv:mt-2 yv:pt-5 yv:text-[11px] yv:font-medium yv:tabular-nums">
             <div className="yv:flex yv:items-center yv:gap-2">
               <label className={cn(playbackSelectorClasses, 'yv:font-bold')}>
                 {playbackRate}×

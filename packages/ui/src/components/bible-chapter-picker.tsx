@@ -2,6 +2,7 @@
 
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
+import { getChapterLabel } from '@/lib/chapter-label';
 import { YvComponentStyles } from '@/lib/yv-styles-components';
 import {
   cloneElement,
@@ -354,11 +355,7 @@ function Trigger({ asChild = true, children, ...props }: TriggerProps) {
   const theme = background || providerTheme;
 
   const currentBook = books?.data?.find((bookItem) => bookItem.id === book);
-  let chapterLabel: string =
-    currentBook?.chapters?.find((ch) => ch.id === chapter)?.title || chapter;
-  if (!!currentBook?.intro && chapter === currentBook.intro.id) {
-    chapterLabel = currentBook.intro.title;
-  }
+  const chapterLabel = getChapterLabel(currentBook, chapter);
   const buttonContent = loading ? (
     t('loadingEllipsis')
   ) : (

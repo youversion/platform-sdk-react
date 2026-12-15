@@ -11,6 +11,7 @@ import {
   type AudioBibleSelection,
 } from '@youversion/platform-react-hooks';
 import i18n from '@/i18n';
+import { getChapterLabel } from '@/lib/chapter-label';
 import { canPlayHls, createClipPlayback, seekToleranceSeconds } from '@/lib/clip-playback';
 import { useResolvedScriptureDirection } from '@/lib/scripture-direction';
 import { extractLyricsLines } from '@/lib/verse-text';
@@ -186,8 +187,8 @@ function Lyrics({
   const [playbackPositionSeconds, setPlaybackPositionSeconds] = useState(clip?.start ?? 0);
   const audioElementRef = useRef<HTMLAudioElement>(null);
   const { previousChapter, nextChapter, chapterTitle } = useMemo(() => {
-    const chapterTitle =
-      (booksData.find((bookMetadata) => bookMetadata.id === book)?.title ?? book) + ' ' + chapter;
+    const bookData = booksData.find((entry) => entry.id === book);
+    const chapterTitle = (bookData?.title ?? book) + ' ' + getChapterLabel(bookData, chapter);
     const canNavigate = isWholeChapter && !booksLoading;
     return {
       previousChapter: canNavigate
