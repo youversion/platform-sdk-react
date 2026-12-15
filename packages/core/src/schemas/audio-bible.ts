@@ -12,6 +12,8 @@ export const AudioBibleSchema = object({
    * do not use it as a stable key.
    */
   id: z.string(),
+  /** Durable recording key. Save this for `stable_ids` lookups, and use `id` for playback. */
+  stable_id: z.string(),
   /** Title of the recording, for example `The Listener’s Bible®: NIV Edition`. */
   title: z.string(),
   /** True when several voices read the recording as a drama. */
@@ -145,14 +147,24 @@ export const GetAudioBiblesOptionsSchema = object({
         .check(z.minLength(1, 'Pass at least one language range, or omit language_ranges')),
     ),
   ),
+  /** Match any of 1 to 50 saved `stable_id` values. Send the same set on every page. */
+  stable_ids: z.optional(
+    z.readonly(
+      z
+        .array(
+          z.string().check(z.regex(/^[A-Za-z0-9_-]{21}[AQgw]$/, 'Invalid stable recording ID')),
+        )
+        .check(z.minLength(1), z.maxLength(50)),
+    ),
+  ),
   /** Results per page, from 1 to 99. The API default is 25. May change between pages. */
   page_size: z.optional(
     z.int({ error: PAGE_SIZE_ERROR }).check(z.gte(1, PAGE_SIZE_ERROR), z.lte(99, PAGE_SIZE_ERROR)),
   ),
   /**
    * `next_page_token` from the previous page, passed unchanged. `null` and
-   * omission both request the first page. A token sent with a different
-   * `bible_id` or `language_ranges` than it was issued with fails with status 400.
+   * omission both request the first page. Changing any filter between pages
+   * fails with status 400.
    */
   page_token: z.optional(
     z.nullable(z.string().check(z.minLength(1, 'Page token must be a non-empty string'))),
