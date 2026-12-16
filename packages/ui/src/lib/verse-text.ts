@@ -2,10 +2,11 @@ import { stripVerseAnnotations } from './verse-html-utils';
 
 export function extractLyricsLines(content: string): { number: number; text: string }[] {
   const { body } = new DOMParser().parseFromString(content, 'text/html');
+  body.querySelectorAll('br').forEach((br) => br.replaceWith(' '));
   const wrappers = body.querySelectorAll('.yv-v[v]');
   // Audio-only editions can supply a publisher notice instead of numbered text.
   if (!wrappers.length) {
-    for (const block of body.querySelectorAll('br, p, div, li, h1, h2, h3')) {
+    for (const block of body.querySelectorAll('p, div, li, h1, h2, h3')) {
       block.before(' ');
       block.after(' ');
     }
