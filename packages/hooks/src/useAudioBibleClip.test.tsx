@@ -468,11 +468,16 @@ it('reports a chapter retry through the catalog and chapter stages only for a fa
   expect(result.current.loading).toBe(false);
 });
 
-it('keeps the same narrator during a listing rotation', async () => {
+it('keeps the same narrator when the recording ID, title and copyright change', async () => {
   const { getAudioBibles, getChapter } = stubAudioClient();
   const first = recording('a');
   const other = recording('other');
-  const rotated = { ...first, id: 'b' };
+  const rotated = {
+    ...first,
+    id: 'b',
+    title: 'Updated recording title',
+    copyright: 'Updated attribution',
+  };
   const verse = verseEight();
   const pending = Promise.withResolvers<AudioBibleChapter>();
   getAudioBibles
@@ -486,7 +491,7 @@ it('keeps the same narrator during a listing rotation', async () => {
   await view.findByText('a 3');
   view.rerender(twoClips);
   await waitFor(() => expect(getChapter).toHaveBeenCalledWith('b', 'GEN', '1'));
-  expect(view.getAllByText(/^[ab] 3/).length).toBeGreaterThan(0);
+  expect(view.getAllByText('a 3')).toHaveLength(2);
   pending.resolve(verse);
   await waitFor(() => expect(view.getAllByText('b 3')).toHaveLength(2));
   await act(async () => {

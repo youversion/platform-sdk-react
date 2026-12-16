@@ -142,6 +142,16 @@ export type UseAudioBibleClipOptions = {
 
 export type UseAudioBibleClipResult = UseQueryResult<ResolvedAudioBibleClip>;
 
+function isExcluded(
+  { recording, recordingKey }: AudioCatalogEntry,
+  exclusions: UseAudioBibleClipOptions['exclude'],
+): boolean {
+  if (!exclusions) return false;
+  return exclusions.some(
+    (item) => item.recordingId === recording.id || item.recordingKey === recordingKey,
+  );
+}
+
 /** Resolves a playable clip for a verse or verse range using the app's Audio Bible catalog. */
 export function useAudioBibleClip(
   { passageId, versionId }: AudioBibleReference,
@@ -162,12 +172,7 @@ export function useAudioBibleClip(
       catalog.data,
       { passageId, versionId },
       options.select,
-    ).filter(
-      ({ recording, recordingKey }) =>
-        !options.exclude?.some(
-          (item) => item.recordingId === recording.id || item.recordingKey === recordingKey,
-        ),
-    );
+    ).filter((candidate) => !isExcluded(candidate, options.exclude));
     return {
       candidates: selected,
       tokens: JSON.stringify(selected.map(({ recording }) => recording.id)),
