@@ -14,7 +14,7 @@ export type AudioBibleClip = Readonly<{
 }>;
 
 type Cue = { timing: AudioBibleTiming; verses: number[] };
-type RecordingClip = AudioBibleClip & { cues: Cue[] };
+export type RecordingClip = AudioBibleClip & { cues: Cue[] };
 
 function parseCue(timing: AudioBibleTiming, reference: UsfmReference): Cue | null {
   const { start_ms: start, end_ms: end } = timing;

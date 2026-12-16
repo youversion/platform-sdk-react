@@ -1,6 +1,7 @@
+import { onlineManager } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { AudioBible, AudioBibleChapter } from '@youversion/platform-core';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import {
   AUDIO_URL,
   audioChapter,
@@ -16,6 +17,46 @@ import { useAudioBibleClip, type AudioBibleSelection } from './useAudioBibleClip
 import { useAudioBibleRecordings } from './useAudioBibleRecordings';
 
 const options = { supportsHls: false };
+
+it.each([true, false])(
+  'keeps a playable fallback through retries and restores priority on success (loadAllRecordings: %s)',
+  async (loadAllRecordings) => {
+    const wasOnline = onlineManager.isOnline();
+    onTestFinished(() => onlineManager.setOnline(wasOnline));
+    onlineManager.setOnline(false);
+    const { getChapter } = stubCatalog('first', 'fallback');
+    const reconnect = Promise.withResolvers<AudioBibleChapter>();
+    const retry = Promise.withResolvers<AudioBibleChapter>();
+    getChapter
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockResolvedValueOnce(verseEight())
+      .mockReturnValueOnce(reconnect.promise)
+      .mockReturnValueOnce(retry.promise);
+    const { result } = renderHook(
+      () =>
+        useAudioBibleRecordings(
+          { versionId: 111, passageId: 'GEN.1' },
+          { ...options, loadAllRecordings },
+        ),
+      { wrapper: createYVWrapper() },
+    );
+    await waitFor(() => expect(result.current.data?.activeRecording.recording.id).toBe('fallback'));
+
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    expect(result.current.data?.activeRecording.recording.id).toBe('fallback');
+    reconnect.reject(new Error('Still offline'));
+    await waitFor(() => expect(result.current.error?.message).toBe('Still offline'));
+    expect(result.current.data?.activeRecording.recording.id).toBe('fallback');
+
+    act(() => result.current.refetch());
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    expect(result.current.data?.activeRecording.recording.id).toBe('fallback');
+    retry.resolve(verseEight());
+    await waitFor(() => expect(result.current.data?.activeRecording.recording.id).toBe('first'));
+    expect(requestedIds(getChapter)).toEqual(['first', 'fallback', 'first', 'first']);
+  },
+);
 
 it('offers the first eligible Reader choice before slower alternatives and restricts ranges to timed coverage', async () => {
   const { getAudioBibles, getChapter } = stubAudioClient();

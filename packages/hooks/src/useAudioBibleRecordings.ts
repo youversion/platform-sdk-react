@@ -18,14 +18,13 @@ import {
   selectRecordingCandidates,
   useAudioCatalog,
 } from './internal/useAudioCatalog';
-import { resolveRecordingClip } from './internal/audio-bible-clip';
+import { resolveRecordingClip, type RecordingClip } from './internal/audio-bible-clip';
 import { useHookOverride } from './useHookOverride';
 import type { UseQueryResult } from './useQueryResult';
 
-export type AudioBibleRecording = NonNullable<ReturnType<typeof resolveRecordingClip>> &
-  AudioCatalogEntry;
+export type AudioBibleRecording = RecordingClip & AudioCatalogEntry;
 
-type UseAudioBibleRecordingsOptions = {
+export type UseAudioBibleRecordingsOptions = {
   supportsHls: boolean;
   /** Load all candidates in parallel by default. Set false to stop at the first playable recording. */
   loadAllRecordings?: boolean;
@@ -36,6 +35,32 @@ type UseAudioBibleRecordingsOptions = {
   excludedRecordingKeys?: readonly string[];
 };
 
+export type UseAudioBibleRecordingsResult = UseQueryResult<{
+  activeRecording: AudioBibleRecording;
+  availableRecordings: AudioBibleRecording[];
+}>;
+
+function orderRecordingCandidates(
+  candidates: readonly AudioCatalogEntry[],
+  {
+    loadAllRecordings,
+    excludedRecordingKeys,
+    preferredRecordingKey,
+  }: Pick<
+    UseAudioBibleRecordingsOptions,
+    'loadAllRecordings' | 'excludedRecordingKeys' | 'preferredRecordingKey'
+  >,
+): readonly AudioCatalogEntry[] {
+  const included = excludedRecordingKeys?.length
+    ? candidates.filter(({ recordingKey }) => !excludedRecordingKeys.includes(recordingKey))
+    : candidates;
+  if (loadAllRecordings !== false || !preferredRecordingKey) return included;
+  const preferred = included.find(({ recordingKey }) => recordingKey === preferredRecordingKey);
+  return preferred
+    ? [preferred, ...included.filter((candidate) => candidate !== preferred)]
+    : included;
+}
+
 /**
  * Playable chapter or exact-range recordings in host order, as chapters become available.
  * Refetch retries failed reads. Without errors it refreshes the listing and rechecks
@@ -44,10 +69,7 @@ type UseAudioBibleRecordingsOptions = {
 export function useAudioBibleRecordings(
   { passageId, versionId }: AudioBibleReference,
   options: UseAudioBibleRecordingsOptions,
-): UseQueryResult<{
-  activeRecording: AudioBibleRecording;
-  availableRecordings: AudioBibleRecording[];
-}> {
+): UseAudioBibleRecordingsResult {
   const override = useHookOverride('useAudioBibleRecordings');
   const reference = useMemo(() => parseUsfmReferenceWithIntro(passageId), [passageId]);
   const queryClient = useInternalQueryClient();
@@ -72,25 +94,19 @@ export function useAudioBibleRecordings(
       ),
     [catalog.data, passageId, versionId, options.select, requiresTimings],
   );
-  const orderedCandidates = useMemo(() => {
-    const includedCandidates = excludedRecordingKeys?.length
-      ? candidates.filter(({ recordingKey }) => !excludedRecordingKeys.includes(recordingKey))
-      : candidates;
-    if (loadAllRecordings || !preferredRecordingKey) return includedCandidates;
-    const preferredCandidate = includedCandidates.find(
-      ({ recordingKey }) => recordingKey === preferredRecordingKey,
-    );
-    return preferredCandidate
-      ? [
-          preferredCandidate,
-          ...includedCandidates.filter((candidate) => candidate !== preferredCandidate),
-        ]
-      : includedCandidates;
-  }, [loadAllRecordings, candidates, excludedRecordingKeys, preferredRecordingKey]);
+  const orderedCandidates = useMemo(
+    () =>
+      orderRecordingCandidates(candidates, {
+        loadAllRecordings,
+        excludedRecordingKeys,
+        preferredRecordingKey,
+      }),
+    [loadAllRecordings, candidates, excludedRecordingKeys, preferredRecordingKey],
+  );
   const [queryLimit, setQueryLimit] = useState(1);
   // A slower narrator settling shouldn't reparse chapters already resolved for this passage.
   const resolveClipForChapter = useMemo(() => {
-    const clipCache = new WeakMap<AudioBibleChapter, ReturnType<typeof resolveRecordingClip>>();
+    const clipCache = new WeakMap<AudioBibleChapter, RecordingClip | null>();
     return (chapter: AudioBibleChapter) => {
       if (!reference) return null;
       const cached = clipCache.get(chapter);
@@ -100,10 +116,23 @@ export function useAudioBibleRecordings(
       return clip;
     };
   }, [reference, supportsHls]);
+  // Remember only the last choice. A retry can reuse it only if the current results still supply a clip.
+  const [lastChoice, setLastChoice] = useState<{
+    passageId: string;
+    versionId: number;
+    preferredRecordingKey: string | undefined;
+    recordingKey: string;
+  }>();
+  const fallbackKey =
+    lastChoice?.passageId === passageId &&
+    lastChoice.versionId === versionId &&
+    lastChoice.preferredRecordingKey === preferredRecordingKey
+      ? lastChoice.recordingKey
+      : undefined;
   const combineRecordingResults = useCallback(
     (results: QueryObserverResult<AudioBibleChapter | null>[]) => {
       const availableRecordings: AudioBibleRecording[] = [];
-      // A pending higher priority candidate blocks the initial choice only.
+      let retryingPriority = false;
       let awaitingPriorityRecording = false;
       let isRetrying = false;
       let activeRecording: AudioBibleRecording | undefined;
@@ -117,16 +146,21 @@ export function useAudioBibleRecordings(
         if (
           (result?.isPending || (result?.isFetching && !clip)) &&
           (!activeRecording || recordingKey === preferredRecordingKey)
-        )
-          awaitingPriorityRecording = true;
+        ) {
+          if (result.isFetched && fallbackKey) retryingPriority = true;
+          else awaitingPriorityRecording = true;
+        }
         if (!clip) continue;
         const choice = { ...clip, recording, recordingKey };
         availableRecordings.push(choice);
         if (recordingKey === preferredRecordingKey) {
           activeRecording = choice;
           awaitingPriorityRecording = false;
+          retryingPriority = false;
         } else activeRecording ??= choice;
       }
+      if (retryingPriority && activeRecording?.recordingKey !== fallbackKey)
+        awaitingPriorityRecording = true;
       const evaluatedResults = loadAllRecordings
         ? results
         : results.slice(0, checkedCandidateCount);
@@ -143,12 +177,18 @@ export function useAudioBibleRecordings(
           activeRecording && !awaitingPriorityRecording
             ? { activeRecording, availableRecordings }
             : null,
-        loading: awaitingPriorityRecording || isRetrying,
+        loading: awaitingPriorityRecording || retryingPriority || isRetrying,
         error: failure?.error ?? null,
         chapterRefetchers: chaptersToRefresh.map((result) => result.refetch),
       };
     },
-    [orderedCandidates, preferredRecordingKey, resolveClipForChapter, loadAllRecordings],
+    [
+      orderedCandidates,
+      preferredRecordingKey,
+      resolveClipForChapter,
+      loadAllRecordings,
+      fallbackKey,
+    ],
   );
   const requestedTokensByKey = useRef(new Map<string, string>());
   const chapterKey = useCallback(
@@ -204,6 +244,10 @@ export function useAudioBibleRecordings(
     { queries: recordingQueries, combine: combineRecordingResults },
     queryClient,
   );
+  const activeKey = recordingResult.data?.activeRecording.recordingKey;
+  if (activeKey && activeKey !== fallbackKey)
+    setLastChoice({ passageId, versionId, preferredRecordingKey, recordingKey: activeKey });
+  else if (!activeKey && lastChoice) setLastChoice(undefined);
   // Disabled queries are pending. Enable the next one only after earlier candidates miss.
   if (
     !loadAllRecordings &&
@@ -235,7 +279,8 @@ export function useAudioBibleRecordings(
     refetch() {
       // A chapter retry should not replace a healthy listing or interrupt another narrator.
       // Start catalog recovery first. Dependent reads await that request before using its IDs.
-      if (catalog.error || !recordingResult.error) catalog.refetch();
+      const shouldRefreshCatalog = Boolean(catalog.error) || !recordingResult.error;
+      if (shouldRefreshCatalog) catalog.refetch();
       for (const retry of recordingResult.chapterRefetchers) void retry();
     },
   };
