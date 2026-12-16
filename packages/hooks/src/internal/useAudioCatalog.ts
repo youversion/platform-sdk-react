@@ -8,16 +8,16 @@ import {
   throwUnusableBibleVersion,
   type AudioBible,
 } from '@youversion/platform-core';
-import type { AudioBibleSelection } from '../useAudioBibleClip';
+import type { AudioBibleReference, AudioBibleSelection } from '../audio-bible-selection';
 import { useApiData } from '../useApiData';
 import { useApiClient } from './useApiClient';
 import { useQueryKeyBase } from './useQueryKeyBase';
 
-export type AudioCatalogEntry = {
+export type AudioCatalogEntry = Readonly<{
   recording: AudioBible;
   /** Opaque narrator preference. Never use this as an API recording ID. */
   recordingKey: string;
-};
+}>;
 
 async function loadCatalog(
   client: AudioBiblesClient,
@@ -50,8 +50,7 @@ async function loadCatalog(
 
 export function selectRecordingCandidates(
   catalog: readonly AudioCatalogEntry[] | null,
-  passageId: string,
-  versionId: number,
+  reference: AudioBibleReference,
   select: AudioBibleSelection | undefined,
   requiresTimings = true,
 ): AudioCatalogEntry[] {
@@ -63,7 +62,7 @@ export function selectRecordingCandidates(
   );
   if (!select) return [...eligibleEntriesById.values()];
   const hostSelectedRecordings = select(
-    { passageId, versionId },
+    reference,
     catalog.map(({ recording }) => ({ ...recording, bible_ids: [...recording.bible_ids] })),
   );
   const candidatesById = new Map<string, AudioCatalogEntry>();
@@ -74,27 +73,32 @@ export function selectRecordingCandidates(
   return [...candidatesById.values()];
 }
 
+type CatalogKey =
+  | readonly [...ReturnType<typeof useQueryKeyBase>, 'audioBibleCatalog', number]
+  | readonly [...ReturnType<typeof useQueryKeyBase>, 'readerAudioCatalog', number, string];
+
 type AudioCatalogResult = {
   client: AudioBiblesClient;
-  catalogKey: readonly unknown[];
+  catalogKey: CatalogKey;
   catalog: ReturnType<typeof useApiData<AudioCatalogEntry[]>>;
 };
 
 export function useAudioCatalog(
   versionId: number,
-  enabled: boolean,
-  scope: 'audioBibleCatalog' | 'readerAudioCatalog',
+  { enabled, shareCatalog }: { enabled: boolean; shareCatalog: boolean },
 ): AudioCatalogResult {
   const keyBase = useQueryKeyBase();
   const apiClient = useApiClient();
   const client = useMemo(() => new AudioBiblesClient(apiClient), [apiClient]);
   // Mount revalidation must never rotate another Reader's active listing.
   const catalogInstanceId = useId();
-  const catalogKey = useMemo(() => {
-    const key = [...keyBase, scope, versionId];
-    if (scope === 'readerAudioCatalog') key.push(catalogInstanceId);
-    return key;
-  }, [keyBase, scope, versionId, catalogInstanceId]);
+  const catalogKey = useMemo<CatalogKey>(
+    () =>
+      shareCatalog
+        ? [...keyBase, 'audioBibleCatalog', versionId]
+        : [...keyBase, 'readerAudioCatalog', versionId, catalogInstanceId],
+    [keyBase, shareCatalog, versionId, catalogInstanceId],
+  );
   const catalog = useApiData<AudioCatalogEntry[]>(
     catalogKey,
     async (_context, discard) => {

@@ -6,13 +6,17 @@ import {
   type AudioBiblesClient,
   getHttpStatus,
   parseUsfmReference,
-  type AudioBible,
   type AudioBibleChapter,
   type UsfmReference,
 } from '@youversion/platform-core';
+import type { AudioBibleReference, AudioBibleSelection } from './audio-bible-selection';
 import { resolveAudioBibleClip, type AudioBibleClip } from './internal/audio-bible-clip';
 import { useInternalQueryClient } from './internal/QueryClientContext';
-import { useAudioCatalog, selectRecordingCandidates } from './internal/useAudioCatalog';
+import {
+  type AudioCatalogEntry,
+  useAudioCatalog,
+  selectRecordingCandidates,
+} from './internal/useAudioCatalog';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
 import { useHookOverride } from './useHookOverride';
 import { useApiData } from './useApiData';
@@ -29,13 +33,7 @@ export type ResolvedAudioBibleClip = AudioBibleClip &
     withdrawal?: AbortSignal;
   }>;
 
-export type AudioBibleReference = Readonly<{ passageId: string; versionId: number }>;
-
-/** Return a subset of the catalog in playback preference order. The catalog is in server order. */
-export type AudioBibleSelection = (
-  reference: AudioBibleReference,
-  recordings: readonly AudioBible[],
-) => readonly AudioBible[];
+export type { AudioBibleReference, AudioBibleSelection } from './audio-bible-selection';
 
 type CachedClip = { clip: ResolvedAudioBibleClip; index: number };
 
@@ -63,7 +61,7 @@ function withdraw(request: ClipRequest, key: string) {
 async function findClip(
   client: AudioBiblesClient,
   reference: UsfmReference,
-  candidates: readonly string[],
+  candidates: readonly AudioCatalogEntry[],
   supportsHls: boolean,
   cached: CachedClip | null,
   discard: () => void,
@@ -78,8 +76,8 @@ async function findClip(
     if (index === cached?.index) discard();
   }
   let cachedFailure: { key: string; error: Error } | undefined;
-  for (const [index, id] of candidates.entries()) {
-    const key = request.keys[index]!;
+  for (const [index, { recording, recordingKey: key }] of candidates.entries()) {
+    const { id } = recording;
     if (request.denied.has(key)) {
       markUnavailable(index, key);
       continue;
@@ -107,15 +105,15 @@ async function findClip(
       // A revalidation shared with a newly mounted card must not swap the
       // narrator another card may be playing over a transient failure.
       if (cachedFailure && !request.denied.has(cachedFailure.key)) throw cachedFailure.error;
-      const recording = request.recordings.get(key) ?? new AbortController();
-      request.recordings.set(key, recording);
+      const withdrawal = request.recordings.get(key) ?? new AbortController();
+      request.recordings.set(key, withdrawal);
       return {
         index,
         clip: {
           ...clip,
           recordingId: id,
           recordingKey: key,
-          withdrawal: recording.signal,
+          withdrawal: withdrawal.signal,
           selectionKey: JSON.stringify(request.keys),
         },
       };
@@ -154,13 +152,15 @@ export function useAudioBibleClip(
   const reference = parseUsfmReference(passageId);
   const enabled = !override && options.enabled && !!reference?.verses.length;
   const queryClient = useInternalQueryClient();
-  const { client, catalogKey, catalog } = useAudioCatalog(versionId, enabled, 'audioBibleCatalog');
+  const { client, catalogKey, catalog } = useAudioCatalog(versionId, {
+    enabled,
+    shareCatalog: true,
+  });
   const [reconnect, retrySelection] = useReducer((count: number) => count + 1, 0);
-  const { candidates, keys, attempt } = useMemo(() => {
+  const { candidates, keys, tokens, attempt } = useMemo(() => {
     const selected = selectRecordingCandidates(
       catalog.data,
-      passageId,
-      versionId,
+      { passageId, versionId },
       options.select,
     ).filter(
       ({ recording, recordingKey }) =>
@@ -169,7 +169,8 @@ export function useAudioBibleClip(
         ),
     );
     return {
-      candidates: selected.map(({ recording }) => recording.id),
+      candidates: selected,
+      tokens: JSON.stringify(selected.map(({ recording }) => recording.id)),
       keys: selected.map(({ recordingKey }) => recordingKey),
       attempt: reconnect,
     };
@@ -178,7 +179,6 @@ export function useAudioBibleClip(
   const passageKey = [...chapterKey, passageId, options.supportsHls];
   const clipKey = [...passageKey, ...keys];
   const clipIdentity = JSON.stringify(clipKey);
-  const tokens = JSON.stringify(candidates);
   const clip = useApiData<CachedClip | null>(
     clipKey,
     ({ signal }, discard) => {

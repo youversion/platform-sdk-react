@@ -11,7 +11,7 @@ import {
   parseUsfmReferenceWithIntro,
   type AudioBibleChapter,
 } from '@youversion/platform-core';
-import type { AudioBibleReference, AudioBibleSelection } from './useAudioBibleClip';
+import type { AudioBibleReference, AudioBibleSelection } from './audio-bible-selection';
 import { useInternalQueryClient } from './internal/QueryClientContext';
 import {
   type AudioCatalogEntry,
@@ -51,11 +51,10 @@ export function useAudioBibleRecordings(
   const override = useHookOverride('useAudioBibleRecordings');
   const reference = useMemo(() => parseUsfmReferenceWithIntro(passageId), [passageId]);
   const queryClient = useInternalQueryClient();
-  const { client, catalog, catalogKey } = useAudioCatalog(
-    versionId,
-    !override && !!reference,
-    'readerAudioCatalog',
-  );
+  const { client, catalog, catalogKey } = useAudioCatalog(versionId, {
+    enabled: !override && !!reference,
+    shareCatalog: false,
+  });
   const requiresTimings = !!reference?.verses.length;
   const {
     supportsHls,
@@ -67,8 +66,7 @@ export function useAudioBibleRecordings(
     () =>
       selectRecordingCandidates(
         catalog.data,
-        passageId,
-        versionId,
+        { passageId, versionId },
         options.select,
         requiresTimings,
       ),
@@ -153,11 +151,16 @@ export function useAudioBibleRecordings(
     [orderedCandidates, preferredRecordingKey, resolveClipForChapter, loadAllRecordings],
   );
   const requestedTokensByKey = useRef(new Map<string, string>());
+  const chapterKey = useCallback(
+    (recordingKey: string) =>
+      [...catalogKey, 'recording', recordingKey, reference?.book, reference?.chapter] as const,
+    [catalogKey, reference],
+  );
   const recordingQueries = useMemo(
     () =>
       orderedCandidates.map(({ recordingKey }, index) => ({
         enabled: loadAllRecordings || index < queryLimit,
-        queryKey: [...catalogKey, 'recording', recordingKey, reference?.book, reference?.chapter],
+        queryKey: chapterKey(recordingKey),
         queryFn: async (context: QueryFunctionContext) => {
           if (!reference) return null;
           // A version revisit can expose cached rows before catalog revalidation finishes.
@@ -186,7 +189,16 @@ export function useAudioBibleRecordings(
           }
         },
       })),
-    [orderedCandidates, loadAllRecordings, queryLimit, catalogKey, reference, queryClient, client],
+    [
+      orderedCandidates,
+      loadAllRecordings,
+      queryLimit,
+      chapterKey,
+      catalogKey,
+      reference,
+      queryClient,
+      client,
+    ],
   );
   const recordingResult = useQueries(
     { queries: recordingQueries, combine: combineRecordingResults },
@@ -206,15 +218,15 @@ export function useAudioBibleRecordings(
     for (const key of tokens.keys()) {
       if (!candidateKeys.has(key)) tokens.delete(key);
     }
-    for (const [index, { recording, recordingKey }] of orderedCandidates.entries()) {
+    for (const { recording, recordingKey } of orderedCandidates) {
       const recordingToken = tokens.get(recordingKey);
       if (recordingToken === undefined || recordingToken === recording.id) continue;
       tokens.delete(recordingKey);
-      const filters = { queryKey: recordingQueries[index]!.queryKey, exact: true };
+      const filters = { queryKey: chapterKey(recordingKey), exact: true };
       void queryClient.cancelQueries(filters);
       void queryClient.invalidateQueries(filters);
     }
-  }, [queryClient, recordingQueries, orderedCandidates]);
+  }, [queryClient, chapterKey, orderedCandidates]);
   if (override) return override({ passageId, versionId }, options);
   return {
     data: recordingResult.data,
