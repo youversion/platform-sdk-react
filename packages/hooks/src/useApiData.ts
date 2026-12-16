@@ -47,8 +47,9 @@ type UseApiDataResult<TData> = {
  * While that request is in flight, `data` still holds the previous key's data
  * (see `UseApiDataOptions.keepPreviousData`).
  * If two components use the same `queryKey`, they share one request.
- * If the user returns to the same `queryKey`, the cache shows the data first.
- * Then TanStack Query fetches a new copy.
+ * Cached data appears immediately and refreshes on mount by default.
+ * With `reuseActiveData`, the hook skips that refresh when another enabled
+ * consumer has a successful result for the same key that hasn't been invalidated.
  */
 export function useApiData<TData>(
   queryKey: readonly unknown[],
@@ -89,13 +90,18 @@ export function useApiData<TData>(
         }
       },
       enabled,
-      // TanStack registers this observer before deciding whether to fetch on mount.
-      // A disabled observer alone must not prevent a revisit from refreshing.
       refetchOnMount: options.reuseActiveData
-        ? (query) =>
-            query.state.status !== 'success' ||
-            query.state.isInvalidated ||
-            query.observers.filter((observer) => observer.options.enabled !== false).length <= 1
+        ? (query) => {
+            const hasReusableData = query.state.status === 'success' && !query.state.isInvalidated;
+            if (!hasReusableData) return true;
+
+            // TanStack registers this observer before deciding whether to fetch on mount.
+            const enabledObservers = query.observers.filter(
+              (observer) => observer.options.enabled !== false,
+            );
+            const hasAnotherConsumer = enabledObservers.length > 1;
+            return !hasAnotherConsumer;
+          }
         : true,
       ...(options.refetchOnReconnect === false && { refetchOnReconnect: false }),
       ...(options.structuralSharing === false && { structuralSharing: false }),
