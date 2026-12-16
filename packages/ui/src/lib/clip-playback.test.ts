@@ -195,6 +195,19 @@ it('tracks frames only for playback with a clip boundary', async () => {
   expect(frame).toHaveBeenCalledTimes(1);
 });
 
+it('retries a blocked narrator start at the requested verse', async () => {
+  const { media, playback } = setup({ start: 0, end: 12, endsAtMediaEnd: true });
+  playback.seek(4);
+  media.play = vi
+    .fn()
+    .mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'))
+    .mockResolvedValue(undefined);
+  await toggleAndFlush(playback);
+  expect(media).not.toHaveAttribute('src');
+  await toggleAndFlush(playback);
+  expect(media.currentTime).toBe(4);
+});
+
 it('keeps a paused scrub inside the native chapter when the API overstates its length', async () => {
   const { media, playback } = setup({ start: 0, end: 12.5, endsAtMediaEnd: true });
   Object.defineProperty(media, 'duration', { value: 12 });

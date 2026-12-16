@@ -96,7 +96,9 @@ async function openLyrics(
             ? [createVerseCue('1-2', 4000, 8000), createVerseCue('3-4', 8000, 12000)]
             : [
                 createVerseCue('1', 640, 1500),
-                createVerseCue('2-3', recordingId === 'Listener' ? 2002 : 4000, 6000),
+                ...(recordingId === 'Listener'
+                  ? [createVerseCue('2-3', 2002, 6000)]
+                  : [createVerseCue('2', 4000, 5000), createVerseCue('3', 4000, 6000)]),
                 createVerseCue('4', 8000, 12090),
               ],
     });
@@ -174,6 +176,12 @@ test('tracks grouped cues, preserves the paused verse across drawer and narrator
   await expect(picker.locator('option:checked')).toHaveText('Listener');
   await picker.selectOption({ label: 'Alternate' });
   await expect(dialog.getByRole('slider')).toHaveValue('4');
+  // Separate rows with the same start are one step in either direction.
+  await expect(dialog.getByRole('region')).toContainText('Second JHN.1');
+  await expect(dialog.getByRole('region')).toContainText('Third JHN.1');
+  await button('Previous verse').click();
+  await expect(dialog.getByRole('slider')).toHaveValue('0.64');
+  await button('Next verse').click();
   await expect(dialog.getByRole('slider')).toHaveAttribute('aria-valuetext', '0:04 / 0:12');
   expect(await media.evaluate((el) => el.paused)).toBe(true);
   await play.click();

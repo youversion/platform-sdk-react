@@ -39,13 +39,20 @@ export function ReaderAudio({
   const [preferredRecordingKey, setPreferredRecordingKey] = useState<string>();
   const [supportsHls] = useState(canPlayHls);
   const playButtonRef = useRef<HTMLButtonElement>(null);
-  const isVerseRange =
-    verseFocus?.versionId === versionId &&
-    verseFocus.book === book &&
-    verseFocus.chapter === chapter &&
-    verseFocus.verses.length > 0 &&
-    !verseFocus.showsFullChapter;
-  const passageId = isVerseRange ? verseFocus.passageId : `${book}.${chapter}`;
+  // A controlled host can commit book and chapter separately. Look up the
+  // requested chapter, but wait for both fields before playing or closing.
+  const [pendingChapter, setPendingChapter] = useState<string>();
+  const chapterReference = `${book}.${chapter}`;
+  if (pendingChapter && (!isLyricsOpen || pendingChapter === chapterReference || verseFocus))
+    setPendingChapter(undefined);
+  const awaitingFocus =
+    verseFocus !== null &&
+    (verseFocus.versionId !== versionId ||
+      verseFocus.book !== book ||
+      verseFocus.chapter !== chapter);
+  const awaitingNavigation = !!pendingChapter || awaitingFocus;
+  const isVerseRange = verseFocus && verseFocus.verses.length > 0 && !verseFocus.showsFullChapter;
+  const passageId = pendingChapter ?? (isVerseRange ? verseFocus.passageId : chapterReference);
   const [playbackFailures, setPlaybackFailures] = useState<{
     passageId: string;
     recordingKeys: string[];
@@ -64,8 +71,8 @@ export function ReaderAudio({
     },
     [passageId],
   );
-  const { data, loading, error, refetch } = useAudioBibleRecordings(
-    { versionId, passageId },
+  const recordings = useAudioBibleRecordings(
+    { versionId, passageId: awaitingFocus ? '' : passageId },
     {
       supportsHls,
       select: audioBibleSelection,
@@ -74,8 +81,12 @@ export function ReaderAudio({
       loadAllRecordings: isLyricsOpen,
     },
   );
+  const data = awaitingNavigation ? null : recordings.data;
+  const loading = awaitingNavigation || recordings.loading;
   const retryRecordingLoad =
-    !data && !loading && error && getHttpStatus(error) !== 403 ? refetch : undefined;
+    !data && !loading && recordings.error && getHttpStatus(recordings.error) !== 403
+      ? recordings.refetch
+      : undefined;
   const activeRecordingKey = data?.activeRecording.recordingKey;
   // Reset the player without remounting the Reader's catalog owner.
   if (playbackVersionId !== versionId) {
@@ -116,11 +127,12 @@ export function ReaderAudio({
         >
           {isLyricsOpen && (
             <Lyrics
-              passageId={passageId}
+              passageId={awaitingNavigation ? '' : passageId}
               isWholeChapter={!isVerseRange}
               clip={data?.activeRecording}
               retryRecordingLoad={retryRecordingLoad}
               availableRecordings={data?.availableRecordings ?? []}
+              onChapterRequest={setPendingChapter}
               onRecordingKeyChange={setPreferredRecordingKey}
               onRecordingUnavailable={handleRecordingUnavailable}
               close={() => setIsLyricsOpen(false)}
@@ -138,6 +150,7 @@ function Lyrics({
   clip,
   availableRecordings,
   retryRecordingLoad,
+  onChapterRequest,
   onRecordingKeyChange,
   onRecordingUnavailable,
   close,
@@ -147,6 +160,7 @@ function Lyrics({
   clip?: AudioBibleRecording;
   availableRecordings: AudioBibleRecording[];
   retryRecordingLoad?: () => void;
+  onChapterRequest: (passageId: string) => void;
   onRecordingKeyChange: (recordingKey: string) => void;
   onRecordingUnavailable: (recordingKey: string) => void;
   close: () => void;
@@ -155,18 +169,9 @@ function Lyrics({
   const { book, chapter, booksData, booksLoading, versionId, setBook, setChapter } =
     useBibleReaderContext();
   const { version } = useVersion(versionId, { reuseActiveData: true });
-  // A controlled Reader can defer or decline a chapter request. Don't replay
-  // the completed chapter while waiting for its adjacent destination.
-  type PlaybackIntent =
-    | { shouldPlay: boolean }
-    | { completedPassageId: string }
-    | { pendingPassageId: string };
+  type PlaybackIntent = { shouldPlay: boolean } | { completedPassageId: string };
   const [playbackIntent, setPlaybackIntent] = useState<PlaybackIntent>({ shouldPlay: true });
-  const shouldPlay =
-    'shouldPlay' in playbackIntent
-      ? playbackIntent.shouldPlay
-      : 'pendingPassageId' in playbackIntent && playbackIntent.pendingPassageId === passageId;
-  if ('pendingPassageId' in playbackIntent && shouldPlay) setPlaybackIntent({ shouldPlay: true });
+  const shouldPlay = 'shouldPlay' in playbackIntent && playbackIntent.shouldPlay;
   const playbackSessionRef = useRef<ReturnType<typeof createClipPlayback>>(null);
   const [sleepTimer, setSleepTimer] = useState<{ minutes: number; expiresAtMs: number } | null>(
     null,
@@ -189,7 +194,7 @@ function Lyrics({
   const { previousChapter, nextChapter, chapterTitle } = useMemo(() => {
     const bookData = booksData.find((entry) => entry.id === book);
     const chapterTitle = (bookData?.title ?? book) + ' ' + getChapterLabel(bookData, chapter);
-    const canNavigate = isWholeChapter && !booksLoading;
+    const canNavigate = !!passageId && isWholeChapter && !booksLoading;
     return {
       previousChapter: canNavigate
         ? getAdjacentChapter(booksData, book, chapter, 'previous')
@@ -197,17 +202,14 @@ function Lyrics({
       nextChapter: canNavigate ? getAdjacentChapter(booksData, book, chapter, 'next') : null,
       chapterTitle,
     };
-  }, [isWholeChapter, booksLoading, booksData, book, chapter]);
+  }, [passageId, isWholeChapter, booksLoading, booksData, book, chapter]);
   const navigateToChapter = useCallback(
-    (
-      targetChapter: NonNullable<typeof nextChapter>,
-      nextIntent: PlaybackIntent = { shouldPlay },
-    ) => {
-      setPlaybackIntent(nextIntent);
+    (targetChapter: NonNullable<typeof nextChapter>) => {
+      onChapterRequest(targetChapter.bookId + '.' + targetChapter.chapterId);
       setBook(targetChapter.bookId);
       setChapter(targetChapter.chapterId);
     },
-    [shouldPlay, setBook, setChapter],
+    [onChapterRequest, setBook, setChapter],
   );
   // The source can change through the picker, host selection or media fallback.
   // Keep the offset for a refreshed source and the displayed verse for a new narrator.
@@ -232,9 +234,8 @@ function Lyrics({
     // The independent book index can arrive after a short recording ends.
     if (isWholeChapter && booksLoading) return;
     if (!nextChapter) return close();
-    navigateToChapter(nextChapter, {
-      pendingPassageId: nextChapter.bookId + '.' + nextChapter.chapterId,
-    });
+    setPlaybackIntent({ shouldPlay: true });
+    navigateToChapter(nextChapter);
   });
 
   const url = clip?.url;
@@ -299,16 +300,29 @@ function Lyrics({
     );
   });
 
-  const cues = clip?.cues ?? [];
+  // Exact range resolution may need multiple rows at one offset. Present them
+  // together so Previous and Next always move to a different time.
+  const cues = useMemo(() => {
+    const byStart = new Map<number, Set<number>>();
+    for (const { timing, verses } of clip?.cues ?? []) {
+      const group = byStart.get(timing.start_ms);
+      if (group) {
+        for (const verse of verses) group.add(verse);
+      } else byStart.set(timing.start_ms, new Set(verses));
+    }
+    return Array.from(byStart, ([startMs, verses]) => ({
+      start: startMs / 1000,
+      verses: [...verses].sort((a, b) => a - b),
+    }));
+  }, [clip?.cues]);
   // A chapter may have an announcement but no verse-one timing.
   const firstCue = cues[0];
-  const isBeforeFirstCue =
-    isWholeChapter && firstCue && playbackPositionSeconds < firstCue.timing.start_ms / 1000;
+  const isBeforeFirstCue = isWholeChapter && firstCue && playbackPositionSeconds < firstCue.start;
   // Only a standalone verse-one cue can be skipped during the announcement.
   let currentCueIndex = isBeforeFirstCue && firstCue.verses.some((verse) => verse !== 1) ? -1 : 0;
   while (
     currentCueIndex + 1 < cues.length &&
-    cues[currentCueIndex + 1]!.timing.start_ms / 1000 <= playbackPositionSeconds
+    cues[currentCueIndex + 1]!.start <= playbackPositionSeconds
   )
     currentCueIndex++;
   const previousCue = cues[currentCueIndex - 1];
@@ -332,10 +346,8 @@ function Lyrics({
       onRecordingSelect: (recording: AudioBibleRecording) =>
         onRecordingKeyChange(recording.recordingKey),
       onTogglePlayback: () => setPlaybackIntent({ shouldPlay: !shouldPlay }),
-      onPreviousVerse: previousCue
-        ? () => seekToSeconds(previousCue.timing.start_ms / 1000)
-        : undefined,
-      onNextVerse: nextCue ? () => seekToSeconds(nextCue.timing.start_ms / 1000) : undefined,
+      onPreviousVerse: previousCue ? () => seekToSeconds(previousCue.start) : undefined,
+      onNextVerse: nextCue ? () => seekToSeconds(nextCue.start) : undefined,
       onPreviousChapter: previousChapter ? () => navigateToChapter(previousChapter) : undefined,
       onNextChapter: nextChapter ? () => navigateToChapter(nextChapter) : undefined,
       setTimerMinutes: (minutes: number) =>
@@ -382,12 +394,14 @@ function Lyrics({
       />
       {retryRecordingLoad ? (
         <LyricsError message={t('generic.requestErrorBody')} retry={retryRecordingLoad} />
-      ) : (
+      ) : passageId ? (
         <LyricsText
           passageId={passageId}
           activeVerseNumbers={activeVerseNumbers}
           chapterTitle={chapterTitle}
         />
+      ) : (
+        <div className="yv:flex-1" />
       )}
       <PlaybackPositionContext.Provider value={playbackPositionSeconds}>
         <AudioDrawer

@@ -16,6 +16,13 @@ import { createYVWrapper } from './test/utils';
 import { useAudioBibleClip, type AudioBibleSelection } from './useAudioBibleClip';
 import { useAudioBibleRecordings } from './useAudioBibleRecordings';
 
+type SelectionProps = {
+  passageId: string;
+  preferredRecordingKey?: string;
+  select?: AudioBibleSelection;
+  loadAllRecordings?: boolean;
+};
+
 const options = { supportsHls: false };
 
 it.each([true, false])(
@@ -57,6 +64,71 @@ it.each([true, false])(
     expect(requestedIds(getChapter)).toEqual(['first', 'fallback', 'first', 'first']);
   },
 );
+
+it.each([
+  { loadAllRecordings: false, preferLast: false },
+  { loadAllRecordings: true, preferLast: false },
+  { loadAllRecordings: true, preferLast: true },
+])(
+  'keeps the fallback through out-of-order retries ($loadAllRecordings, prefer last: $preferLast)',
+  async ({ loadAllRecordings, preferLast }) => {
+    const order = preferLast ? ['second', 'fallback', 'first'] : ['first', 'second', 'fallback'];
+    const { getChapter } = stubCatalog(...order);
+    const first = Promise.withResolvers<AudioBibleChapter>();
+    getChapter.mockResolvedValue(verseEight());
+    const initialProps: SelectionProps = { passageId: 'GEN.1', loadAllRecordings };
+    const { result, rerender } = renderHook(
+      ({ passageId, ...selection }) =>
+        useAudioBibleRecordings({ passageId, versionId: 111 }, { ...options, ...selection }),
+      { wrapper: createYVWrapper(), initialProps },
+    );
+    await waitFor(() =>
+      expect(result.current.data?.availableRecordings).toHaveLength(loadAllRecordings ? 3 : 1),
+    );
+    const preferredRecordingKey = preferLast
+      ? result.current.data?.availableRecordings.at(-1)?.recordingKey
+      : undefined;
+    getChapter.mockImplementation(async (id) => {
+      if (id !== 'fallback') throw new Error('Offline');
+      return verseEight();
+    });
+    rerender({ passageId: 'GEN.2', preferredRecordingKey, loadAllRecordings });
+    const active = () => result.current.data?.activeRecording.recording.id;
+    await waitFor(() => expect(active()).toBe('fallback'));
+    getChapter.mockImplementation(async (id) => (id === 'first' ? first.promise : verseEight()));
+    act(() => result.current.refetch());
+    await waitFor(() =>
+      expect(result.current.data?.availableRecordings.map(({ recording }) => recording.id)).toEqual(
+        ['second', 'fallback'],
+      ),
+    );
+    expect(active()).toBe('fallback');
+    expect(result.current.loading).toBe(true);
+    first.resolve(verseEight());
+    await waitFor(() => expect(active()).toBe('first'));
+    expect(result.current.loading).toBe(false);
+  },
+);
+
+it('reports a retry of a failed alternative without interrupting the first choice', async () => {
+  const { getChapter } = stubCatalog('first', 'second');
+  const retry = Promise.withResolvers<AudioBibleChapter>();
+  getChapter
+    .mockResolvedValueOnce(verseEight())
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockReturnValueOnce(retry.promise);
+  const { result } = renderHook(
+    () => useAudioBibleRecordings({ versionId: 111, passageId: 'GEN.1' }, options),
+    { wrapper: createYVWrapper() },
+  );
+  await waitFor(() => expect(result.current.error).not.toBeNull());
+  act(() => result.current.refetch());
+  await waitFor(() => expect(result.current.loading).toBe(true));
+  expect(result.current.data?.activeRecording.recording.id).toBe('first');
+  retry.resolve(verseEight());
+  await waitFor(() => expect(result.current.data?.availableRecordings).toHaveLength(2));
+  expect(result.current.loading).toBe(false);
+});
 
 it('offers the first eligible Reader choice before slower alternatives and restricts ranges to timed coverage', async () => {
   const { getAudioBibles, getChapter } = stubAudioClient();
@@ -135,12 +207,6 @@ it('retains an unambiguous narrator across token rotation and falls back in reta
   getChapter.mockImplementation(async (id, _, number) =>
     number === '2' && id === 'second' ? null : audioChapter(null),
   );
-  type SelectionProps = {
-    passageId: string;
-    preferredRecordingKey?: string;
-    select?: AudioBibleSelection;
-    loadAllRecordings?: boolean;
-  };
   const initialProps: SelectionProps = { passageId: 'GEN.1' };
   const { result, rerender } = renderHook(
     ({ passageId, ...selection }) =>

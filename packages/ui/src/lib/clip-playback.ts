@@ -94,7 +94,6 @@ export function createClipPlayback(
     media.load();
     setProgress(null);
     hasPlayed = false;
-    requestedStartSeconds = clip.start;
     if (wasPlaying) report(event);
   }
 
@@ -249,6 +248,7 @@ export function createClipPlayback(
     restoreVolume();
     const event = hasPlayed ? 'resumed' : 'started';
     hasPlayed = true;
+    // Consume the requested seek only once playback actually starts.
     requestedStartSeconds = clip.start;
     phase = 'playing';
     setProgress(progressPercent());

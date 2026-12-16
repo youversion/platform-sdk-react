@@ -136,12 +136,20 @@ export function useAudioBibleRecordings(
       let awaitingPriorityRecording = false;
       let isRetrying = false;
       let activeRecording: AudioBibleRecording | undefined;
+      let fallbackRecording: AudioBibleRecording | undefined;
       let checkedCandidateCount = 0;
       for (const [index, { recording, recordingKey }] of orderedCandidates.entries()) {
-        if (!loadAllRecordings && (awaitingPriorityRecording || activeRecording)) break;
+        // During a retry keep scanning until the previous choice has been checked.
+        if (
+          !loadAllRecordings &&
+          (awaitingPriorityRecording || (retryingPriority ? fallbackRecording : activeRecording))
+        )
+          break;
         checkedCandidateCount++;
         const result = results[index];
-        if (result?.isError && result.isFetching) isRetrying = true;
+        // A retry without cached data returns to pending until it settles.
+        if (result?.isFetching && (result.isError || (result.isPending && result.isFetched)))
+          isRetrying = true;
         const clip = result?.data && resolveClipForChapter(result.data);
         if (
           (result?.isPending || (result?.isFetching && !clip)) &&
@@ -153,14 +161,15 @@ export function useAudioBibleRecordings(
         if (!clip) continue;
         const choice = { ...clip, recording, recordingKey };
         availableRecordings.push(choice);
+        if (recordingKey === fallbackKey) fallbackRecording = choice;
         if (recordingKey === preferredRecordingKey) {
           activeRecording = choice;
           awaitingPriorityRecording = false;
           retryingPriority = false;
         } else activeRecording ??= choice;
       }
-      if (retryingPriority && activeRecording?.recordingKey !== fallbackKey)
-        awaitingPriorityRecording = true;
+      // A preferred recording can appear anywhere in the host's order.
+      if (retryingPriority) activeRecording = fallbackRecording;
       const evaluatedResults = loadAllRecordings
         ? results
         : results.slice(0, checkedCandidateCount);
