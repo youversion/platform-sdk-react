@@ -27,6 +27,16 @@ function runShadowBrowser(browser: string, args: string[], failTag = '') {
     fakeVitestPath,
     `#!/bin/sh
 printf '%s\\t%s\\t%s\\t%s\\n' "$VITEST_SHADOW_SLOT" "$VITEST_STORY_TAG" "$VITEST_STORY_EXCLUDE_TAG" "$*" >> "$VITEST_LOG"
+if [ -n "$VITEST_SHADOW_SLOT" ]; then
+  # Hold the first batch until three children have started, even on a busy runner.
+  echo start >> "$VITEST_LOG.events"
+  attempts=0
+  while [ "$(grep -c '^start$' "$VITEST_LOG.events")" -lt 3 ] && [ "$attempts" -lt 100 ]; do
+    sleep 0.01
+    attempts=$((attempts + 1))
+  done
+  echo finish >> "$VITEST_LOG.events"
+fi
 test "$VITEST_STORY_TAG" != "$FAIL_TAG"
 `,
   );
@@ -46,15 +56,27 @@ test "$VITEST_STORY_TAG" != "$FAIL_TAG"
   const lines = readFileSync(logPath, 'utf8').trimEnd().split('\n');
   return {
     status,
+    logPath,
     slots: new Set(lines.map((line) => line.split('\t')[0])),
     invocations: lines.map((line) => line.slice(line.indexOf('\t') + 1)),
   };
 }
 
 it('keeps Firefox story isolation when forwarding option-only Vitest arguments', () => {
-  const { status, slots, invocations } = runShadowBrowser('firefox', ['--', '--reporter=dot']);
+  const { status, slots, invocations, logPath } = runShadowBrowser('firefox', [
+    '--',
+    '--reporter=dot',
+  ]);
   expect(status).toBe(0);
   expect(slots).toEqual(new Set(['1', '2', '3']));
+  let active = 0;
+  let peak = 0;
+  for (const event of readFileSync(`${logPath}.events`, 'utf8').trim().split('\n')) {
+    active += event === 'start' ? 1 : -1;
+    peak = Math.max(peak, active);
+  }
+  expect(peak).toBe(3);
+  expect(active).toBe(0);
   expect(invocations.sort()).toEqual(
     [
       'shadow-dom,cross-browser\tshadow-fresh-process,shadow-recovery\trun --project storybook --reporter=dot',
