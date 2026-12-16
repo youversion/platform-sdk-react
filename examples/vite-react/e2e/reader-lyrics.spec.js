@@ -171,16 +171,17 @@ test('tracks grouped cues, preserves the paused verse across drawer and narrator
   await button('Expand audio controls').click();
   expect(await position()).toBeCloseTo(7);
   const picker = dialog.getByRole('combobox', { name: 'Switch Narrator' });
-  await expect(picker).toHaveValue('Listener');
-  await picker.selectOption('Alternate');
+  await expect(picker.locator('option:checked')).toHaveText('Listener');
+  await picker.selectOption({ label: 'Alternate' });
   await expect(dialog.getByRole('slider')).toHaveValue('4');
+  await expect(dialog.getByRole('slider')).toHaveAttribute('aria-valuetext', '0:04 / 0:12');
   expect(await media.evaluate((el) => el.paused)).toBe(true);
   await play.click();
   await expect.poll(() => media.evaluate((el) => el.currentTime)).toBeGreaterThanOrEqual(4);
-  await picker.selectOption('Listener');
+  await picker.selectOption({ label: 'Listener' });
   expect(await playbackPosition(media, '#ListenerJHN.1')).toBeGreaterThanOrEqual(2);
   await button('Pause').click();
-  await picker.selectOption('Untimed');
+  await picker.selectOption({ label: 'Untimed' });
   await expect(dialog.getByRole('slider')).toHaveValue('0');
   await expect(dialog).toContainText('Fourth JHN.1');
   await expect(button('Next verse')).toHaveCount(0);
@@ -301,7 +302,9 @@ test('seeking to the end before metadata arrives keeps the narrator through comp
   await dialog.getByRole('slider').press('End');
   await play.click();
   await expect(dialog.getByRole('heading')).toHaveText('ACT Introduction');
-  await expect(dialog.getByRole('combobox', { name: 'Switch Narrator' })).toHaveValue('Listener');
+  await expect(
+    dialog.getByRole('combobox', { name: 'Switch Narrator' }).locator('option:checked'),
+  ).toHaveText('Listener');
 });
 
 test('retries a failed adjacent chapter without leaving Lyrics', async ({ page }) => {
@@ -388,7 +391,9 @@ test('replaces a wall-clock timer and pauses a pending chapter even while collap
 
 test('continues with the next narrator when the preferred media cannot play', async ({ page }) => {
   const { dialog, media } = await openLyrics(page, { unplayableRecordingId: 'Listener' });
-  await expect(dialog.getByRole('combobox', { name: 'Switch Narrator' })).toHaveValue('Alternate');
+  await expect(
+    dialog.getByRole('combobox', { name: 'Switch Narrator' }).locator('option:checked'),
+  ).toHaveText('Alternate');
   expect(await media.evaluate((el) => el.src.endsWith('#AlternateJHN.1'))).toBe(true);
 });
 
@@ -432,6 +437,7 @@ test('keeps attribution through pending narrator changes and the closing animati
   await expectRecording('Alternate');
   await attribution.evaluate((el) => el.getAnimations().forEach((animation) => animation.finish()));
   await expect(attribution).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Collapse audio controls' })).toBeFocused();
   untimed.resolve();
   await expect(
     dialog.getByRole('button', { name: 'Complete attribution for Untimed' }),

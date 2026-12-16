@@ -101,13 +101,14 @@ function PlaybackProgress({
   const position = useContext(PlaybackPositionContext);
   const duration = clip ? clip.end - clip.start : 0;
   const elapsed = clip ? Math.max(0, Math.min(duration, position - clip.start)) : 0;
+  const elapsedLabel = formatPlaybackTime(elapsed);
   const playedPercent = duration > 0 ? (elapsed / duration) * 100 : 0;
   const trackStyle: CSSProperties & { '--yv-played': string } = {
     '--yv-played': `${playedPercent}%`,
   };
   return (
     <>
-      <span>{formatPlaybackTime(elapsed)}</span>
+      <span>{elapsedLabel}</span>
       <div className="yv:relative yv:min-w-0 yv:flex-1">
         {activeVerseNumbers && (
           // The thumb center travels between positions half a thumb width from each end.
@@ -140,6 +141,7 @@ function PlaybackProgress({
           step="any"
           value={elapsed}
           aria-label={t('audio.progress', 'Playback progress')}
+          aria-valuetext={`${elapsedLabel} / ${formatPlaybackTime(duration)}`}
           style={trackStyle}
           className={cn(
             'yv:block yv:h-9 yv:w-full yv:cursor-pointer yv:appearance-none yv:bg-transparent yv:text-foreground yv:forced-colors:appearance-auto',
@@ -200,6 +202,7 @@ export const AudioDrawer = memo(function AudioDrawer({
 }: AudioDrawerProps): ReactNode {
   const { t } = useTranslation(undefined, { i18n });
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const toggleControlsRef = useRef<HTMLButtonElement>(null);
   const attributionButtonRef = useRef<HTMLButtonElement>(null);
   const closeAttributionButtonRef = useRef<HTMLButtonElement>(null);
   const [isAttributionOpen, setIsAttributionOpen] = useState(false);
@@ -254,6 +257,7 @@ export const AudioDrawer = memo(function AudioDrawer({
           type="button"
           size="icon"
           variant="ghost"
+          ref={toggleControlsRef}
           aria-expanded={!isCollapsed}
           aria-label={
             isCollapsed
@@ -372,17 +376,17 @@ export const AudioDrawer = memo(function AudioDrawer({
                   <ChevronDownIcon aria-hidden="true" className="yv:size-4 yv:shrink-0" />
                   <select
                     aria-label={t('audio.switchNarrator')}
-                    value={recording?.id ?? ''}
+                    value={clip?.recordingKey ?? ''}
                     className="yv:absolute yv:inset-0 yv:w-full yv:opacity-0 yv:cursor-pointer"
                     onChange={(event) => {
                       const selectedRecording = availableRecordings.find(
-                        (item) => item.recording.id === event.target.value,
+                        (item) => item.recordingKey === event.target.value,
                       );
                       if (selectedRecording) onRecordingSelect(selectedRecording);
                     }}
                   >
-                    {availableRecordings.map(({ recording: recordingMetadata }) => (
-                      <option dir="auto" key={recordingMetadata.id} value={recordingMetadata.id}>
+                    {availableRecordings.map(({ recording: recordingMetadata, recordingKey }) => (
+                      <option dir="auto" key={recordingKey} value={recordingKey}>
                         {recordingMetadata.dramatized
                           ? t('audio.dramatizedNarrator', '{{narrator}} (Dramatized)', {
                               narrator: recordingMetadata.title,
@@ -419,7 +423,8 @@ export const AudioDrawer = memo(function AudioDrawer({
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            attributionButtonRef.current?.focus({ preventScroll: true });
+            const target = attributionButtonRef.current ?? toggleControlsRef.current;
+            target?.focus({ preventScroll: true });
           }}
           className="yv:max-h-[80dvh] yv:overflow-auto yv:overscroll-contain yv:wrap-anywhere"
         >
