@@ -204,6 +204,7 @@ it('retries a blocked narrator start at the requested verse', async () => {
     .mockResolvedValue(undefined);
   await toggleAndFlush(playback);
   expect(media).not.toHaveAttribute('src');
+  media.currentTime = 0;
   await toggleAndFlush(playback);
   expect(media.currentTime).toBe(4);
 });

@@ -1,4 +1,6 @@
 import { expect, test } from 'playwright/test';
+import ar from '../../../packages/ui/src/i18n/locales/ar.json' with { type: 'json' };
+import en from '../../../packages/ui/src/i18n/locales/en.json' with { type: 'json' };
 import { bibleVersion, catalogRow } from './audio-fixtures.js';
 import { silentAudio } from './silent-audio.js';
 
@@ -11,6 +13,7 @@ async function openLyrics(
     unplayableRecordingId,
     booksReady,
     longVerse,
+    playLabel = en['audio.play'],
   } = {},
 ) {
   const silentAudioUrl = silentAudio(12);
@@ -105,11 +108,16 @@ async function openLyrics(
   });
   await page.goto('/#/bible');
   const button = (name) => page.getByRole('button', { name, exact: true });
-  await button('Play').click();
+  await button(playLabel).click();
   const dialog = page.getByRole('dialog');
   const media = dialog.locator('audio');
   await expect.poll(() => media.evaluate((el) => !el.paused && el.currentTime > 0)).toBe(true);
-  return { dialog, media, button, play: dialog.getByRole('button', { name: 'Play', exact: true }) };
+  return {
+    dialog,
+    media,
+    button,
+    play: dialog.getByRole('button', { name: playLabel, exact: true }),
+  };
 }
 
 // A cold seek can produce a played range starting at zero before the audio is unmuted.
@@ -143,6 +151,15 @@ test('reuses the displayed passage and version when opening and reopening Lyrics
   await expect(button('Pause')).toBeVisible();
   expect(versionReads).toBe(1);
   expect(passageReads).toBe(1);
+});
+
+test('advances the displayed verses during uninterrupted playback', async ({ page }) => {
+  const { dialog } = await openLyrics(page);
+  const lyrics = dialog.getByRole('region');
+  await expect(lyrics).toContainText('First JHN.1');
+  await expect(lyrics).toContainText('Second JHN.1');
+  await expect(lyrics).toContainText('Third JHN.1');
+  await expect(lyrics).not.toContainText('First JHN.1');
 });
 
 test('tracks grouped cues, preserves the paused verse across drawer and narrator changes, and exits on Back', async ({
@@ -304,15 +321,16 @@ test('seeking to the end before metadata arrives keeps the narrator through comp
 }) => {
   const { button, dialog, play } = await openLyrics(page);
   await button('Pause').click();
+  const picker = dialog.getByRole('combobox', { name: 'Switch Narrator' });
+  await picker.selectOption({ label: 'Alternate' });
   await dialog.getByRole('button', { name: 'Next chapter' }).click();
   await expect(dialog.getByRole('heading')).toHaveText('JHN 2');
+  await expect(picker.locator('option:checked')).toHaveText('Alternate');
   await expect(dialog.getByRole('slider')).toBeEnabled();
   await dialog.getByRole('slider').press('End');
   await play.click();
   await expect(dialog.getByRole('heading')).toHaveText('ACT Introduction');
-  await expect(
-    dialog.getByRole('combobox', { name: 'Switch Narrator' }).locator('option:checked'),
-  ).toHaveText('Listener');
+  await expect(picker.locator('option:checked')).toHaveText('Alternate');
 });
 
 test('retries a failed adjacent chapter without leaving Lyrics', async ({ page }) => {
@@ -357,6 +375,26 @@ test('ends Lyrics at the first adjacent coverage gap', async ({ page }) => {
   );
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change Bible book and chapter' })).toBeFocused();
+});
+
+test('cancels the sleep timer on Off and when leaving Lyrics', async ({ page }) => {
+  await page.clock.install();
+  const { button, dialog, media } = await openLyrics(page);
+  const timer = dialog.getByRole('combobox', { name: 'Sleep Timer' });
+  await timer.selectOption('5');
+  await timer.selectOption('0');
+  await page.clock.fastForward(301000);
+  await expect(timer).toHaveValue('0');
+  expect(await media.evaluate((el) => el.paused)).toBe(false);
+
+  await timer.selectOption('5');
+  await button('Back').click();
+  await expect(dialog).toHaveCount(0);
+  await button('Play').click();
+  await expect(timer).toHaveValue('0');
+  await expect.poll(() => media.evaluate((el) => !el.paused)).toBe(true);
+  await page.clock.fastForward(301000);
+  expect(await media.evaluate((el) => el.paused)).toBe(false);
 });
 
 test('replaces a wall-clock timer and pauses a pending chapter even while collapsed', async ({
@@ -492,18 +530,19 @@ test('retries a failed text request independently of audio', async ({ page }) =>
 
 test.describe('Arabic interface', () => {
   test.use({ locale: 'ar' });
+  const labels = { ...en, ...ar };
 
   test('mirrors Lyrics controls and progress while preserving navigation order', async ({
     page,
   }) => {
-    const { dialog, button } = await openLyrics(page);
-    await button('Pause').click();
+    const { dialog, button } = await openLyrics(page, { playLabel: labels['audio.play'] });
+    await button(labels['audio.pause']).click();
     const slider = dialog.getByRole('slider');
     await slider.fill('9');
-    const previous = dialog.getByRole('button', { name: 'الإصحاح السابق' });
-    const next = dialog.getByRole('button', { name: 'الإصحاح التالي' });
-    const previousVerse = button('Previous verse');
-    const nextVerse = button('Next verse');
+    const previous = dialog.getByRole('button', { name: labels.previousChapterAriaLabel });
+    const next = dialog.getByRole('button', { name: labels.nextChapterAriaLabel });
+    const previousVerse = button(labels['audio.previousVerse'] ?? 'Previous verse');
+    const nextVerse = button(labels['audio.nextVerse'] ?? 'Next verse');
     const center = async (locator) => {
       const box = await locator.boundingBox();
       return box.x + box.width / 2;
@@ -514,14 +553,16 @@ test.describe('Arabic interface', () => {
     for (const control of [previous, previousVerse, nextVerse, next]) {
       expect(await control.locator('svg').evaluate((svg) => svg.getScreenCTM().a)).toBeLessThan(0);
     }
-    const speed = dialog.getByRole('combobox', { name: 'Playback speed' });
-    const timer = dialog.getByRole('combobox', { name: 'Sleep Timer' });
+    const speed = dialog.getByRole('combobox', {
+      name: labels['audio.playbackSpeed'] ?? 'Playback speed',
+    });
+    const timer = dialog.getByRole('combobox', { name: labels['audio.sleepTimer'] });
     expect(await center(speed)).toBeGreaterThan(await center(slider));
     expect(await center(timer)).toBeLessThan(await center(slider));
     await expect(slider).toHaveCSS('direction', 'rtl');
     await expect(slider).toHaveCSS('--yv-track', /to left/);
     const track = await slider.boundingBox();
-    const verse = dialog.getByText('الآية 4', { exact: true });
+    const verse = dialog.getByText(labels.verseLabel.replace('{{verseNum}}', '4'), { exact: true });
     await expect(verse).toBeVisible();
     // Nine seconds into the twelve-second recording is near the left quarter in RTL.
     expect(Math.abs((await center(verse)) - (track.x + track.width / 4))).toBeLessThan(8);
