@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
   const packageEnv = browserTest ? {} : loadEnv(mode, __dirname, 'VITE_');
   const exposedEnv = browserTest
     ? {
-        VITE_YVP_LOCALE: process.env.PLAYWRIGHT_IMAGE_LOCALE ?? 'en',
+        VITE_YVP_LOCALE: process.env.PLAYWRIGHT_IMAGE_LOCALE ?? '',
         VITE_YVP_APP_KEY: 'browser-test',
         VITE_YVP_API_HOST: 'api.youversion.test',
         VITE_YVP_API_TIMEOUT_MS: '60000',

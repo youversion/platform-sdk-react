@@ -1,24 +1,24 @@
 /** @vitest-environment jsdom */
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { createBibleCardPlayback } from './bible-card-playback';
+import { createClipPlayback } from './clip-playback';
 
 const url = 'https://example.test/chapter.mp3';
 
 function setup(
-  range = { start: 1, end: 4 },
-  report: Parameters<typeof createBibleCardPlayback>[3] = vi.fn(),
+  range: Omit<Parameters<typeof createClipPlayback>[1], 'url'> = { start: 1, end: 4 },
+  report: Parameters<typeof createClipPlayback>[3] = vi.fn(),
 ) {
   const media = document.createElement('audio');
   media.play = vi.fn().mockResolvedValue(undefined);
   media.pause = vi.fn();
   media.load = vi.fn();
   const update = vi.fn();
-  const playback = createBibleCardPlayback(media, { url, ...range }, update, report);
+  const playback = createClipPlayback(media, { url, ...range }, update, report);
   onTestFinished(() => playback.dispose());
   return { media, update, report, playback };
 }
 
-async function toggleAndFlush(playback: ReturnType<typeof createBibleCardPlayback>) {
+async function toggleAndFlush(playback: ReturnType<typeof createClipPlayback>) {
   playback.toggle();
   await Promise.resolve();
 }
@@ -76,6 +76,20 @@ it.each(['reject', 'cancel', 'dispose', 'handoff'])(
     expect(vi.mocked(report).mock.calls).toEqual([['started'], ['paused']]);
   },
 );
+
+it('prevents a stale session from reclaiming playback after disposal', async () => {
+  const previous = setup();
+  const current = setup();
+  await toggleAndFlush(previous.playback);
+  vi.mocked(previous.report).mockImplementationOnce(() => previous.playback.toggle());
+  previous.playback.dispose();
+  expect(previous.media).not.toHaveAttribute('src');
+  await toggleAndFlush(current.playback);
+  await toggleAndFlush(previous.playback);
+  expect(previous.update).toHaveBeenLastCalledWith(null);
+  expect(vi.mocked(previous.report).mock.calls).toEqual([['started'], ['stopped']]);
+  expect(current.report).toHaveBeenCalledExactlyOnceWith('started');
+});
 
 it('starts the next card on the first click even when the previous stop callback throws', async () => {
   const error = new Error('Host callback failed');
@@ -151,6 +165,58 @@ it.each([0.9, 1, 2])(
     expect(report).toHaveBeenCalledExactlyOnceWith('unavailable');
   },
 );
+
+it.each([
+  [12, 12, 'completed'],
+  [12, 10, 'unavailable'],
+  [Infinity, 10, 'unavailable'],
+] as const)(
+  'checks a chapter ending at %s seconds with position %s',
+  async (duration, position, event) => {
+    const { media, playback, report } = setup({ start: 0, end: 12.5, endsAtMediaEnd: true });
+    Object.defineProperty(media, 'duration', { value: duration });
+    await toggleAndFlush(playback);
+    media.currentTime = position;
+    media.dispatchEvent(new Event('ended'));
+    expect(report).toHaveBeenLastCalledWith(event);
+  },
+);
+
+it('tracks frames only for playback with a clip boundary', async () => {
+  const frame = vi.spyOn(window, 'requestAnimationFrame');
+  onTestFinished(() => frame.mockRestore());
+  const chapter = setup({ start: 0, end: 12, endsAtMediaEnd: true });
+  await toggleAndFlush(chapter.playback);
+  chapter.playback.setPlaying(false);
+  await toggleAndFlush(chapter.playback);
+  expect(frame).not.toHaveBeenCalled();
+  const range = setup();
+  await toggleAndFlush(range.playback);
+  expect(frame).toHaveBeenCalledTimes(1);
+});
+
+it('retries a blocked narrator start at the requested verse', async () => {
+  const { media, playback } = setup({ start: 0, end: 12, endsAtMediaEnd: true });
+  playback.seek(4);
+  media.play = vi
+    .fn()
+    .mockRejectedValueOnce(new DOMException('Blocked', 'NotAllowedError'))
+    .mockResolvedValue(undefined);
+  await toggleAndFlush(playback);
+  expect(media).not.toHaveAttribute('src');
+  media.currentTime = 0;
+  await toggleAndFlush(playback);
+  expect(media.currentTime).toBe(4);
+});
+
+it('keeps a paused scrub inside the native chapter when the API overstates its length', async () => {
+  const { media, playback } = setup({ start: 0, end: 12.5, endsAtMediaEnd: true });
+  Object.defineProperty(media, 'duration', { value: 12 });
+  await toggleAndFlush(playback);
+  playback.setPlaying(false);
+  playback.seek(12.5);
+  expect(media.currentTime).toBeCloseTo(11.999, 3);
+});
 
 it('rejects an early end even when the original duration covered the clip', async () => {
   const { media, playback, report } = setup();

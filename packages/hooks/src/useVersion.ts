@@ -4,7 +4,7 @@ import { useContext } from 'react';
 import { getVersion, type BibleVersion } from '@youversion/platform-core';
 import { YouVersionContext } from './context/YouVersionContext';
 import { useApiClient } from './internal/useApiClient';
-import { useApiData, type UseApiDataOptions } from './useApiData';
+import { useApiData, type SharedReadOptions } from './useApiData';
 import { useQueryKeyBase } from './internal/useQueryKeyBase';
 import type { UseNamedQueryResult } from './useQueryResult';
 import { useHookOverride } from './useHookOverride';
@@ -17,7 +17,7 @@ export type UseVersionResult = UseNamedQueryResult<'version', BibleVersion>;
  * @param options - Query options.
  * @returns The version, loading state, error, and refetch function.
  */
-export function useVersion(versionId: number, options?: UseApiDataOptions): UseVersionResult {
+export function useVersion(versionId: number, options?: SharedReadOptions): UseVersionResult {
   const override = useHookOverride('useVersion');
   const bibleClient = useContext(YouVersionContext)?.bibleClient;
   const apiClient = useApiClient();
@@ -34,6 +34,7 @@ export function useVersion(versionId: number, options?: UseApiDataOptions): UseV
     {
       enabled: !override && options?.enabled !== false,
       keepPreviousData: options?.keepPreviousData,
+      reuseActiveData: options?.reuseActiveData,
     },
   );
 

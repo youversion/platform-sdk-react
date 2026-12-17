@@ -21,13 +21,40 @@ and use serializable key segments, without class instances. Account-scoped hooks
 `useUserScope()`, pass `keepPreviousData: false`, and disable the query when the
 scope is `null`.
 
-`useOrganizations` is the batch exception: `useApiData` wraps one `useQuery`, but
-the batch needs one query per id. It calls `useQueries` with keys
+Batch hooks use `useQueries` for a variable number of reads.
+`useOrganizations` issues one query per organization with keys
 `[...useQueryKeyBase(), 'organization', <id>]`, matching `useOrganization`, so
 the hooks share cache entries. Growing the id list adds queries for new ids;
 stale cached entries still revalidate on mount. Keep the `combine` callback stable
 so TanStack Query memoizes it and the returned Map stays referentially stable.
 No TanStack Query type reaches the public surface.
+
+### Reader audio
+
+`useAudioBibleRecordings` loads the catalog with `useApiData` and queries each
+recording’s chapter with `useQueries`. While Lyrics is closed, the Reader tries
+the preferred narrator first, then follows the app’s order until it finds a
+playable recording. Opening Lyrics checks the remaining narrators in parallel.
+Playback can start without waiting for lower-priority narrators.
+
+Each Reader caches a separate catalog per Bible version so refreshing one
+Reader or BibleCard cannot change another Reader’s recording IDs. Chapter
+queries add the recording key, book, and chapter to the catalog key. Turning
+a chapter reuses the catalog. On a version revisit, cached results appear
+immediately, but new chapter requests wait for the latest recording IDs.
+When an ID changes, the hook invalidates only queries that used the old ID.
+
+The Reader and BibleCard use `stable_id` as the recording key when it is unique
+across all catalog pages, before filtering. This preserves narrator choices
+across title and attribution changes. If `stable_id` is missing or duplicated,
+the key also includes the current listing’s recording ID.
+
+### Reusing active reads
+
+Lyrics sets `reuseActiveData: true` on `useVersion` and `usePassage` to avoid
+refetching on mount when another enabled hook already has a successful result
+for the same key. Invalidated results still refresh. Key changes and explicit
+retries work as usual.
 
 ## Refresh after writes
 
@@ -81,7 +108,7 @@ has already been restored by the time those events arrive.
 - **Notes access revocation is a narrow exception to key-only isolation.** Account-scoped keys prevent one account from reading another account's Notes. They cannot represent the same account losing `read_notes`. Removing that account's Notes queries on access loss is required to stop showing its private data; it supplements, rather than replaces, account-scoped keys. A definitive Notes collection 403 removes only the local read grant for the unchanged SDK session, so every provider observes the revocation. Bible-version preflight failures do not remove the grant. The read captures its authorization before preflight and rechecks the live binding before a scope-only write, so an older denial cannot rewrite credentials or revoke a newer grant.
 - **`retry: false`.** The pre-TQ layer never retried; TQ's default (3 retries with backoff) would delay error surfacing behind partner-visible repeat traffic.
 - **`networkMode: 'always'`.** Hooks promise to attempt the request and report a transport failure as `error`. TQ's default pauses a fetch whenever the browser reports offline, which strands a first load at `loading: true` forever and, after a key change, leaves the previous key's data on screen with `loading: false` and no error — the reader would render the last chapter as though it were the requested one. The browser's offline signal is a hint, not a verdict; the request itself is the authority.
-- **`refetchOnWindowFocus: false`.** TQ revalidates every mounted query when the tab regains focus; the pre-TQ layer did not, and a mounted reader holds several queries at once (version, books, chapter, highlights). For Bible content — which does not change while the reader is open — that is net-new partner-visible traffic buying nothing. Mount, key change, and `refetch` still revalidate, which is every point where staleness is actually reachable. Chosen over a blanket `staleTime`, which would also suppress revalidation on mount and re-enable and so weaken the cache contract below the pre-TQ layer's freshness.
+- **`refetchOnWindowFocus: false`.** TQ revalidates every mounted query when the tab regains focus; the pre-TQ layer did not, and a mounted reader holds several queries at once (version, books, chapter, highlights). For Bible content — which does not change while the reader is open — that is net-new partner-visible traffic buying nothing. By default, mount, key change, and `refetch` still revalidate, which is every point where staleness is actually reachable. Chosen over a blanket `staleTime`, which would also suppress revalidation on mount and re-enable and so weaken the cache contract below the pre-TQ layer's freshness.
 - **`refetchOnReconnect` refetches errored reads only.** The option is the predicate `query.state.status === 'error'`. `networkMode: 'always'` makes TQ infer `refetchOnReconnect: false`, and with `retry: false` and focus refetch off, an errored read would then have no way back short of a remount or a page reload — reconnect is its recovery path. A settled read keeps its data and does not refetch, so a reconnect does not revalidate every mounted query at once (the same partner-traffic argument as focus).
 
 ## Consequences

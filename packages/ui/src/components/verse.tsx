@@ -23,7 +23,7 @@ import { useVersionFilterWarning } from '@/lib/use-version-filter-warning';
 import { YvComponentStyles } from '@/lib/yv-styles-components';
 import { YvReaderStyles } from '@/lib/yv-styles-reader';
 import { cn } from '@/lib/utils';
-import { readerFontStack, type FontFamily } from '@/lib/verse-html-utils';
+import { readerFontStack, stripVerseAnnotations, type FontFamily } from '@/lib/verse-html-utils';
 
 import type { Highlight, Note, TextDirection } from '@youversion/platform-core';
 import { transformBibleHtml } from '@youversion/platform-core/browser';
@@ -234,9 +234,7 @@ export function getCleanVerseText(container: HTMLElement, verseNum: number): str
   wrappers.forEach((wrapper) => {
     const clone = wrapper.cloneNode(true);
     if (!isElementFromOwnerDocument(clone, wrapper, 'Element')) return;
-    clone
-      .querySelectorAll('.yv-h, .yv-vlbl, .va, [data-verse-footnote]')
-      .forEach((el) => el.remove());
+    stripVerseAnnotations(clone);
     const text = (clone.textContent || '').trim();
     if (text) parts.push(text);
   });

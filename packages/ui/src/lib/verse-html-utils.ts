@@ -21,3 +21,8 @@ export function readerFontStack(fontFamily: FontFamily): string {
       return fontFamily;
   }
 }
+
+/** Only call on a detached document or a copy of the live verse. */
+export function stripVerseAnnotations(root: Element): void {
+  root.querySelectorAll('.yv-h, .yv-vlbl, .va, [data-verse-footnote]').forEach((el) => el.remove());
+}

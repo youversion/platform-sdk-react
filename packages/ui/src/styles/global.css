@@ -53,6 +53,8 @@
 
 @source '../components';
 
+@custom-variant short (@media (max-height: 30rem));
+
 /* Chromium does not apply @property initial values when the registration lives
    only in a shadow-root stylesheet. Tailwind relies on those values for borders,
    transforms, shadows, rings, and animations, so provide the same defaults on
@@ -187,11 +189,13 @@
 
 @layer yv-sdk-theme {
   [data-yv-sdk] {
+    --yv-lyrics-canvas: #f8f9f9;
     --yv-bible-card-audio-progress: var(--yv-orange-30-dm);
     --yv-bible-card-audio-track: #e0dede;
     --yv-bible-card-audio-custom-foreground: var(--yv-white);
 
     &[data-yv-theme='dark'] {
+      --yv-lyrics-canvas: var(--yv-secondary);
       --yv-bible-card-audio-track: #4f4d4d;
     }
 

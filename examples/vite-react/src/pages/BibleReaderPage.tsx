@@ -26,7 +26,7 @@ export function BibleReaderPage({ navigation }: { navigation: BibleReaderNavigat
             },
           ]}
         >
-          <BibleReader.Toolbar border="bottom" />
+          <BibleReader.Toolbar audio border="bottom" />
           <BibleReader.Content />
         </BibleReader.Root>
       </div>
