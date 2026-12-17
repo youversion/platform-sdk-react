@@ -1,6 +1,7 @@
 import { expect, test } from 'playwright/test';
 import ar from '../../../packages/ui/src/i18n/locales/ar.json' with { type: 'json' };
 import en from '../../../packages/ui/src/i18n/locales/en.json' with { type: 'json' };
+import fr from '../../../packages/ui/src/i18n/locales/fr.json' with { type: 'json' };
 import { bibleVersion, catalogRow } from './audio-fixtures.js';
 import { silentAudio } from './silent-audio.js';
 
@@ -146,6 +147,7 @@ test('reuses the displayed passage and version when opening and reopening Lyrics
   const { button, dialog } = await openLyrics(page);
   await expect(dialog).toContainText('First JHN.1');
   await button('Back').click();
+  await expect(button('Play')).toHaveAttribute('aria-haspopup', 'dialog');
   await button('Play').click();
   await expect(dialog).toContainText('First JHN.1');
   await expect(button('Pause')).toBeVisible();
@@ -526,6 +528,23 @@ test('retries a failed text request independently of audio', async ({ page }) =>
   await dialog.getByRole('button', { name: 'Retry' }).click();
   await expect(dialog).toContainText('JHN.2');
   await expect(dialog.getByRole('alert')).toHaveCount(0);
+});
+
+test.describe('French interface', () => {
+  test.use({ locale: 'fr' });
+
+  test('localizes playback speed while retaining the numeric rate', async ({ page }) => {
+    const labels = { ...en, ...fr };
+    const { dialog, media } = await openLyrics(page, { playLabel: labels['audio.play'] });
+    const speed = dialog.getByRole('combobox', {
+      name: labels['audio.playbackSpeed'] ?? 'Playback speed',
+    });
+    await speed.selectOption({ label: '1,25×' });
+    await expect(
+      dialog.getByText('1,25×', { exact: true }).filter({ visible: true }),
+    ).toBeVisible();
+    await expect(media).toHaveJSProperty('playbackRate', 1.25);
+  });
 });
 
 test.describe('Arabic interface', () => {

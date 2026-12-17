@@ -106,7 +106,8 @@ function useShadowDialogFocusContainment(
     ownerDocument.addEventListener('focusin', handleFocusIn);
     content?.addEventListener('keydown', handleKeyDown);
     return () => {
-      stack.splice(stack.indexOf(containmentTarget), 1);
+      const index = stack.indexOf(containmentTarget);
+      if (index >= 0) stack.splice(index, 1);
       ownerDocument.removeEventListener('focusin', handleFocusIn);
       content?.removeEventListener('keydown', handleKeyDown);
     };

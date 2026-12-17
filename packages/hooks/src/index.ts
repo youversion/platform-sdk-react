@@ -16,6 +16,8 @@ export * from './utility';
 export * from './useBibleClient';
 export * from './useAudioBibleClip';
 export * from './useAudioBibleRecordings';
+export type { Cue as AudioBibleCue } from './internal/audio-bible-clip';
+export type { AudioCatalogEntry } from './internal/useAudioCatalog';
 export * from './useSearchClient';
 export * from './useBibleSearch';
 export * from './useUnifiedSearch';

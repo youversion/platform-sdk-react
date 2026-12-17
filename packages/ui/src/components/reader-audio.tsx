@@ -105,6 +105,7 @@ export function ReaderAudio({
           type="button"
           size="icon"
           variant="secondary"
+          aria-haspopup="dialog"
           aria-label={t('audio.play', 'Play')}
           onClick={() => setIsLyricsOpen(true)}
         >

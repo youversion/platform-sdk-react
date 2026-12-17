@@ -2,6 +2,7 @@ import {
   createContext,
   memo,
   useContext,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -215,8 +216,10 @@ export const AudioDrawer = memo(function AudioDrawer({
   const narratorTitleRef = useRef<HTMLSpanElement>(null);
   const [truncatedTitle, setTruncatedTitle] = useState<string>();
   const canSwitchNarrator = availableRecordings.length > 1;
+  const language = i18n.language;
+  const speedFormat = useMemo(() => new Intl.NumberFormat(language), [language]);
   const sleepTimerLabel = timerMinutes
-    ? formatSleepTimerLabel(timerMinutes, i18n.language, 'narrow')
+    ? formatSleepTimerLabel(timerMinutes, language, 'narrow')
     : null;
   const playPauseButton = (
     <Button
@@ -293,6 +296,7 @@ export const AudioDrawer = memo(function AudioDrawer({
             )}
             {(activeVerseNumbers || !clip) && (
               <TransportButton
+                // Verse navigation and playback speed labels: https://github.com/youversion/platform-localization/pull/137
                 label={t('audio.previousVerse', 'Previous verse')}
                 icon={<PreviousVerseIcon className="yv:size-[26px]" />}
                 onClick={onPreviousVerse}
@@ -317,7 +321,7 @@ export const AudioDrawer = memo(function AudioDrawer({
           <div className="yv:mt-2 yv:pt-5 yv:text-[11px] yv:font-medium yv:tabular-nums">
             <div className="yv:flex yv:items-center yv:gap-2">
               <label className={cn(playbackSelectorClasses, 'yv:font-bold')}>
-                {playbackRate}×
+                <span>{speedFormat.format(playbackRate)}×</span>
                 <select
                   aria-label={t('audio.playbackSpeed', 'Playback speed')}
                   {...playbackSelectProps}
@@ -326,7 +330,7 @@ export const AudioDrawer = memo(function AudioDrawer({
                 >
                   {[0.75, 1, 1.25, 1.5, 2].map((rate) => (
                     <option key={rate} value={rate}>
-                      {rate}×
+                      {speedFormat.format(rate)}×
                     </option>
                   ))}
                 </select>
@@ -348,7 +352,7 @@ export const AudioDrawer = memo(function AudioDrawer({
                     <option value={0}>{t('audio.sleepTimerOff')}</option>
                     {[5, 10, 15, 30, 60, 120].map((minutes) => (
                       <option key={minutes} value={minutes}>
-                        {formatSleepTimerLabel(minutes, i18n.language)}
+                        {formatSleepTimerLabel(minutes, language)}
                       </option>
                     ))}
                   </select>

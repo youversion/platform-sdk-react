@@ -56,7 +56,7 @@ export default [
     path: 'packages/ui/dist/index.js',
     import: '{ Separator }',
     // Separator embeds the shared component CSS, including the Lyrics slider styles.
-    // Measured brotlied size 24290 B; set to measured + ~10% per CONTRIBUTING.
+    // Measured 24.93 kB after Brotli compression.
     limit: '26.7 KB',
     ignore: ['react', 'react-dom', 'react/jsx-runtime', '@tanstack/react-query'],
   },
@@ -76,7 +76,7 @@ export default [
     name: 'ui / tailwind.css',
     path: 'packages/ui/dist/tailwind.css',
     // Reader Lyrics drawer, compact controls and verse display.
-    // Measured brotlied size 10544 B; set to measured + ~10% per CONTRIBUTING.
-    limit: '11.6 KB',
+    // Measured 11.59 kB after Brotli compression, with ~10% headroom per CONTRIBUTING.
+    limit: '12.8 KB',
   },
 ];

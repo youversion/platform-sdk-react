@@ -28,6 +28,7 @@ export type UseAudioBibleRecordingsOptions = {
   supportsHls: boolean;
   /** Load all candidates in parallel by default. Set false to stop at the first playable recording. */
   loadAllRecordings?: boolean;
+  /** Keep this function stable across renders to avoid reselecting narrators during playback. */
   select?: AudioBibleSelection;
   /** Pass recordingKey from a previous result to retain an eligible narrator. */
   preferredRecordingKey?: string;

@@ -13,7 +13,7 @@ export type AudioBibleClip = Readonly<{
   end: number;
 }>;
 
-type Cue = { timing: AudioBibleTiming; verses: number[] };
+export type Cue = { timing: AudioBibleTiming; verses: number[] };
 export type RecordingClip = AudioBibleClip & { cues: Cue[] };
 
 function parseCue(timing: AudioBibleTiming, reference: UsfmReference): Cue | null {
