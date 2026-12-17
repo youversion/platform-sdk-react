@@ -1,5 +1,39 @@
 # @youversion/platform-react-ui
 
+## 3.5.0
+
+### Minor Changes
+
+- 4c9d359: Add opt-in BibleCard Audio Bible playback for verses and verse ranges, including
+  a progress ring and host callbacks. Apps can filter or reorder the recordings
+  considered for each passage and customize the control colors.
+
+  The React hooks package also exposes `useAudioBibleClip` for resolving a playable
+  clip from the configured Audio Bible catalog. The hook respects the host's Bible
+  version filter.
+
+### Patch Changes
+
+- Updated dependencies [4c9d359]
+  - @youversion/platform-react-hooks@3.5.0
+  - @youversion/platform-core@3.5.0
+
+## 3.4.0
+
+### Minor Changes
+
+- cd30f75: Add `AudioBiblesClient` for the Audio Bibles API (`/v1/audio-bibles`). It lists the recordings an app can play, page by page with optional `bible_id`, `language_ranges` and `stable_ids` filters. Save a recording's `stable_id` to find it again and use its current `id` to read metadata, index, books, chapters, and playable audio with HLS and MP3 sources and optional verse timings. It works signed out; a signed-in user's token is sent for request telemetry only. An empty catalog returns an empty page, and an unavailable chapter returns `null`.
+
+### Patch Changes
+
+- 40520fb: The verse shown above its footnotes now paints the words of Jesus red, as the Swift SDK does: `#94000C` in the light theme and `#E4BFC2` in the dark theme. This applies to the footnote popover and to `FootnoteContent` rendered in your own drawer through `onFootnotePress`. The footnote notes keep the text color.
+- 3c43498: Sync localization from platform-localization (86791d5): update 1 keys in en.
+- e42aa87: Sync localization from platform-localization (ebee568): update 3 keys in en.
+- Updated dependencies [cd30f75]
+- Updated dependencies [1e36334]
+  - @youversion/platform-core@3.4.0
+  - @youversion/platform-react-hooks@3.4.0
+
 ## 3.3.0
 
 ### Minor Changes

@@ -117,8 +117,10 @@ every test skipped does not verify the story.
 
 The shadow browser script discovers tagged story files instead of maintaining a file list.
 Use `shadow-recovery` for isolated recovery workflows and `shadow-fresh-process` when a
-Firefox journey needs a clean preview process. `VITEST_STORY_EXCLUDE_TAG` is the script's
-internal partition filter; new stories only need the appropriate tags.
+Firefox journey needs a clean preview process. Firefox runs up to three separate Vitest
+processes at once, each with one browser worker and its own dependency cache. WebKit
+runs recovery stories separately and loads only the files tagged for recovery.
+Passing a story file explicitly runs just that selection without partitioning.
 
 For coverage across all packages, run `pnpm build` followed by `pnpm test:coverage`;
 the coverage script calls package scripts directly.

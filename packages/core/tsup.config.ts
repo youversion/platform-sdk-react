@@ -46,6 +46,7 @@ export default defineConfig({
     'src/notes.ts',
     'src/images.ts',
     'src/videos.ts',
+    'src/audio-bibles.ts',
     'src/organizations.ts',
     'src/data-exchange.ts',
     'src/Users.ts',

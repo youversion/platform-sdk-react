@@ -1,6 +1,6 @@
 {
   "name": "@youversion/platform-core",
-  "version": "3.3.0",
+  "version": "3.5.0",
   "description": "A type-safe TypeScript SDK for accessing the YouVersion Platform APIs. Get Bible content and build Bible-based applications.",
   "license": "Apache-2.0",
   "type": "module",
@@ -59,6 +59,8 @@
     "!dist/images.cjs",
     "!dist/videos.js",
     "!dist/videos.cjs",
+    "!dist/audio-bibles.js",
+    "!dist/audio-bibles.cjs",
     "!dist/organizations.js",
     "!dist/organizations.cjs",
     "!dist/data-exchange.js",

@@ -47,10 +47,20 @@ type UseApiDataResult<TData> = {
  */
 export function useApiData<TData>(
   queryKey: readonly unknown[],
-  fetchFn: (context: { signal: AbortSignal }) => Promise<TData>,
-  options: UseApiDataOptions & { restartInitialFetchOnRefetch?: boolean } = {},
+  fetchFn: (context: { signal: AbortSignal }, discardCachedData: () => void) => Promise<TData>,
+  options: UseApiDataOptions & {
+    restartInitialFetchOnRefetch?: boolean;
+    structuralSharing?: boolean;
+    refetchOnReconnect?: false;
+    cancelRefetch?: false;
+  } = {},
 ): UseApiDataResult<TData> {
-  const { enabled = true, keepPreviousData = true, restartInitialFetchOnRefetch } = options;
+  const {
+    enabled = true,
+    keepPreviousData = true,
+    restartInitialFetchOnRefetch,
+    cancelRefetch = true,
+  } = options;
   const queryClient = useInternalQueryClient();
 
   // The client goes to `useQuery` as an explicit argument, so this hook never
@@ -60,13 +70,22 @@ export function useApiData<TData>(
       queryKey,
       queryFn: async (context) => {
         try {
-          return await fetchFn(context);
+          return await fetchFn(context, () => {
+            // A failed revalidation normally retains data. Only discard it when
+            // this request has established that it is no longer valid.
+            if (context.signal.aborted) return;
+            queryClient.setQueryData<TData | null>(queryKey, (cached) =>
+              cached != null ? null : undefined,
+            );
+          });
         } catch (err) {
           // Consumers are promised `Error | null`; normalize non-Error throws.
           throw err instanceof Error ? err : new Error('Request failed');
         }
       },
       enabled,
+      ...(options.refetchOnReconnect === false && { refetchOnReconnect: false }),
+      ...(options.structuralSharing === false && { structuralSharing: false }),
       placeholderData: keepPreviousData ? keepPreviousDataPlaceholder : undefined,
     },
     queryClient,
@@ -81,8 +100,12 @@ export function useApiData<TData>(
   // `query.refetch()` calls an observer that is no longer active.
   const refetch = useCallback(() => {
     const filters = { queryKey: queryKeyRef.current, exact: true };
-    void refreshQueries(queryClient, filters, restartInitialFetchOnRefetch);
-  }, [queryClient, restartInitialFetchOnRefetch]);
+    if (restartInitialFetchOnRefetch) {
+      void refreshQueries(queryClient, filters, true);
+    } else {
+      void queryClient.invalidateQueries(filters, { cancelRefetch });
+    }
+  }, [queryClient, restartInitialFetchOnRefetch, cancelRefetch]);
 
   // If `enabled` is false, `data` and `error` are `null`.
   // The cache can still hold a value.

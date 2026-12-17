@@ -69,7 +69,7 @@ console.log(trending.queries[0]?.text, verses.verses[0]?.id, unified.topics[0]?.
 `NotesClient` lists, fetches, creates, updates, and deletes the signed-in user's
 notes through `/v1/notes`. Reads require `read_notes` and writes require
 `write_notes`. With `YouVersionAPIUsers.signIn`, pass these as OAuth scopes in the
-second argument, not as data-exchange permissions. Pass a long access token
+second argument, not as data-exchange permissions. Pass an OAuth access token
 explicitly outside a signed-in browser session.
 
 ```ts
@@ -108,6 +108,37 @@ and the continuation token, even if no notes remain on that page. Invalid list
 envelopes and invalid single-note responses still reject.
 If your app caches highlights, refetch the affected chapter's highlights after
 creating, updating, or deleting a colored note attached to a passage.
+
+### Audio Bibles
+
+`AudioBiblesClient` reads the Audio Bibles API at `/v1/audio-bibles`.
+It works signed out. When a user is signed in, their token goes along for
+request telemetry only; the server decides what the app may play.
+
+Save `recording.stable_id` to remember a listener's choice. To find it again,
+call `audio.getAudioBibles({ stable_ids: [savedId] })` with up to 50 saved IDs.
+Use the returned `recording.id` for playback because it can change between listings.
+Keep all filters the same across pages and pass page tokens back unchanged.
+
+```ts
+import { ApiClient, AudioBiblesClient } from '@youversion/platform-core';
+
+const audio = new AudioBiblesClient(new ApiClient({ appKey: 'YOUR_APP_KEY' }));
+const audioElement = new Audio(); // Browser playback
+
+const page = await audio.getAudioBibles({ language_ranges: ['en'], page_size: 10 });
+const [recording] = page.data; // An empty page means no recording matches.
+if (recording) {
+  const chapter = await audio.getChapter(recording.id, 'JHN', '3');
+  if (chapter === null) {
+    console.log('No audio for this chapter'); // The index can list it anyway.
+  } else {
+    const mp3 = chapter.playback_sources.find((source) => source.format === 'mp3');
+    // Load the URL as given. Each timing's end_ms is exclusive; timings can be null.
+    if (mp3) audioElement.src = mp3.url;
+  }
+}
+```
 
 ### Verse-art images
 
