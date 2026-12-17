@@ -1,5 +1,15 @@
 # @youversion/platform-core
 
+## 3.4.0
+
+### Minor Changes
+
+- cd30f75: Add `AudioBiblesClient` for the Audio Bibles API (`/v1/audio-bibles`). It lists the recordings an app can play, page by page with optional `bible_id`, `language_ranges` and `stable_ids` filters. Save a recording's `stable_id` to find it again and use its current `id` to read metadata, index, books, chapters, and playable audio with HLS and MP3 sources and optional verse timings. It works signed out; a signed-in user's token is sent for request telemetry only. An empty catalog returns an empty page, and an unavailable chapter returns `null`.
+
+### Patch Changes
+
+- 1e36334: Renamed the optional final parameter from `lat` to `accessToken` on `NotesClient`, `HighlightsClient`, and `DataExchangeClient.updateToken`. This change is source-compatible. Existing positional calls work unchanged, and omitting the token still uses the token the SDK stored during browser sign-in.
+
 ## 3.3.0
 
 ### Minor Changes
