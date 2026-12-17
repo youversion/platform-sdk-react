@@ -114,7 +114,7 @@ export function useNoteConfirmation({
     setPrompt({ confirmation, status: 'pending' });
     const outcome = await onDelete(confirmation.attachment);
     if (outcome === 'dismiss' && before.current && focusAfterDelete?.current) {
-      before.current.focus = focusAfterDelete.current;
+      before.current = { focus: focusAfterDelete.current, scrollTop: 0 };
     }
     setPrompt((current) => {
       if (current?.confirmation !== confirmation) return current;
