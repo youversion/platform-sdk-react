@@ -34,7 +34,7 @@ import {
 import type { AttachedNote, SavedNotesStatus } from './use-bible-note-indicators';
 
 type NotesComposerProps = {
-  draft: NoteDraft;
+  source: { draft: NoteDraft } | { list: Pick<NoteDraft['selection'], 'reference' | 'chapter'> };
   saving: boolean;
   failed: boolean;
   onChange: (fields: Partial<NoteDraftFields>) => void;
@@ -58,7 +58,7 @@ type NotesComposerProps = {
 };
 
 export function BibleReaderNotesComposer({
-  draft,
+  source,
   saving,
   failed,
   onChange,
@@ -83,26 +83,33 @@ export function BibleReaderNotesComposer({
   const closeRef = useRef<HTMLButtonElement>(null);
   const awaitingHistoryFocus = useRef(false);
   const dismissRef = useRef(onDismiss);
-  const originalId = draft.original?.id;
+  const draft = 'draft' in source ? source.draft : undefined;
+  const selection = 'list' in source ? source.list : source.draft.selection;
+  const originalId = draft?.original?.id;
   const view =
-    originalId !== undefined ? 'edit' : returnView?.view === 'history' ? 'savedNotes' : 'create';
+    !draft || returnView?.view === 'history'
+      ? 'savedNotes'
+      : originalId !== undefined
+        ? 'edit'
+        : 'create';
   const prompt = useNoteConfirmation({
     canReplace: !!onEdit,
     onDelete,
     focusAfterDelete: view === 'savedNotes' ? closeRef : undefined,
   });
   const { confirmation, contentRef } = prompt;
-  const hasChanges = hasNoteDraftChanges(draft) || draft.uncertainUpdate !== undefined;
-  const canSave = canSaveNoteDraft(draft);
-  const activeDraft = useRef({ requestId: draft.requestId, view });
+  const hasChanges = draft && (hasNoteDraftChanges(draft) || draft.uncertainUpdate !== undefined);
+  const canSave = draft && canSaveNoteDraft(draft);
+  const activeDraft = useRef({ requestId: draft?.requestId, view });
   const editedNote =
-    onDelete && view === 'edit' && savedNotes.find(({ note }) => note.id === originalId);
+    onDelete && view === 'edit' ? savedNotes.find(({ note }) => note.id === originalId) : undefined;
   const showInheritedColors =
-    !!controlledColors || (!draft.colorChanged && draft.color === (draft.initialColor ?? null));
+    !!controlledColors ||
+    (!!draft && !draft.colorChanged && draft.color === (draft.initialColor ?? null));
   const selectedColors = new Set(
     controlledColors?.colors ??
-      (showInheritedColors ? draft.initialColors : undefined) ??
-      (draft.color ? [draft.color] : []),
+      (showInheritedColors ? draft?.initialColors : undefined) ??
+      (draft?.color ? [draft.color] : []),
   );
 
   useLayoutEffect(() => {
@@ -114,18 +121,17 @@ export function BibleReaderNotesComposer({
     editor.style.blockSize = 'auto';
     editor.style.blockSize = `${editor.scrollHeight}px`;
     editor.scrollTop = scrollTop;
-  }, [draft.text, view]);
+  }, [draft?.text, view]);
 
   useLayoutEffect(() => {
     if (confirmation) return;
     const previous = activeDraft.current;
-    if (previous.requestId === draft.requestId && previous.view === view) return;
-    activeDraft.current = { requestId: draft.requestId, view };
-    if (returnView) return;
+    if (previous.requestId === draft?.requestId && previous.view === view) return;
+    activeDraft.current = { requestId: draft?.requestId, view };
     if (contentRef.current) contentRef.current.scrollTop = 0;
     if (editorRef.current) editorRef.current.scrollTop = 0;
-    editorRef.current?.focus({ preventScroll: true });
-  }, [confirmation, contentRef, draft.requestId, view, returnView]);
+    if (!returnView) editorRef.current?.focus({ preventScroll: true });
+  }, [confirmation, contentRef, draft?.requestId, view, returnView]);
 
   useLayoutEffect(() => {
     dismissRef.current = onDismiss;
@@ -167,7 +173,7 @@ export function BibleReaderNotesComposer({
 
   function requestEdit(attachment: AttachedNote) {
     if (saving) return;
-    if (hasChanges || draft.recovery) {
+    if (hasChanges || draft?.recovery) {
       prompt.request({ kind: 'replace', attachment });
     } else onEdit?.(attachment);
   }
@@ -196,10 +202,10 @@ export function BibleReaderNotesComposer({
           : 'yv:text-[13px] yv:font-medium yv:text-muted-foreground'
       }
     >
-      {draft.selection.reference}
+      {selection.reference}
     </p>
   );
-  const visibility = (
+  const visibility = draft && (
     <button
       type="button"
       role="switch"
@@ -232,7 +238,7 @@ export function BibleReaderNotesComposer({
       </span>
     </button>
   );
-  const colors = (
+  const colors = draft && (
     <fieldset
       disabled={saving || controlledColors?.disabled}
       className="yv:flex yv:flex-wrap yv:gap-2"
@@ -277,7 +283,7 @@ export function BibleReaderNotesComposer({
             selected
             label={t('clearHighlightAriaLabel')}
             onClick={() => {
-              editorRef.current?.focus({ preventScroll: true });
+              if (!returnView) editorRef.current?.focus({ preventScroll: true });
               if (controlledColors) controlledColors.onChange(color, true);
               else onChange({ color: null });
             }}
@@ -286,7 +292,7 @@ export function BibleReaderNotesComposer({
         ))}
     </fieldset>
   );
-  const editor = (
+  const editor = draft && (
     <Textarea
       ref={editorRef}
       rows={1}
@@ -369,7 +375,7 @@ export function BibleReaderNotesComposer({
             <DialogTitle dir="auto" className="yv:text-base yv:font-semibold">
               {prompt.title ??
                 (view === 'savedNotes' ? (
-                  <bdi dir="auto">{draft.selection.reference}</bdi>
+                  <bdi dir="auto">{selection.reference}</bdi>
                 ) : view === 'edit' ? (
                   t('notesEdit')
                 ) : (
@@ -398,77 +404,80 @@ export function BibleReaderNotesComposer({
             )}
           </div>
         </div>
-        <div
-          className={
-            view === 'edit'
-              ? 'yv:animate-in yv:fade-in-0 yv:motion-safe:slide-in-from-bottom-2 yv:duration-200 yv:ease-out'
-              : undefined
-          }
-        >
-          <form
-            aria-busy={saving}
+        {view !== 'savedNotes' && (
+          <div
             className={
-              confirmation || view === 'savedNotes' ? 'yv:hidden' : 'yv:flex yv:flex-col yv:gap-4'
+              view === 'edit'
+                ? 'yv:animate-in yv:fade-in-0 yv:motion-safe:slide-in-from-bottom-2 yv:duration-200 yv:ease-out'
+                : undefined
             }
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (canSave && !saving) onSave();
-            }}
           >
-            <div
-              className={cn(
-                'yv:flex yv:flex-col yv:gap-4',
-                view === 'edit' && 'yv:rounded-2xl yv:bg-card yv:p-3 yv:sm:p-4',
-              )}
+            <form
+              aria-busy={saving}
+              className={confirmation ? 'yv:hidden' : 'yv:flex yv:flex-col yv:gap-4'}
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (canSave && !saving) onSave();
+              }}
             >
-              {view === 'edit' && (
-                <div className="yv:flex yv:items-center yv:justify-between yv:gap-3">
-                  {reference}
-                  {visibility}
-                </div>
-              )}
-              {view !== 'edit' && colors}
-              {editor}
-              {view === 'edit' && colors}
-            </div>
-            {failed && (
-              <p role="alert" className="yv:text-sm yv:text-destructive">
-                {t('generic.requestErrorBody')}
-              </p>
-            )}
-            <div className="yv:flex yv:flex-wrap yv:items-center yv:justify-between yv:gap-2">
-              {view !== 'edit' && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={saving}
-                  onClick={() => requestDismiss('close')}
-                  className="yv:[block-size:48px] yv:rounded-full yv:text-base"
-                >
-                  {t('cancel')}
-                </Button>
-              )}
-              {editedNote && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={saving}
-                  onClick={() => prompt.request({ kind: 'delete', attachment: editedNote })}
-                  className="yv:[block-size:48px] yv:rounded-full yv:text-base yv:text-foreground"
-                >
-                  {t('notesDelete')}
-                </Button>
-              )}
-              <Button
-                type="submit"
-                disabled={saving || !canSave}
-                className="yv:ms-auto yv:[block-size:48px] yv:[min-inline-size:81px] yv:rounded-full yv:px-6 yv:text-base"
+              <div
+                className={cn(
+                  'yv:flex yv:flex-col yv:gap-4',
+                  view === 'edit' && 'yv:rounded-2xl yv:bg-card yv:p-3 yv:sm:p-4',
+                )}
               >
-                {t('notesSave')}
-              </Button>
-            </div>
-          </form>
-        </div>
+                {view === 'edit' && (
+                  <div className="yv:flex yv:items-center yv:justify-between yv:gap-3">
+                    {reference}
+                    {visibility}
+                  </div>
+                )}
+                {view !== 'edit' && colors}
+                {editor}
+                {view === 'edit' && colors}
+              </div>
+              {failed && (
+                <p role="alert" className="yv:text-sm yv:text-destructive">
+                  {t('generic.requestErrorBody')}
+                </p>
+              )}
+              <div className="yv:flex yv:flex-wrap yv:items-center yv:justify-between yv:gap-2">
+                {view !== 'edit' && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={saving}
+                    onClick={() => requestDismiss('close')}
+                    className="yv:[block-size:48px] yv:rounded-full yv:text-base"
+                  >
+                    {t('cancel')}
+                  </Button>
+                )}
+                {(editedNote ||
+                  (view === 'edit' && onDelete && savedNotesStatus === 'loading')) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={saving || !editedNote}
+                    onClick={() =>
+                      editedNote && prompt.request({ kind: 'delete', attachment: editedNote })
+                    }
+                    className="yv:[block-size:48px] yv:rounded-full yv:text-base yv:text-destructive-label yv:hover:text-destructive-label"
+                  >
+                    {t('notesDelete')}
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  disabled={saving || !canSave}
+                  className="yv:ms-auto yv:[block-size:48px] yv:[min-inline-size:81px] yv:rounded-full yv:px-6 yv:text-base"
+                >
+                  {t('notesSave')}
+                </Button>
+              </div>
+            </form>
+          </div>
+        )}
 
         {view === 'savedNotes' &&
           !confirmation &&
@@ -494,7 +503,7 @@ export function BibleReaderNotesComposer({
             <BibleReaderSavedNotes
               notes={savedNotes}
               bookName={bookName}
-              chapter={draft.selection.chapter}
+              chapter={selection.chapter}
               onEdit={onEdit && requestEdit}
               onDelete={
                 onDelete && ((attachment) => prompt.request({ kind: 'delete', attachment }))
@@ -507,7 +516,7 @@ export function BibleReaderNotesComposer({
 
         <NoteConfirmationActions
           prompt={prompt}
-          hasUnsavedText={!!draft.text && draft.text !== draft.original?.text}
+          hasUnsavedText={!!draft?.text && draft.text !== draft.original?.text}
           onConfirm={confirm}
         />
       </DialogContent>

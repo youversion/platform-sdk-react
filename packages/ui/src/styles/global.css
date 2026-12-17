@@ -228,6 +228,12 @@
       --color-accent: var(--yv-accent);
       --color-accent-foreground: var(--yv-accent-foreground);
       --color-destructive: var(--yv-destructive);
+      /* Keep destructive text legible on muted surfaces in both themes. */
+      --color-destructive-label: color-mix(
+        in srgb,
+        var(--yv-destructive) 65%,
+        var(--yv-foreground)
+      );
       --color-destructive-foreground: var(--yv-destructive-foreground);
       --color-border: var(--yv-border);
       --color-input: var(--yv-input);

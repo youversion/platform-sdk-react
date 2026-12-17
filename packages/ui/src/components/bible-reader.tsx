@@ -45,7 +45,6 @@ import { useBibleReaderHighlights } from './use-bible-reader-highlights';
 import { scopesEqual } from './bible-reader-highlights-machine';
 import { noteSourceSelection, useBibleReaderNote, type NoteDraft } from './use-bible-reader-note';
 import { BibleReaderNotesComposer } from './bible-reader-notes-composer';
-import { BibleReaderSavedNotesDialog } from './bible-reader-saved-notes';
 import {
   getIndicatorVerse,
   useBibleNoteIndicators,
@@ -1191,6 +1190,13 @@ function Content() {
     confirm();
   }
 
+  const noteDialog =
+    notes.flow?.phase === 'compose' || notes.flow?.phase === 'save'
+      ? { draft: notes.flow.draft }
+      : !notes.flow && viewedNoteVerse && viewedNotes.length > 0
+        ? { list: buildVerseSelection([viewedNoteVerse.verse]) }
+        : null;
+
   const chapterLabel = getChapterLabel(bookData, chapter);
 
   return (
@@ -1368,17 +1374,17 @@ function Content() {
             theme={background}
           />
 
-          {(notes.flow?.phase === 'compose' || notes.flow?.phase === 'save') && (
+          {noteDialog && (
             <BibleReaderNotesComposer
-              draft={notes.flow.draft}
-              saving={notes.flow.phase === 'save'}
-              failed={notes.flow.failed ?? false}
+              source={noteDialog}
+              saving={notes.flow?.phase === 'save'}
+              failed={notes.flow?.failed ?? false}
               onChange={notes.change}
               controlledColors={
-                isHighlightsControlled
+                isHighlightsControlled && noteDialog.draft
                   ? {
                       ...selectionColors(
-                        notesDraftInChapter ? notes.flow.draft.selection.verses : [],
+                        notesDraftInChapter ? noteDialog.draft.selection.verses : [],
                       ),
                       disabled: !notesDraftInChapter,
                       onChange: (color, remove) => {
@@ -1392,36 +1398,30 @@ function Content() {
                   : undefined
               }
               onSave={() => void notes.save()}
-              returnView={notes.flow.returnView}
+              returnView={notes.flow?.returnView}
               onBack={handleBackFromEdit}
-              onDismiss={notes.dismiss}
+              onDismiss={noteDialog.list ? () => setViewedNoteVerse(null) : notes.dismiss}
               onEdit={notes.available ? handleEditNote : undefined}
               onDelete={notes.available ? handleDeleteNote : undefined}
               theme={background}
-              restoreFocusTarget={noteRestoreFocusTargetRef.current}
+              restoreFocusTarget={
+                noteDialog.list
+                  ? (viewedNoteVerse?.focusTarget ?? null)
+                  : noteRestoreFocusTargetRef.current
+              }
               savedNotesStatus={
-                notesDraftInChapter ? noteIndicators.savedNotesStatus : 'out-of-chapter'
+                noteDialog.list || notesDraftInChapter
+                  ? noteIndicators.savedNotesStatus
+                  : 'out-of-chapter'
               }
               savedNotes={
-                notesDraftInChapter
-                  ? noteIndicators.getSavedNotes(noteSourceSelection(notes.flow.draft).verses)
-                  : []
+                noteDialog.list
+                  ? viewedNotes
+                  : notesDraftInChapter
+                    ? noteIndicators.getSavedNotes(noteSourceSelection(noteDialog.draft).verses)
+                    : []
               }
               bookName={bookData?.title ?? book}
-            />
-          )}
-
-          {viewedNoteVerse && viewedNotes.length > 0 && !notes.flow && (
-            <BibleReaderSavedNotesDialog
-              reference={buildVerseSelection([viewedNoteVerse.verse]).reference}
-              notes={viewedNotes}
-              bookName={bookData?.title ?? book}
-              chapter={chapter}
-              theme={background}
-              restoreFocusTarget={viewedNoteVerse.focusTarget}
-              onDismiss={() => setViewedNoteVerse(null)}
-              onEdit={notes.available ? handleEditNote : undefined}
-              onDelete={notes.available ? handleDeleteNote : undefined}
             />
           )}
 
