@@ -1194,7 +1194,7 @@ function Content() {
     notes.flow?.phase === 'compose' || notes.flow?.phase === 'save'
       ? { draft: notes.flow.draft }
       : !notes.flow && viewedNoteVerse && viewedNotes.length > 0
-        ? { list: buildVerseSelection([viewedNoteVerse.verse]) }
+        ? { listSelection: buildVerseSelection([viewedNoteVerse.verse]) }
         : null;
 
   const chapterLabel = getChapterLabel(bookData, chapter);
@@ -1400,22 +1400,22 @@ function Content() {
               onSave={() => void notes.save()}
               returnView={notes.flow?.returnView}
               onBack={handleBackFromEdit}
-              onDismiss={noteDialog.list ? () => setViewedNoteVerse(null) : notes.dismiss}
+              onDismiss={noteDialog.listSelection ? () => setViewedNoteVerse(null) : notes.dismiss}
               onEdit={notes.available ? handleEditNote : undefined}
               onDelete={notes.available ? handleDeleteNote : undefined}
               theme={background}
               restoreFocusTarget={
-                noteDialog.list
+                noteDialog.listSelection
                   ? (viewedNoteVerse?.focusTarget ?? null)
                   : noteRestoreFocusTargetRef.current
               }
               savedNotesStatus={
-                noteDialog.list || notesDraftInChapter
+                noteDialog.listSelection || notesDraftInChapter
                   ? noteIndicators.savedNotesStatus
                   : 'out-of-chapter'
               }
               savedNotes={
-                noteDialog.list
+                noteDialog.listSelection
                   ? viewedNotes
                   : notesDraftInChapter
                     ? noteIndicators.getSavedNotes(noteDialog.draft.selection.verses)

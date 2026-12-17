@@ -511,6 +511,7 @@ export function useBibleReaderNote({
       !enabled ||
       !account ||
       authLoading ||
+      !config.getOAuthAccessToken(account, 'read_notes') ||
       (!writerToken(account) && !canAuthorize) ||
       (active && (active.phase !== 'compose' || active.draft.original?.id === note.id)) ||
       !globalThis.crypto?.randomUUID
@@ -632,9 +633,11 @@ export function useBibleReaderNote({
     source: NoteSelection,
   ): Promise<DeleteNoteOutcome> {
     const active = currentFlow.current;
+    const canReadNote = () => !!config.getOAuthAccessToken(account, 'read_notes');
     if (
       !enabled ||
       !account ||
+      !canReadNote() ||
       authLoading ||
       deleting.current ||
       (active && active.phase !== 'compose')
@@ -647,7 +650,8 @@ export function useBibleReaderNote({
       lastAccountRevision.current === revision && latest.current.account === account;
     const isCurrent = () => currentFlow.current === active && isSameAccount();
     function requestAuthorization(): DeleteNoteOutcome {
-      if (!latest.current.canAuthorize || !isCurrent()) return 'failed';
+      // A delayed denial can arrive after this account lost access to the saved text.
+      if (!latest.current.canAuthorize || !isCurrent() || !canReadNote()) return 'failed';
       if (!active || active.returnView?.view === 'history') edit(note, selection, source);
       const pending = currentFlow.current;
       if (!pending) return 'failed';

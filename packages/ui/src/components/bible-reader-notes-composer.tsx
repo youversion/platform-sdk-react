@@ -34,7 +34,9 @@ import {
 import type { AttachedNote, SavedNotesStatus } from './use-bible-note-indicators';
 
 type NotesComposerProps = {
-  source: { draft: NoteDraft } | { list: Pick<NoteDraft['selection'], 'reference' | 'chapter'> };
+  source:
+    | { draft: NoteDraft }
+    | { listSelection: Pick<NoteDraft['selection'], 'reference' | 'chapter'> };
   saving: boolean;
   failed: boolean;
   onChange: (fields: Partial<NoteDraftFields>) => void;
@@ -79,12 +81,12 @@ export function BibleReaderNotesComposer({
   const referenceId = useId();
   const visibilityId = `${referenceId}-visibility`;
   const editorRef = useRef<HTMLTextAreaElement>(null);
-  const historyEditRef = useRef<HTMLButtonElement>(null);
+  const savedNoteEditButtonRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const awaitingHistoryFocus = useRef(false);
+  const isWaitingForSavedNoteFocus = useRef(false);
   const dismissRef = useRef(onDismiss);
   const draft = 'draft' in source ? source.draft : undefined;
-  const selection = 'list' in source ? source.list : source.draft.selection;
+  const selection = 'listSelection' in source ? source.listSelection : source.draft.selection;
   const originalId = draft?.original?.id;
   const view =
     !draft || returnView?.view === 'history'
@@ -93,12 +95,14 @@ export function BibleReaderNotesComposer({
         ? 'edit'
         : 'create';
   const prompt = useNoteConfirmation({
-    canReplace: !!onEdit,
+    onReplace: onEdit,
+    savedNotes,
     onDelete,
-    focusAfterDelete: view === 'savedNotes' ? closeRef : undefined,
+    postDeleteFocusRef: view === 'savedNotes' ? closeRef : undefined,
   });
   const { confirmation, contentRef } = prompt;
-  const hasChanges = draft && (hasNoteDraftChanges(draft) || draft.uncertainUpdate !== undefined);
+  const hasDraftChanges = !!draft && hasNoteDraftChanges(draft);
+  const shouldConfirmDiscard = hasDraftChanges || draft?.uncertainUpdate !== undefined;
   const canSave = draft && canSaveNoteDraft(draft);
   const activeDraft = useRef({ requestId: draft?.requestId, view });
   const editedNote =
@@ -138,10 +142,10 @@ export function BibleReaderNotesComposer({
   }, [onDismiss]);
 
   useLayoutEffect(() => {
-    awaitingHistoryFocus.current = !!returnView && !historyEditRef.current;
+    isWaitingForSavedNoteFocus.current = !!returnView && !savedNoteEditButtonRef.current;
     if (!returnView) return;
     const fallback = view === 'savedNotes' ? closeRef.current : editorRef.current;
-    (historyEditRef.current ?? fallback)?.focus();
+    (savedNoteEditButtonRef.current ?? fallback)?.focus();
   }, [view, returnView]);
 
   useLayoutEffect(() => {
@@ -152,29 +156,29 @@ export function BibleReaderNotesComposer({
         (savedNotesStatus === 'ready' && savedNotes.length === 0))
     ) {
       dismissRef.current('cancel');
-    } else if (savedNotesStatus === 'ready' && awaitingHistoryFocus.current) {
-      awaitingHistoryFocus.current = false;
+    } else if (savedNotesStatus === 'ready' && isWaitingForSavedNoteFocus.current) {
+      isWaitingForSavedNoteFocus.current = false;
       const fallback = view === 'savedNotes' ? closeRef.current : editorRef.current;
-      if (fallback?.matches(':focus')) historyEditRef.current?.focus();
+      if (fallback?.matches(':focus')) savedNoteEditButtonRef.current?.focus();
     }
   }, [confirmation, view, savedNotes.length, savedNotesStatus, returnView]);
 
   function cancelPendingFocus() {
-    awaitingHistoryFocus.current = false;
+    isWaitingForSavedNoteFocus.current = false;
   }
 
   function requestDismiss(action: NoteDismissAction) {
     if (saving) return;
     if (confirmation) prompt.cancel();
-    else if (hasChanges) prompt.request({ kind: 'discard', action });
+    else if (shouldConfirmDiscard) prompt.request({ kind: 'discard', action });
     else if (action === 'back') onBack();
     else onDismiss('cancel');
   }
 
   function requestEdit(attachment: AttachedNote) {
     if (saving) return;
-    if (hasChanges || draft?.recovery) {
-      prompt.request({ kind: 'replace', attachment });
+    if (shouldConfirmDiscard || draft?.recovery) {
+      prompt.request({ kind: 'replace', noteId: attachment.note.id });
     } else onEdit?.(attachment);
   }
 
@@ -184,12 +188,7 @@ export function BibleReaderNotesComposer({
         onBack();
         prompt.cancel();
       } else onDismiss('discard');
-    }
-    if (confirmation?.kind === 'replace') {
-      onEdit?.(confirmation.attachment);
-      prompt.cancel();
-    }
-    if (confirmation?.kind === 'delete') void prompt.confirmDelete();
+    } else void prompt.confirmSavedNoteAction();
   }
 
   const reference = (
@@ -336,7 +335,7 @@ export function BibleReaderNotesComposer({
           const target = confirmation
             ? prompt.cancelRef.current
             : view === 'savedNotes'
-              ? (historyEditRef.current ?? closeRef.current)
+              ? (savedNoteEditButtonRef.current ?? closeRef.current)
               : editorRef.current;
           target?.focus({ preventScroll: true });
         }}
@@ -460,9 +459,9 @@ export function BibleReaderNotesComposer({
                     variant="ghost"
                     disabled={saving || !editedNote}
                     onClick={() =>
-                      editedNote && prompt.request({ kind: 'delete', attachment: editedNote })
+                      editedNote && prompt.request({ kind: 'delete', noteId: editedNote.note.id })
                     }
-                    className="yv:[block-size:48px] yv:rounded-full yv:text-base yv:text-destructive-label yv:hover:text-destructive-label"
+                    className="yv:[block-size:48px] yv:rounded-full yv:text-base yv:text-destructive-label yv:hover:text-destructive-label yv:dark:hover:bg-card"
                   >
                     {t('notesDelete')}
                   </Button>
@@ -506,17 +505,19 @@ export function BibleReaderNotesComposer({
               chapter={selection.chapter}
               onEdit={onEdit && requestEdit}
               onDelete={
-                onDelete && ((attachment) => prompt.request({ kind: 'delete', attachment }))
+                onDelete && (({ note }) => prompt.request({ kind: 'delete', noteId: note.id }))
               }
               busy={saving}
-              focusNote={returnView ? { id: returnView.noteId, ref: historyEditRef } : undefined}
+              editButtonFocusTarget={
+                returnView ? { id: returnView.noteId, ref: savedNoteEditButtonRef } : undefined
+              }
             />
           </div>
         )}
 
         <NoteConfirmationActions
           prompt={prompt}
-          hasUnsavedText={!!draft?.text && draft.text !== draft.original?.text}
+          keepsDraftText={!!draft?.text && hasDraftChanges}
           onConfirm={confirm}
         />
       </DialogContent>

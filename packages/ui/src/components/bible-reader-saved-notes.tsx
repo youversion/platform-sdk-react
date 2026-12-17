@@ -27,7 +27,7 @@ type SavedNotesProps = {
   onEdit?: (attachment: AttachedNote) => void;
   onDelete?: (attachment: AttachedNote) => void;
   busy?: boolean;
-  focusNote?: { id: string; ref: RefObject<HTMLButtonElement | null> };
+  editButtonFocusTarget?: { id: string; ref: RefObject<HTMLButtonElement | null> };
 };
 
 function relativeAge(created: string, locale: string) {
@@ -251,7 +251,7 @@ export function BibleReaderSavedNotes({
   onEdit,
   onDelete,
   busy,
-  focusNote,
+  editButtonFocusTarget,
 }: SavedNotesProps): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
   const headingId = useId();
@@ -272,7 +272,9 @@ export function BibleReaderSavedNotes({
           onEdit={onEdit && (() => onEdit(attachment))}
           onDelete={onDelete && (() => onDelete(attachment))}
           busy={busy}
-          editButtonRef={focusNote?.id === attachment.note.id ? focusNote.ref : undefined}
+          editButtonRef={
+            editButtonFocusTarget?.id === attachment.note.id ? editButtonFocusTarget.ref : undefined
+          }
         />
       ))}
     </section>

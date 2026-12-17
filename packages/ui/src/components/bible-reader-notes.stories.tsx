@@ -743,14 +743,17 @@ export const EditsSavedNote: Story = {
     await expect(save).toBeEnabled();
     await fillEditor(editor, rangeNote.content);
     await expect(save).toBeDisabled();
-    await userEvent.click(composer.getByRole('switch'));
-    await expect(save).toBeEnabled();
-    await userEvent.click(composer.getByRole('switch'));
-    await expect(save).toBeDisabled();
-    await userEvent.click(savedColor);
-    await expect(save).toBeEnabled();
-    await userEvent.click(savedColor);
-    await expect(save).toBeDisabled();
+    for (const control of [composer.getByRole('switch'), savedColor]) {
+      await userEvent.click(control);
+      await expect(save).toBeEnabled();
+      await userEvent.click(composer.getByRole('button', { name: english.notesDelete }));
+      const confirmation = await overlays.findByRole('dialog', { name: english.notesDeleteTitle });
+      await expect(confirmation).toHaveAccessibleDescription(english.notesDeleteMessage);
+      await userEvent.click(within(confirmation).getByRole('button', { name: english.cancel }));
+      await expect(editor).toHaveValue(rangeNote.content);
+      await userEvent.click(control);
+      await expect(save).toBeDisabled();
+    }
     await fillEditor(editor, 'Updated note text');
     await userEvent.click(savedColor);
     await userEvent.click(save);
@@ -1017,6 +1020,104 @@ export const ReturnsToSavedNotesAndDeletesFromTheList: Story = {
     await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
     await expect(marker).not.toBeInTheDocument();
   }),
+};
+
+export const RevokingReadCancelsReplaceAndKeepsDraft: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: sessionWithNotes(rangeNote),
+  play: withWritableSession(async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    await selectVerses(root, [2]);
+    const { overlays, composer } = await openComposer(root, 'John 1:2');
+    const editor = composer.getByRole<HTMLTextAreaElement>('textbox');
+    await fillEditor(editor, 'Keep my draft');
+    await userEvent.click(await composer.findByRole('button', { name: editRangeNoteName }));
+    await overlays.findByRole('dialog', { name: english.notesReplaceTitle });
+
+    YouVersionPlatformConfiguration.saveAuthData(
+      'notes-story-token',
+      'notes-story-refresh',
+      new Date('2100-01-01'),
+      { userId: 'notes-story-user', scope: 'profile write_notes' },
+    );
+    await waitFor(() =>
+      expect(overlays.queryByRole('dialog', { name: english.notesReplaceTitle })).toBeNull(),
+    );
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveValue('Keep my draft');
+    await expect(composer.queryByRole('article')).toBeNull();
+    await expect(composer.getByRole('button', { name: english.notesSave })).toBeEnabled();
+  }),
+};
+
+function playRevokeReadDuringDelete(stage: 'confirmation' | 'request'): Play {
+  return withWritableSession(async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const marker = await within(await readerVerse(root, 2)).findByRole('button', {
+      name: 'Notes 2',
+    });
+    await userEvent.click(marker);
+    const overlays = await readerOverlays(root);
+    const list = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+    await userEvent.click(list.getByRole('button', { name: editRangeNoteName }));
+    await userEvent.click(await overlays.findByRole('button', { name: english.back }));
+    const otherNote = within(await list.findByRole('article', { name: /John 1:2$/ }));
+    await userEvent.click(otherNote.getByRole('button', { name: /^Delete\b/ }));
+    const prompt = await overlays.findByRole('dialog', { name: english.notesDeleteTitle });
+    const setScope = (scope: string) =>
+      YouVersionPlatformConfiguration.saveAuthData(
+        'notes-story-token',
+        'notes-story-refresh',
+        new Date('2100-01-01'),
+        { userId: 'notes-story-user', scope },
+      );
+    const started = deferred<void>();
+    const release = deferred<void>();
+    const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockRejectedValue(
+      new Error('OAuth unavailable'),
+    );
+    try {
+      if (stage === 'request') {
+        setScope('profile read_notes write_notes');
+        getWorker().use(
+          http.delete('*/v1/notes/single', async () => {
+            started.resolve();
+            await release.promise;
+            return new HttpResponse(null, { status: 403 });
+          }),
+        );
+        await userEvent.click(within(prompt).getByRole('button', { name: english.notesDelete }));
+        await started.promise;
+      }
+      setScope('profile');
+      await waitFor(() => expect(marker).not.toBeInTheDocument());
+      release.resolve();
+      await waitFor(() =>
+        expect(overlays.queryByRole('dialog', { name: english.notesDeleteTitle })).toBeNull(),
+      );
+      await expect(signIn).not.toHaveBeenCalled();
+      await expect(list.getByRole('alert')).toBeVisible();
+      await expect(list.queryByRole('textbox')).toBeNull();
+      await expect(list.queryByText(singleNote.content)).toBeNull();
+    } finally {
+      release.resolve();
+      signIn.mockRestore();
+    }
+  });
+}
+
+export const RevokingReadCancelsDeleteConfirmation: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: readOnlyNotesSession(singleNote, rangeNote),
+  play: playRevokeReadDuringDelete('confirmation'),
+};
+
+export const RevokingReadDuringDeletePreventsAuthorization: Story = {
+  ...RevokingReadCancelsDeleteConfirmation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: playRevokeReadDuringDelete('request'),
 };
 
 const savedRangeNoteSession = sessionWithNotes(rangeNote);
@@ -1314,7 +1415,7 @@ export const SavedNoteCards: Story = {
     <>
       <YvComponentStyles />
       <BibleReaderNotesComposer
-        source={{ list: { reference: 'Romans 5:2', chapter: '5' } }}
+        source={{ listSelection: { reference: 'Romans 5:2', chapter: '5' } }}
         saving={false}
         failed={false}
         onChange={fn()}
@@ -3646,6 +3747,7 @@ function playDelayedComposerReturn(startTyping: boolean): Play {
       release.resolve();
       const note = await composer.findByRole('button', { name: editRangeNoteName });
       await waitFor(() => expect(returned.activeElement).toBe(startTyping ? textbox : note));
+      if (startTyping) await expect(textbox).toHaveValue('A new thought');
     } finally {
       release.resolve();
       signIn.mockRestore();
