@@ -2,6 +2,7 @@
 
 import { isBuiltInVerseAction } from './verse-action-popover';
 import i18n from '@/i18n';
+import { getChapterLabel } from '@/lib/chapter-label';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { useInterfaceDirection } from '@/lib/direction';
 import { useDelayedLoading } from '@/lib/use-delayed-loading';
@@ -1190,10 +1191,7 @@ function Content() {
     confirm();
   }
 
-  let chapterLabel: string = bookData?.chapters?.find((ch) => ch.id === chapter)?.title || chapter;
-  if (bookData?.intro && chapter === bookData?.intro.id) {
-    chapterLabel = bookData.intro.title;
-  }
+  const chapterLabel = getChapterLabel(bookData, chapter);
 
   return (
     <main

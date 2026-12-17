@@ -1,8 +1,9 @@
 'use client';
 
-import { useContext, useLayoutEffect, useRef, type JSX } from 'react';
+import { lazy, Suspense, useContext, useLayoutEffect, useRef, type JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  type AudioBibleSelection,
   useYVAuth,
   YouVersionAuthContext,
   YouVersionContext,
@@ -36,6 +37,10 @@ import {
   type BibleThemeSettingsValues,
   type BibleThemeSettingsSnapshot,
 } from './bible-reader-settings';
+
+const ReaderAudio = lazy(() =>
+  import('./reader-audio').then(({ ReaderAudio }) => ({ default: ReaderAudio })),
+);
 
 function UserMenu() {
   const { t } = useTranslation(undefined, { i18n });
@@ -116,6 +121,10 @@ function UserMenu() {
 }
 
 export type BibleReaderToolbarProps = {
+  /** Offer Lyrics playback when the Reader passage has eligible audio. */
+  audio?: boolean;
+  /** Restrict and order the Reader's catalog before chapter eligibility checks. */
+  audioBibleSelection?: AudioBibleSelection;
   border?: 'top' | 'bottom';
   onOpenBibleThemeSettings?: (snapshot: BibleThemeSettingsSnapshot) => void;
   /**
@@ -126,6 +135,8 @@ export type BibleReaderToolbarProps = {
 };
 
 export function Toolbar({
+  audio,
+  audioBibleSelection,
   border = 'top',
   onOpenBibleThemeSettings,
   search = 'control',
@@ -227,6 +238,7 @@ export function Toolbar({
   const nextResult = getAdjacentChapter(booksData, book, chapter, 'next');
   const canNavigatePrevious = !booksLoading && prevResult !== null;
   const canNavigateNext = !booksLoading && nextResult !== null;
+  const chapterButtonRef = useRef<HTMLButtonElement>(null);
   const showSearch = search !== 'none';
 
   return (
@@ -234,6 +246,7 @@ export function Toolbar({
       dir={interfaceDirection}
       className={cn(
         'yv:flex yv:justify-center yv:gap-2 yv:p-4 yv:bg-background yv:border-border yv:max-w-screen yv:overflow-x-hidden',
+        audio && 'yv:max-sm:px-1',
         border === 'top' && 'yv:border-t',
         border === 'bottom' && 'yv:border-b',
       )}
@@ -241,6 +254,8 @@ export function Toolbar({
       <div
         className={cn(
           'yv:grid yv:w-full yv:items-center yv:sm:max-w-lg yv:max-w-[calc(100vw-2rem)] yv:gap-3',
+          audio &&
+            'yv:grid-flow-col yv:auto-cols-auto yv:max-sm:gap-1 yv:max-sm:max-w-full yv:max-[25rem]:[&>button:has(>svg)]:size-9 yv:max-[25rem]:[&>button:has(>svg)]:px-0 yv:max-[21.5rem]:gap-0',
           yvContext?.authEnabled
             ? showSearch
               ? 'yv:grid-cols-[auto_1fr_auto_auto_auto]'
@@ -287,6 +302,7 @@ export function Toolbar({
                     variant="secondary"
                     className="yv:px-0 yv:font-bold yv:text-foreground yv:min-w-[5ch]"
                     disabled={loading}
+                    ref={chapterButtonRef}
                     aria-label={t('changeBibleBookAndChapterAriaLabel')}
                   >
                     {loading ? (
@@ -340,7 +356,11 @@ export function Toolbar({
                 <Button
                   size="lg"
                   variant="secondary"
-                  className="yv:min-w-[calc(0.25rem*4*2+3ch)] yv:px-4 yv:font-bold yv:text-foreground"
+                  className={cn(
+                    'yv:min-w-[calc(0.25rem*4*2+3ch)] yv:px-4 yv:font-bold yv:text-foreground',
+                    audio &&
+                      'yv:max-[25rem]:min-w-11 yv:max-[25rem]:max-w-13 yv:max-[25rem]:px-2 yv:max-[21.5rem]:max-w-11',
+                  )}
                   disabled={loading}
                   aria-label={
                     loading ? t('loadingBibleVersionAriaLabel') : t('changeBibleVersionAriaLabel')
@@ -363,6 +383,14 @@ export function Toolbar({
           </BibleVersionPicker.Root>
         </ReuseShadowBoundary>
 
+        {audio && (
+          <Suspense fallback={null}>
+            <ReaderAudio
+              chapterButtonRef={chapterButtonRef}
+              audioBibleSelection={audioBibleSelection}
+            />
+          </Suspense>
+        )}
         {showSearch ? <BibleReaderSearch /> : null}
 
         {onOpenBibleThemeSettings ? (

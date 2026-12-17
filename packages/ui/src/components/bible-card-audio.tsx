@@ -9,7 +9,7 @@ import {
 } from '@youversion/platform-react-hooks';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
-import { createBibleCardPlayback } from '@/lib/bible-card-playback';
+import { canPlayHls, createClipPlayback } from '@/lib/clip-playback';
 import { PauseIcon } from './icons/pause';
 import { PlayIcon } from './icons/play';
 import { Button } from './ui/button';
@@ -38,11 +38,7 @@ export function BibleCardAudio({
   options: BibleCardAudioOptions;
   selection?: AudioBibleSelection;
 }): React.ReactNode {
-  const [supportsHls] = useState(
-    () =>
-      typeof document !== 'undefined' &&
-      !!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl'),
-  );
+  const [supportsHls] = useState(canPlayHls);
   const [unavailable, setUnavailable] = useState<ResolvedAudioBibleClip[]>([]);
   const [activeClip, setActiveClip] = useState<ResolvedAudioBibleClip | null>(null);
   const { data: clip, loading } = useAudioBibleClip(reference, {
@@ -119,7 +115,7 @@ function AudioControl({
 }): React.ReactNode {
   const { t } = useTranslation(undefined, { i18n });
   const media = useRef<HTMLAudioElement>(null);
-  const session = useRef<ReturnType<typeof createBibleCardPlayback>>(null);
+  const session = useRef<ReturnType<typeof createClipPlayback>>(null);
   const callbacks = useRef({ options, onUnavailable });
   // A refresh can rotate the URL or prefer another narrator mid-verse.
   // Only interrupt playback if the lookup confirmed this source is unavailable.
@@ -139,7 +135,7 @@ function AudioControl({
 
   useEffect(() => {
     if (!media.current) return;
-    const playback = createBibleCardPlayback(
+    const playback = createClipPlayback(
       media.current,
       source,
       (value) => setSessionState(value === null ? null : { clip: source, progress: value }),

@@ -10,42 +10,15 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 import {
   AUDIO_URL as url,
   audioChapter as chapter,
+  forbidden,
+  recording,
+  requestedIds,
   stubAudioClient,
+  stubCatalog,
+  verseEight,
 } from './__tests__/mocks/audio-bibles';
 import { createYVWrapper } from './test/utils';
 import { useAudioBibleClip, type AudioBibleSelection } from './useAudioBibleClip';
-
-function recording(id: string): AudioBible {
-  return {
-    id,
-    stable_id: `stable-${id}`,
-    title: id,
-    dramatized: false,
-    has_timings: true,
-    copyright: null,
-    organization_id: null,
-    bible_ids: [111],
-    language_tag: 'en',
-  };
-}
-
-function verseEight(endMs = 3000) {
-  return chapter([{ passage_id: 'GEN.1.8', start_ms: 1000, end_ms: endMs }]);
-}
-
-function requestedIds(getChapter: ReturnType<typeof stubAudioClient>['getChapter']) {
-  return getChapter.mock.calls.map(([id]) => id);
-}
-
-function forbidden() {
-  return Object.assign(new Error('Forbidden'), { status: 403 });
-}
-
-function stubCatalog(...ids: string[]) {
-  const client = stubAudioClient();
-  client.getAudioBibles.mockResolvedValue({ data: ids.map(recording), next_page_token: null });
-  return client;
-}
 
 const options = { enabled: true, supportsHls: false };
 
@@ -495,11 +468,16 @@ it('reports a chapter retry through the catalog and chapter stages only for a fa
   expect(result.current.loading).toBe(false);
 });
 
-it('keeps the same narrator during a listing rotation', async () => {
+it('keeps the same narrator when the recording ID, title and copyright change', async () => {
   const { getAudioBibles, getChapter } = stubAudioClient();
   const first = recording('a');
   const other = recording('other');
-  const rotated = { ...first, id: 'b' };
+  const rotated = {
+    ...first,
+    id: 'b',
+    title: 'Updated recording title',
+    copyright: 'Updated attribution',
+  };
   const verse = verseEight();
   const pending = Promise.withResolvers<AudioBibleChapter>();
   getAudioBibles
@@ -513,7 +491,7 @@ it('keeps the same narrator during a listing rotation', async () => {
   await view.findByText('a 3');
   view.rerender(twoClips);
   await waitFor(() => expect(getChapter).toHaveBeenCalledWith('b', 'GEN', '1'));
-  expect(view.getAllByText(/^[ab] 3/).length).toBeGreaterThan(0);
+  expect(view.getAllByText('a 3')).toHaveLength(2);
   pending.resolve(verse);
   await waitFor(() => expect(view.getAllByText('b 3')).toHaveLength(2));
   await act(async () => {

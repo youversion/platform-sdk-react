@@ -21,6 +21,9 @@ interface ShadowDialogFocus {
   onCloseAutoFocus: (event: Event) => void;
 }
 
+// Portaled dialogs are siblings. Only the latest modal can redirect document focus.
+const focusStacks = new WeakMap<Document, HTMLElement[]>();
+
 function useShadowDialogFocusContainment(
   active: boolean,
   content: HTMLElement | null,
@@ -40,6 +43,11 @@ function useShadowDialogFocusContainment(
     const containmentTarget = content ?? overlay;
     if (!containmentTarget || !getOwnShadowRoot(containmentTarget)) return;
 
+    const ownerDocument = containmentTarget.ownerDocument;
+    const stack = focusStacks.get(ownerDocument) ?? [];
+    focusStacks.set(ownerDocument, stack);
+    stack.push(containmentTarget);
+
     if (!content && hadContent) containmentTarget.focus();
 
     const redirectFocus = (): void => {
@@ -58,6 +66,7 @@ function useShadowDialogFocusContainment(
     };
 
     const handleFocusIn = (event: FocusEvent): void => {
+      if (stack[stack.length - 1] !== containmentTarget) return;
       const [realTarget] = event.composedPath();
       if (!isElementFromOwnerDocument(realTarget, containmentTarget, 'Element')) return;
 
@@ -72,6 +81,7 @@ function useShadowDialogFocusContainment(
 
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Tab' || event.defaultPrevented || !content) return;
+      if (stack[stack.length - 1] !== containmentTarget) return;
 
       const candidates = tabbable(content, { getShadowRoot: true });
       if (candidates.length === 0) {
@@ -93,10 +103,11 @@ function useShadowDialogFocusContainment(
       candidates[nextIndex]?.focus();
     };
 
-    const ownerDocument = containmentTarget.ownerDocument;
     ownerDocument.addEventListener('focusin', handleFocusIn);
     content?.addEventListener('keydown', handleKeyDown);
     return () => {
+      const index = stack.indexOf(containmentTarget);
+      if (index >= 0) stack.splice(index, 1);
       ownerDocument.removeEventListener('focusin', handleFocusIn);
       content?.removeEventListener('keydown', handleKeyDown);
     };
