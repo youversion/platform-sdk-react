@@ -1,5 +1,7 @@
 # @youversion/platform-core
 
+## 3.5.0
+
 ## 3.4.0
 
 ### Minor Changes
