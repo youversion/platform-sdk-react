@@ -31,7 +31,7 @@ export function useBibleNoteIndicators({
   const { t } = useTranslation(undefined, { i18n });
   const { notes, loading, error } = useChapterNotes(
     { version_id: versionId, passage_id: chapterPassageId },
-    { enabled },
+    { enabled, loadingDuringRefresh: true },
   );
   const { attachments, markedVerses } = useMemo(() => {
     const attachments: AttachedNote[] = [];

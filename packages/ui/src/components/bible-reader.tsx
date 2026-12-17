@@ -725,8 +725,9 @@ function Content() {
       ? noteIndicators.getSavedNotes([viewedNoteVerse.verse])
       : [];
   useLayoutEffect(() => {
-    if (viewedNoteVerse && viewedNotes.length === 0) setViewedNoteVerse(null);
-  }, [viewedNoteVerse, viewedNotes.length]);
+    // A list deletion can enter Edit through authorization without a row click.
+    if (viewedNoteVerse && (notes.flow || viewedNotes.length === 0)) setViewedNoteVerse(null);
+  }, [notes.flow, viewedNoteVerse, viewedNotes.length]);
 
   // Color row: controlled mode always shows it (YPE-3705 bypasses HIGHLIGHTS_LIVE).
   // Self-contained needs the live flag AND an auth provider — without a provider
@@ -1003,8 +1004,7 @@ function Content() {
   }
 
   function handleBackFromEdit() {
-    const source = prepareSavedNoteAction();
-    if (source) notes.backFromEdit(noteInitialColors(source.verses));
+    if (notesDraftInChapter) notes.backFromEdit(noteInitialColors);
     else notes.dismiss('discard');
   }
 
@@ -1418,7 +1418,7 @@ function Content() {
                 noteDialog.list
                   ? viewedNotes
                   : notesDraftInChapter
-                    ? noteIndicators.getSavedNotes(noteSourceSelection(noteDialog.draft).verses)
+                    ? noteIndicators.getSavedNotes(noteDialog.draft.selection.verses)
                     : []
               }
               bookName={bookData?.title ?? book}

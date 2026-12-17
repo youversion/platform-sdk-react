@@ -283,7 +283,7 @@ export function BibleReaderNotesComposer({
             selected
             label={t('clearHighlightAriaLabel')}
             onClick={() => {
-              if (!returnView) editorRef.current?.focus({ preventScroll: true });
+              editorRef.current?.focus({ preventScroll: true });
               if (controlledColors) controlledColors.onChange(color, true);
               else onChange({ color: null });
             }}

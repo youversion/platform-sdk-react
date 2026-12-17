@@ -833,17 +833,123 @@ export const EditsSavedNote: Story = {
   }),
 };
 
-export const ReturnsToSavedNotesAndDeletesFromTheList: Story = {
-  tags: ['integration', 'shadow-dom', 'cross-browser'],
-  loaders: [prepareCallback],
-  parameters: {
+function readOnlyNotesSession(...notes: object[]) {
+  return {
     msw: {
       handlers: [
         http.post('*/auth/token', () => tokenResponse('profile read_notes')),
-        ...sessionWithNotes(singleNote, rangeNote).msw.handlers,
+        ...sessionWithNotes(...notes).msw.handlers,
       ],
     },
+  };
+}
+
+export const ClosesAfterReturningFromDeleteAuthorization: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: readOnlyNotesSession(singleNote, rangeNote),
+  play: withWritableSession(async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const marker = await within(await readerVerse(root, 2)).findByRole('button', {
+      name: 'Notes 2',
+    });
+    const signIn = stayOnAuthorizationHandoff();
+    try {
+      await userEvent.click(marker);
+      const overlays = await readerOverlays(root);
+      const list = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+      const card = within(list.getByRole('article', { name: editRangeNoteName }));
+      await userEvent.click(card.getByRole('button', { name: /^Delete\b/ }));
+      const confirmation = within(
+        await overlays.findByRole('dialog', { name: english.notesDeleteTitle }),
+      );
+      await userEvent.click(confirmation.getByRole('button', { name: english.notesDelete }));
+      await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      const edit = within(await overlays.findByRole('dialog', { name: english.notesEdit }));
+      await userEvent.click(edit.getByRole('button', { name: english.close }));
+      await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(root.activeElement).toBe(marker));
+    } finally {
+      signIn.mockRestore();
+    }
+  }),
+};
+
+export const WaitsForSavedNotesWhenReturningToCachedChapter: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: { ...readOnlyNotesSession(singleNote), includeAuth: false },
+  render: function ReaderWithChangingHeaders() {
+    const [alternate, setAlternate] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setAlternate((value) => !value)}>
+          Change headers
+        </button>
+        <YouVersionProvider
+          appKey="storybook-notes"
+          authRedirectUrl={location.origin}
+          locale="en"
+          additionalHeaders={{ 'X-Edition': alternate ? 'alternate' : 'default' }}
+          includeAuth
+        >
+          <div className="yv:h-screen">
+            <BibleReader.Root defaultBook="JHN" defaultChapter="1" defaultVersionId={111}>
+              <BibleReader.Content />
+            </BibleReader.Root>
+          </div>
+        </YouVersionProvider>
+      </>
+    );
   },
+  play: withWritableSession(async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    // Prime the default cache with a note on verse 2 only. The alternate
+    // response also includes the range note on verse 4.
+    await within(await readerVerse(root, 2)).findByRole('button', { name: 'Notes 2' });
+    await expect(within(await readerVerse(root, 4)).queryByRole('button')).toBeNull();
+    const started = deferred<void>();
+    const release = deferred<void>();
+    getWorker().use(
+      http.get('*/v1/notes', async ({ request }) => {
+        if (request.headers.get('X-Edition') === 'default') {
+          started.resolve();
+          await release.promise;
+        }
+        return HttpResponse.json({ data: [rangeNote, singleNote] });
+      }),
+    );
+    const toggle = within(canvasElement).getByRole('button', { name: 'Change headers' });
+    await userEvent.click(toggle);
+    const marker = await waitFor(async () =>
+      within(await readerVerse(root, 4)).getByRole('button', { name: 'Notes 4' }),
+    );
+    await userEvent.click(marker);
+    const overlays = await readerOverlays(root);
+    const dialog = await overlays.findByRole('dialog', { name: 'John 1:4' });
+    const list = within(dialog);
+    await userEvent.click(list.getByRole('button', { name: editRangeNoteName }));
+    try {
+      // Simulate the host changing provider configuration while Edit is open.
+      toggle.click();
+      await started.promise;
+      await userEvent.click(list.getByRole('button', { name: english.back }));
+      await expect(list.getByRole('status')).toBeVisible();
+      await expect(dialog).toBeInTheDocument();
+    } finally {
+      release.resolve();
+    }
+    const restored = await list.findByRole('button', { name: editRangeNoteName });
+    await waitFor(() => expect(root.activeElement).toBe(restored));
+  }),
+};
+
+export const ReturnsToSavedNotesAndDeletesFromTheList: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: readOnlyNotesSession(singleNote, rangeNote),
   play: withWritableSession(async ({ canvasElement }) => {
     let remaining = [singleNote, rangeNote];
     getWorker().use(
@@ -925,6 +1031,42 @@ async function editRangeNoteFromVerseTwo(root: ShadowRoot) {
   await expect(await readerVerse(root, 2)).toHaveClass('yv-v-selected');
   return { overlays, editor };
 }
+
+export const KeepsComposerPassageAfterDeletingAndEditingAgain: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: sessionWithNotes(rangeNote, singleNote),
+  play: withWritableSession(async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const { overlays, editor } = await editRangeNoteFromVerseTwo(root);
+    const created = deferred<NoteRequest>();
+    getWorker().use(
+      http.delete('*/v1/notes/range', () => new HttpResponse(null, { status: 204 })),
+      http.get('*/v1/notes', () => HttpResponse.json({ data: [singleNote] })),
+      http.post<never, NoteRequest>('*/v1/notes', async ({ request }) => {
+        const body = await request.json();
+        created.resolve(body);
+        return noteResponse(body);
+      }),
+    );
+    await userEvent.click(editor.getByRole('button', { name: english.notesDelete }));
+    const confirm = within(await overlays.findByRole('dialog', { name: english.notesDeleteTitle }));
+    await userEvent.click(confirm.getByRole('button', { name: english.notesDelete }));
+    const dialog = await overlays.findByRole('dialog', { name: 'John 1:1-2,4' });
+    const composer = within(dialog);
+    await waitFor(() => expect(composer.queryByText(rangeNote.content)).toBeNull());
+    await userEvent.click(composer.getByRole('button', { name: /^You added a note on John 1:2$/ }));
+    await userEvent.click(composer.getByRole('button', { name: english.back }));
+    await expect(dialog).toHaveAccessibleName('John 1:1-2,4');
+    await fillEditor(composer.getByRole<HTMLTextAreaElement>('textbox'), 'For the whole passage');
+    await userEvent.click(composer.getByRole('button', { name: english.notesSave }));
+    await expect(await created.promise).toMatchObject({
+      passage: { bible_id: 111, passage_id: 'JHN.1.1-2+JHN.1.4' },
+    });
+    await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+    await expect(await readerVerse(root, 2)).not.toHaveClass('yv-v-selected');
+  }),
+};
 
 export const SignOutClearsSavedNoteSourceSelection: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
@@ -1527,12 +1669,21 @@ export const OpensPreviouslySavedNotes: Story = {
 
     await userEvent.click(within(await readerVerse(root, 4)).getByRole('button'));
     const customNotesDialog = within(await overlays.findByRole('dialog', { name: 'John 1:4' }));
+    await userEvent.click(
+      customNotesDialog.getByRole('button', {
+        name: spanish.notesAddedNoteOnPassage.replace('{{passage}}', 'John 1:1-2,4'),
+      }),
+    );
+    await userEvent.click(customNotesDialog.getByRole('button', { name: spanish.back }));
     const customColor = customNotesDialog.getByRole('button', {
       name: spanish.clearHighlightAriaLabel,
     });
     await expect(customColor).not.toHaveAttribute('aria-pressed');
     await expect(customColor.querySelector('svg')).not.toBeNull();
-    await userEvent.click(customColor);
+    customColor.focus();
+    const cleared = await verifyNativeBrowserKey('{Enter}', () => Promise.resolve());
+    if (!cleared) await userEvent.click(customColor);
+    await waitFor(() => expect(root.activeElement).toBe(customNotesDialog.getByRole('textbox')));
     await expect(customNotesDialog.queryByRole('button', { pressed: true })).toBeNull();
     await userEvent.click(customNotesDialog.getByRole('button', { name: spanish.cancel }));
     await userEvent.click(overlays.getByRole('button', { name: spanish.notesDiscard }));

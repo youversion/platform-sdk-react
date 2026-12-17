@@ -58,7 +58,7 @@ const draftSchema = z.object({
     z.object({ text: z.boolean(), visibility: z.boolean(), color: z.boolean() }),
   ),
   sourceSelection: z.optional(selectionSchema),
-  backToComposer: z.optional(z.boolean()),
+  composerSelection: z.optional(selectionSchema),
   // Preserve the initial color through draft recovery so it is not an edit.
   initialColor: z.optional(z.nullable(NoteColorSchema)),
   initialColors: z.optional(z.array(NoteColorSchema)),
@@ -188,7 +188,7 @@ type UseBibleReaderNoteResult = {
   authorize: () => Promise<void>;
   cancelAuthorization: () => void;
   change: (fields: Partial<NoteDraftFields>) => void;
-  backFromEdit: (colors: NoteInitialColors) => void;
+  backFromEdit: (getColors: (verses: readonly number[]) => NoteInitialColors) => void;
   dismiss: (intent: 'cancel' | 'discard') => void;
   save: () => Promise<void>;
 };
@@ -533,8 +533,10 @@ export function useBibleReaderNote({
         ownerId: account,
         requestId: crypto.randomUUID(),
         original,
-        // A sign-in round trip can restore the edit in a new Reader.
-        backToComposer: active && active.returnView?.view !== 'history' ? true : undefined,
+        // After a deletion the composer can target a wider passage than the
+        // Reader selection we still need to clear on save or sign-out.
+        composerSelection:
+          active?.returnView?.view === 'history' ? undefined : active?.draft.selection,
         text,
         visibility,
         color,
@@ -687,14 +689,18 @@ export function useBibleReaderNote({
     }
   }
 
-  function backFromEdit(colors: NoteInitialColors) {
+  function backFromEdit(getColors: (verses: readonly number[]) => NoteInitialColors) {
     const active = currentFlow.current;
     if (active?.phase !== 'compose' || !active.draft.original) return;
-    const { original, ownerId, backToComposer } = active.draft;
+    const { original, ownerId, composerSelection, sourceSelection } = active.draft;
+    const selection = composerSelection ?? noteSourceSelection(active.draft);
     show({
       phase: 'compose',
-      returnView: { noteId: original.id, view: backToComposer ? 'composer' : 'history' },
-      draft: createPristineDraft(noteSourceSelection(active.draft), ownerId, colors),
+      returnView: { noteId: original.id, view: composerSelection ? 'composer' : 'history' },
+      draft: {
+        ...createPristineDraft(selection, ownerId, getColors(selection.verses)),
+        sourceSelection,
+      },
     });
   }
 
