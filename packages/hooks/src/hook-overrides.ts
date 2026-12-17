@@ -3,8 +3,9 @@ import type {
   GetHighlightsOptions,
   GetLanguagesOptions,
 } from '@youversion/platform-core';
+import type { useAudioBibleRecordings } from './useAudioBibleRecordings';
 import type { useAudioBibleClip } from './useAudioBibleClip';
-import type { UseApiDataOptions } from './useApiData';
+import type { SharedReadOptions, UseApiDataOptions } from './useApiData';
 import type { UseBooksResult } from './useBooks';
 import type { UseChapterNotesOptions, UseChapterNotesResult } from './useChapterNotes';
 import type { UseHighlightsResult } from './useHighlights';
@@ -25,6 +26,7 @@ import type { UseVerseOfTheDayResult } from './useVOTD';
  * not add or remove it between renders.
  */
 export type HookOverrides = {
+  useAudioBibleRecordings?: typeof useAudioBibleRecordings;
   useAudioBibleClip?: typeof useAudioBibleClip;
   useBooks?: (versionId: number, options?: UseApiDataOptions) => UseBooksResult;
   useChapterNotes?: (
@@ -54,7 +56,7 @@ export type HookOverrides = {
     apiOptions?: UseApiDataOptions,
   ) => UseUnifiedSearchResult;
   useTheme?: () => 'light' | 'dark';
-  useVersion?: (versionId: number, options?: UseApiDataOptions) => UseVersionResult;
+  useVersion?: (versionId: number, options?: SharedReadOptions) => UseVersionResult;
   useVersions?: (
     languageRanges?: string | string[],
     licenseId?: string | number,

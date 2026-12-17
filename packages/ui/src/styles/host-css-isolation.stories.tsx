@@ -67,7 +67,10 @@ function HostCssIsolationFixture(): ReactElement {
         Host
       </button>
       <div data-yv-sdk data-yv-theme="light" className="yv:text-foreground yv:bg-background">
-        <Button data-testid="sdk-button">SDK</Button>
+        {/* Keep this default-color fixture out of hover even when a previous story leaves the pointer here. */}
+        <Button data-testid="sdk-button" style={{ pointerEvents: 'none' }}>
+          SDK
+        </Button>
         <a href="#ref" data-testid="sdk-link" className="yv:text-primary">
           Link
         </a>
@@ -115,15 +118,18 @@ export const HostileHost: Story = {
     const heading = requiredElement(canvasElement, 'sdk-heading');
     const input = requiredElement(canvasElement, 'sdk-input');
 
+    // Safari can apply a user text scale even to a 16px root. Check the SDK's rem scale.
+    const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const inRem = (pixels: string) => Number.parseFloat(pixels) / rootFontSize;
+
     await waitFor(async () => {
-      // The button's `transition-all` animates from host styles when the SDK sheet applies
-      // late, and mid-transition colors read as oklab(), so check the settled values.
+      // Finish any transition from hover or a late SDK stylesheet before reading colors.
       for (const animation of button.getAnimations()) animation.finish();
       const buttonStyle = getComputedStyle(button);
-      await expect(buttonStyle.paddingTop).toBe('8px');
-      await expect(buttonStyle.paddingRight).toBe('16px');
-      await expect(buttonStyle.paddingBottom).toBe('8px');
-      await expect(buttonStyle.paddingLeft).toBe('16px');
+      await expect(inRem(buttonStyle.paddingTop)).toBeCloseTo(0.5, 3);
+      await expect(inRem(buttonStyle.paddingRight)).toBeCloseTo(1, 3);
+      await expect(inRem(buttonStyle.paddingBottom)).toBeCloseTo(0.5, 3);
+      await expect(inRem(buttonStyle.paddingLeft)).toBeCloseTo(1, 3);
       await expect(buttonStyle.backgroundColor).toBe('rgb(18, 18, 18)');
       await expect(buttonStyle.color).toBe('rgb(255, 255, 255)');
       await expect(buttonStyle.fontFamily).not.toContain('HostileHostSerif');
@@ -139,22 +145,22 @@ export const HostileHost: Story = {
     const paragraphStyle = getComputedStyle(paragraph);
     await expect(paragraphStyle.marginTop).toBe('0px');
     await expect(paragraphStyle.paddingTop).toBe('0px');
-    await expect(paragraphStyle.fontSize).toBe('14px');
+    await expect(inRem(paragraphStyle.fontSize)).toBeCloseTo(0.875, 3);
     await expect(paragraphStyle.color).toBe('rgb(18, 18, 18)');
     await expect(paragraphStyle.fontFamily).not.toContain('HostileHostSerif');
 
     const headingStyle = getComputedStyle(heading);
     await expect(headingStyle.marginTop).toBe('0px');
-    await expect(headingStyle.fontSize).toBe('24px');
+    await expect(inRem(headingStyle.fontSize)).toBeCloseTo(1.5, 3);
     await expect(headingStyle.fontWeight).toBe('600');
     await expect(headingStyle.color).toBe('rgb(18, 18, 18)');
     await expect(headingStyle.fontFamily).not.toContain('HostileHostSerif');
 
     const inputStyle = getComputedStyle(input);
-    await expect(inputStyle.paddingTop).toBe('4px');
-    await expect(inputStyle.paddingRight).toBe('12px');
-    await expect(inputStyle.paddingBottom).toBe('4px');
-    await expect(inputStyle.paddingLeft).toBe('12px');
+    await expect(inRem(inputStyle.paddingTop)).toBeCloseTo(0.25, 3);
+    await expect(inRem(inputStyle.paddingRight)).toBeCloseTo(0.75, 3);
+    await expect(inRem(inputStyle.paddingBottom)).toBeCloseTo(0.25, 3);
+    await expect(inRem(inputStyle.paddingLeft)).toBeCloseTo(0.75, 3);
     await expect(inputStyle.backgroundColor).not.toBe('rgb(255, 255, 0)');
     await expect(inputStyle.color).not.toBe('rgb(255, 0, 128)');
     await expect(inputStyle.fontFamily).not.toContain('HostileHostSerif');
