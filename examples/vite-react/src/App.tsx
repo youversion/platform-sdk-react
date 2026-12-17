@@ -245,7 +245,7 @@ function screenBody(
     case 'video-cards':
       return <VideoCardsPage />;
     case 'bible-card':
-      return <BibleCardPage />;
+      return <BibleCardPage active={screenIdFor(route) === 'bible-card'} />;
     default: {
       const unreachable: never = screen;
       return unreachable;

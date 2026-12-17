@@ -108,6 +108,18 @@ export const Default: Story = {
   },
 };
 
+export const WithAudio: Story = {
+  args: { reference: 'JHN.1.1', versionId: 111, showVersionPicker: true, audio: true },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Play appears when the app key has access to a recording that covers the entire passage.',
+      },
+    },
+  },
+};
+
 export const WithHighlights: Story = {
   args: {
     reference: 'LUK.1.39-45',

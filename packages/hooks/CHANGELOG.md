@@ -1,5 +1,21 @@
 # @youversion/platform-react-hooks
 
+## 3.5.0
+
+### Minor Changes
+
+- 4c9d359: Add opt-in BibleCard Audio Bible playback for verses and verse ranges, including
+  a progress ring and host callbacks. Apps can filter or reorder the recordings
+  considered for each passage and customize the control colors.
+
+  The React hooks package also exposes `useAudioBibleClip` for resolving a playable
+  clip from the configured Audio Bible catalog. The hook respects the host's Bible
+  version filter.
+
+### Patch Changes
+
+- @youversion/platform-core@3.5.0
+
 ## 3.4.0
 
 ### Patch Changes
