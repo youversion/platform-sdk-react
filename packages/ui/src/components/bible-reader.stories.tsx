@@ -171,7 +171,7 @@ export const Default: Story = {
     showVerseNumbers: true,
   },
   render: (args) => (
-    <div className="yv:h-screen yv:bg-background">
+    <div className="yv:h-dvh yv:bg-background">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -322,7 +322,7 @@ export const VerseSelectionReanchoringDismissalAndFocusRestoration: Story = {
     },
   },
   render: (args) => (
-    <div className="yv:grid yv:h-screen yv:grid-rows-[auto_1fr] yv:bg-background">
+    <div className="yv:grid yv:h-dvh yv:grid-rows-[auto_1fr] yv:bg-background">
       <button type="button" data-testid="outside-reader-control" autoFocus>
         Outside reader
       </button>
@@ -495,7 +495,7 @@ export const CustomVerseActions: Story = {
           { id: 'edit-note', label: 'Edit note', icon: '+', onSelect: () => setEditingNote(true) },
         ];
     return (
-      <div className="yv:flex yv:h-screen yv:flex-col">
+      <div className="yv:flex yv:h-dvh yv:flex-col">
         <div>
           <button type="button" onClick={() => setOmittedAction('copy')}>
             Omit Copy
@@ -759,7 +759,7 @@ export const SignedOutHighlightAuthOwnership: Story = {
     defaultChapter: '1',
   },
   render: (args) => (
-    <div className="yv:h-screen yv:bg-background">
+    <div className="yv:h-dvh yv:bg-background">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
       </BibleReader.Root>
@@ -795,7 +795,7 @@ function SignedInPermissionReader(args: BibleReaderRootProps) {
     <YouVersionAuthContext.Provider
       value={{ userInfo, setUserInfo: fn(), isLoading: false, error: null }}
     >
-      <div className="yv:h-screen yv:bg-background">
+      <div className="yv:h-dvh yv:bg-background">
         <BibleReader.Root {...args}>
           <BibleReader.Content />
           <BibleReader.Toolbar />
@@ -911,7 +911,7 @@ export const RtlScriptureWithLtrChrome: Story = {
     },
   },
   render: (args) => (
-    <div className="yv:h-screen yv:bg-background">
+    <div className="yv:h-dvh yv:bg-background">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -980,7 +980,7 @@ export const ArabicInterfaceAndScripture: Story = {
     },
   },
   render: (args) => (
-    <div className="yv:h-screen yv:bg-background">
+    <div className="yv:h-dvh yv:bg-background">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -1023,7 +1023,7 @@ export const ArabicInterfaceWithEnglishScripture: Story = {
     },
   },
   render: (args) => (
-    <div className="yv:h-screen yv:bg-background">
+    <div className="yv:h-dvh yv:bg-background">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -1066,7 +1066,7 @@ export const ForcedRtlChromeGeometry: Story = {
     locale: 'en',
   },
   render: (args) => (
-    <div className="yv:h-screen yv:w-[390px] yv:bg-background">
+    <div className="yv:h-dvh yv:w-[390px] yv:bg-background">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -1269,7 +1269,7 @@ export const DarkTheme: Story = {
     theme: 'dark',
   },
   render: (args) => (
-    <div data-yv-sdk className="yv:h-screen">
+    <div data-yv-sdk className="yv:h-dvh">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -1291,7 +1291,7 @@ export const CustomStyling: Story = {
     showVerseNumbers: false,
   },
   render: (args) => (
-    <div data-yv-sdk className="yv:h-screen">
+    <div data-yv-sdk className="yv:h-dvh">
       <BibleReader.Root {...args}>
         <BibleReader.Toolbar border="bottom" />
         <BibleReader.Content />
@@ -1322,7 +1322,7 @@ export const FontSizeOutOfRange: Story = {
     showVerseNumbers: false,
   },
   render: (args) => (
-    <div data-yv-sdk className="yv:h-screen">
+    <div data-yv-sdk className="yv:h-dvh">
       <BibleReader.Root {...args}>
         <BibleReader.Toolbar border="bottom" />
         <BibleReader.Content />
@@ -1353,7 +1353,7 @@ export const RealAPI: Story = {
     },
   },
   render: (args) => (
-    <div data-yv-sdk className="yv:h-screen">
+    <div data-yv-sdk className="yv:h-dvh">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -1370,7 +1370,7 @@ export const FootnotesPersistAfterFontSizeChange: Story = {
     chapter: '1',
   },
   render: (args) => (
-    <div data-yv-sdk className="yv:h-screen">
+    <div data-yv-sdk className="yv:h-dvh">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -1438,7 +1438,7 @@ export const ThemeOverridesProvider: Story = {
     theme: 'dark',
   },
   render: (args) => (
-    <div data-yv-sdk className="yv:h-screen">
+    <div data-yv-sdk className="yv:h-dvh">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -1494,7 +1494,7 @@ export const SignOutFlow: Story = {
     });
   },
   render: (args) => (
-    <div data-yv-sdk className="yv:h-screen">
+    <div data-yv-sdk className="yv:h-dvh">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -1550,7 +1550,7 @@ export const AuthenticatedWithAvatar: Story = {
     });
   },
   render: (args) => (
-    <div data-yv-sdk className="yv:h-screen">
+    <div data-yv-sdk className="yv:h-dvh">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -1594,7 +1594,7 @@ export const LoadsSavedPreferencesFromLocalStorage: Story = {
     localStorage.setItem('youversion-platform:reader:font-family', SOURCE_SERIF_FONT);
   },
   render: (args) => (
-    <div data-yv-sdk className="yv:h-screen">
+    <div data-yv-sdk className="yv:h-dvh">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -1652,7 +1652,7 @@ export const AuthenticatedWithoutAvatar: Story = {
     await setupAuthenticatedUser();
   },
   render: (args) => (
-    <div data-yv-sdk className="yv:h-screen">
+    <div data-yv-sdk className="yv:h-dvh">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -1703,7 +1703,7 @@ export const WithoutAuth: Story = {
     includeAuth: false,
   },
   render: (args) => (
-    <div data-yv-sdk className="yv:h-screen">
+    <div data-yv-sdk className="yv:h-dvh">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -1774,7 +1774,7 @@ export const VersionButtonLoadingStates: Story = {
     },
   },
   render: (args) => (
-    <div data-yv-sdk className="yv:h-screen">
+    <div data-yv-sdk className="yv:h-dvh">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -1821,7 +1821,7 @@ export const JoshuaIntroChapter: Story = {
     chapter: 'INTRO',
   },
   render: (args) => (
-    <div data-yv-sdk className="yv:h-screen">
+    <div data-yv-sdk className="yv:h-dvh">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -1926,7 +1926,7 @@ export const Controlled: Story = {
     onHighlightRemove: fn(),
   },
   render: (args) => (
-    <div className="yv:h-screen yv:bg-background">
+    <div className="yv:h-dvh yv:bg-background">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -2003,7 +2003,7 @@ export const ControlledFakeHost: Story = {
     };
 
     return (
-      <div className="yv:h-screen yv:bg-background">
+      <div className="yv:h-dvh yv:bg-background">
         <BibleReader.Root
           {...args}
           highlights={highlights}
@@ -2034,7 +2034,7 @@ export const ChapterChangeLoadingOverlay: Story = {
   },
   render: (args) => (
     <>
-      <div className="yv:h-screen yv:bg-background">
+      <div className="yv:h-dvh yv:bg-background">
         <BibleReader.Root {...args}>
           <BibleReader.Content />
           <BibleReader.Toolbar />
@@ -2065,6 +2065,9 @@ export const ChapterChangeLoadingOverlay: Story = {
     await waitFor(async () => {
       await expect(getComputedStyle(nextButton).pointerEvents).not.toBe('none');
     });
+    const loadingStatus = root.querySelector('[data-slot="passage-loading"]');
+    await expect(loadingStatus).toHaveRole('status');
+    await expect(loadingStatus).toBeEmptyDOMElement();
     const requestGate = bibleReaderRecovery.armRequestGate();
 
     try {
@@ -2077,11 +2080,12 @@ export const ChapterChangeLoadingOverlay: Story = {
       await expect(rendererAfterClick?.textContent).toContain('JHN.1');
 
       await waitFor(async () => {
-        const overlay = reader.getByRole('status', { name: /loading passage/i });
+        await expect(loadingStatus).toHaveRole('status');
+        await expect(loadingStatus).toHaveTextContent(/loading passage/i);
         const renderer = root.querySelector<HTMLElement>('[data-slot="yv-bible-renderer"]');
         const loadingRegion = root.querySelector<HTMLElement>('[aria-busy="true"]');
         if (!renderer || !loadingRegion) throw new Error('loading passage not rendered');
-        await expect(overlay?.getBoundingClientRect().height ?? 0).toBeGreaterThan(0);
+        await expect(loadingStatus?.getBoundingClientRect().height ?? 0).toBeGreaterThan(0);
         await expect(Number.parseFloat(getComputedStyle(loadingRegion).opacity)).toBeLessThan(1);
         await expect(renderer?.textContent).toContain('JHN.1');
         await expect(nextButton).toBeInTheDocument();
@@ -2112,7 +2116,9 @@ export const ChapterChangeLoadingOverlay: Story = {
         const renderer = root.querySelector<HTMLElement>('[data-slot="yv-bible-renderer"]');
         if (!renderer) throw new Error('passage renderer not rendered');
         await expect(renderer?.textContent).toContain('JHN.2');
-        await expect(reader.queryByRole('status', { name: /loading passage/i })).toBeNull();
+        await expect(loadingStatus).toBeInTheDocument();
+        await expect(loadingStatus).toHaveRole('status');
+        await expect(loadingStatus).toBeEmptyDOMElement();
         await expect(root.querySelector('[aria-busy="true"]')).toBeNull();
       },
       { timeout: 5000 },
@@ -2182,7 +2188,9 @@ export const ClipboardFailureAfterScrolling: Story = {
         return { scroller, verse };
       });
       await reader.findByRole('heading', { name: /John/i });
-      const status = reader.getByRole('status', { name: '' });
+      const status = root.querySelector<HTMLElement>('[data-slot="reader-feedback"]');
+      if (!status) throw new Error('Reader feedback status not rendered');
+      await expect(status).toHaveRole('status');
       verse.scrollIntoView({ block: 'center' });
       await userEvent.click(verse);
       for (const action of ['Copy', 'Share']) {

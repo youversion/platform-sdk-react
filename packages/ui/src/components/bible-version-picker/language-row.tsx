@@ -52,11 +52,11 @@ export function LanguageRow({
         variant="ghost"
       >
         <ItemContent className="yv:flex yv:min-w-0 yv:flex-row yv:flex-wrap yv:items-baseline yv:justify-start yv:gap-2">
-          <ItemTitle className="yv:max-w-full yv:min-w-0 yv:w-auto yv:text-start yv:whitespace-normal yv:text-base! yv:font-normal! yv:leading-[1.25]">
+          <ItemTitle className="yv:max-w-full yv:min-w-0 yv:w-auto yv:text-start yv:whitespace-normal yv:text-base yv:font-normal yv:leading-[1.25]">
             <bdi dir="auto">{primary}</bdi>
           </ItemTitle>
           {secondary ? (
-            <ItemDescription className="yv:max-w-full yv:min-w-0 yv:text-start yv:whitespace-normal yv:text-[11px]! yv:font-medium! yv:leading-4 yv:text-muted-foreground!">
+            <ItemDescription className="yv:max-w-full yv:min-w-0 yv:text-start yv:whitespace-normal yv:text-label yv:font-medium yv:leading-4">
               <bdi dir="auto">{secondary}</bdi>
             </ItemDescription>
           ) : null}

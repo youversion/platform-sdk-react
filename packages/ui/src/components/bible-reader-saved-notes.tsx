@@ -88,7 +88,7 @@ function SavedNoteText({
   }, [expanded]);
 
   return (
-    <div className="yv:rounded-[8px] yv:bg-(--yv-notes-text-background) yv:p-4">
+    <div className="yv:rounded-control yv:bg-(--yv-notes-text-background) yv:p-4">
       <p
         ref={textRef}
         id={textId}
@@ -220,7 +220,7 @@ function SavedNoteCard({
             </Button>
           )}
           {hasMeta && (
-            <div className="yv:flex yv:items-center yv:gap-1 yv:text-[10px] yv:font-medium yv:leading-4 yv:text-muted-foreground">
+            <div className="yv:flex yv:items-center yv:gap-1 yv:text-micro yv:font-medium yv:leading-4 yv:text-muted-foreground">
               {note.color && (
                 <span
                   aria-hidden="true"

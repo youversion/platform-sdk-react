@@ -45,7 +45,7 @@ export function DesktopDestinationNav({ route }: { route: AppRoute }) {
             key={id}
             href={formatHash(rootRoute(id))}
             aria-current={active ? 'page' : undefined}
-            className="relative mx-1 flex shrink-0 flex-col items-center gap-0.5 rounded-lg py-4 text-[11px]/tight font-medium hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-sidebar-ring [&_svg]:size-6"
+            className="relative mx-1 flex shrink-0 flex-col items-center gap-0.5 rounded-lg py-4 text-label/tight font-medium hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-sidebar-ring [&_svg]:size-6"
           >
             {destinationIcon(id, active)}
             {label}
@@ -65,7 +65,7 @@ function AppearanceRailItem() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="mx-1 mt-auto mb-2 flex shrink-0 flex-col items-center gap-0.5 rounded-lg py-4 text-[11px]/tight font-medium hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-sidebar-ring"
+          className="mx-1 mt-auto mb-2 flex shrink-0 flex-col items-center gap-0.5 rounded-lg py-4 text-label/tight font-medium hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-sidebar-ring"
         >
           <span className="relative size-6" aria-hidden="true">
             <Sun className="absolute size-6 scale-100 transition-transform dark:scale-0" />
@@ -94,7 +94,7 @@ export function MobileDestinationNav({ route }: { route: AppRoute }) {
     <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-8 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
       <nav
         aria-label="Primary"
-        className="pointer-events-auto relative flex w-full max-w-[24rem] rounded-full bg-[rgba(247,247,247,0.8)] p-1 shadow-[0_8px_40px_rgba(0,0,0,0.08)] backdrop-blur-xl dark:bg-[rgba(38,38,38,0.8)]"
+        className="pointer-events-auto relative flex w-full max-w-96 rounded-full bg-[rgba(247,247,247,0.8)] p-1 shadow-[0_8px_40px_rgba(0,0,0,0.08)] backdrop-blur-xl dark:bg-[rgba(38,38,38,0.8)]"
       >
         <span
           aria-hidden="true"
@@ -108,7 +108,7 @@ export function MobileDestinationNav({ route }: { route: AppRoute }) {
               key={id}
               href={formatHash(rootRoute(id))}
               aria-current={active ? 'page' : undefined}
-              className="relative flex h-[3.375rem] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full pt-px text-[10px]/3 font-medium tracking-[0.01em] text-foreground focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-6"
+              className="relative flex h-13.5 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full pt-px text-[10px]/3 font-medium tracking-[0.01em] text-foreground focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-6"
             >
               {destinationIcon(id, active)}
               <span className="max-w-full truncate">{label}</span>

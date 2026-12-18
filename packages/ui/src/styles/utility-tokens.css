@@ -1,0 +1,10 @@
+/* Inline fixed values in both sheets. WebKit can lose variable-backed spacing
+ * when the document-root reset rolls back a layer. */
+@theme inline {
+  --spacing: 0.25rem;
+  --text-micro: 10px;
+  --text-label: 11px;
+  --text-caption: 13px;
+  --radius-cell: 4px;
+  --radius-control: 8px;
+}

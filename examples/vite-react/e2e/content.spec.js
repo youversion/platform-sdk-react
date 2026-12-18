@@ -121,12 +121,15 @@ test('browse, paginate, search, and open verse images without losing navigation 
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
 
   const input = page.getByRole('textbox', { name: 'Search by verse reference' });
+  const loadingStatus = await page.getByRole('status').elementHandle();
   await input.fill('slow');
   await input.press('Enter');
   await slowStarted.promise;
+  assert.equal(await loadingStatus.textContent(), 'Loading images');
   await input.fill('new');
   await input.press('Enter');
   await page.getByRole('link', { name: 'View image for Genesis 1:1', exact: true }).waitFor();
+  assert.equal(await loadingStatus.textContent(), '');
   const oldResponse = page.waitForResponse(
     (response) => new URL(response.url()).searchParams.get('query') === 'slow',
   );

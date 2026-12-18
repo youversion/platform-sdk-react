@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { cn } from '@/lib/utils';
 import { Layers } from 'lucide-react';
 import type { VerseImage } from '@youversion/platform-react-ui';
 
@@ -171,13 +172,16 @@ export function ImageStack({ images, alt }: { images: readonly VerseImage[]; alt
               ref={depth === 0 ? topCard : undefined}
               aria-hidden={depth === 0 ? undefined : true}
               style={style}
-              className={`stack-card absolute inset-0 m-auto ${order.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
+              className={cn(
+                'stack-card absolute inset-0 m-auto',
+                order.length > 1 && 'cursor-grab active:cursor-grabbing',
+              )}
             >
               <img
                 src={withSize(image.image_url)}
                 alt={depth === 0 ? alt : ''}
                 draggable={false}
-                className="size-full rounded-[1.25rem] border border-black/15 bg-muted object-cover shadow-sm"
+                className="size-full rounded-artwork border border-black/15 bg-muted object-cover shadow-sm"
               />
             </div>
           );
@@ -196,7 +200,7 @@ export function ImageStack({ images, alt }: { images: readonly VerseImage[]; alt
             <Layers className="size-4" aria-hidden="true" />
             Next image
           </button>
-          <span className="text-[13px] text-muted-foreground" aria-live="polite">
+          <span className="text-caption text-muted-foreground" aria-live="polite">
             Image {images.findIndex((image) => image.id === topId) + 1} of {images.length}
           </span>
         </div>

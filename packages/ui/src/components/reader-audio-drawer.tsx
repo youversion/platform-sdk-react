@@ -73,13 +73,11 @@ function TransportButton({
   icon: ReactNode;
   onClick?: () => void;
 }) {
-  const rtl = useInterfaceDirection() === 'rtl';
   return (
     <Button
       type="button"
       size="icon"
       variant="ghost"
-      className={rtl ? 'yv:[&_svg]:-scale-x-100' : undefined}
       aria-label={label}
       disabled={!onClick}
       onClick={onClick}
@@ -162,7 +160,7 @@ function PlaybackProgress({
         />
         <span
           aria-hidden="true"
-          className="yv:pointer-events-none yv:absolute yv:inset-y-1.5 yv:-inset-x-0.5 yv:rounded-full yv:peer-focus-visible:ring-ring/50 yv:peer-focus-visible:ring-[3px]"
+          className="yv:pointer-events-none yv:absolute yv:inset-y-1.5 yv:-inset-x-0.5 yv:rounded-full yv:peer-focus-visible:ring-ring/50 yv:peer-focus-visible:ring-3"
         />
       </div>
       <span>-{formatPlaybackTime(duration - elapsed)}</span>
@@ -179,7 +177,7 @@ const playbackSelectProps = {
 } satisfies SelectHTMLAttributes<HTMLSelectElement>;
 
 const playbackSelectorClasses =
-  'yv:relative yv:grid yv:place-items-center yv:h-9 yv:min-w-9 yv:text-xs yv:rounded-full yv:has-[:focus-visible:not([data-pointer-focus])]:ring-ring/50 yv:has-[:focus-visible:not([data-pointer-focus])]:ring-[3px] yv:forced-colors:has-[:focus-visible:not([data-pointer-focus])]:outline-2';
+  'yv:relative yv:grid yv:place-items-center yv:h-9 yv:min-w-9 yv:text-xs yv:rounded-full yv:has-[:focus-visible:not([data-pointer-focus])]:ring-ring/50 yv:has-[:focus-visible:not([data-pointer-focus])]:ring-3 yv:forced-colors:has-[:focus-visible:not([data-pointer-focus])]:outline-2';
 
 export const AudioDrawer = memo(function AudioDrawer({
   clip,
@@ -202,6 +200,7 @@ export const AudioDrawer = memo(function AudioDrawer({
   setTimerMinutes,
 }: AudioDrawerProps): ReactNode {
   const { t } = useTranslation(undefined, { i18n });
+  const iconDirection = useInterfaceDirection() === 'rtl' ? 'yv:-scale-x-100' : undefined;
   const [isCollapsed, setIsCollapsed] = useState(false);
   const toggleControlsRef = useRef<HTMLButtonElement>(null);
   const attributionButtonRef = useRef<HTMLButtonElement>(null);
@@ -254,7 +253,7 @@ export const AudioDrawer = memo(function AudioDrawer({
     </Button>
   );
   return (
-    <div className="yv:mx-3 yv:rounded-t-3xl yv:bg-background yv:px-5 yv:pt-3.5 yv:pb-[max(1.5rem,env(safe-area-inset-bottom))] yv:shadow-sm yv:text-center yv:overflow-auto yv:overscroll-contain yv:shrink-0 yv:max-h-[75%] yv:short:pt-1 yv:short:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+    <div className="yv:mx-3 yv:rounded-t-3xl yv:bg-background yv:px-5 yv:pt-3.5 yv:pb-[max(1.5rem,env(safe-area-inset-bottom))] yv:shadow-sm yv:text-center yv:overflow-auto yv:overscroll-contain yv:shrink-0 yv:max-h-3/4 yv:short:pt-1 yv:short:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
       <div className="yv:grid yv:grid-cols-[auto_minmax(0,1fr)_2.25rem] yv:items-start">
         <Button
           type="button"
@@ -275,10 +274,10 @@ export const AudioDrawer = memo(function AudioDrawer({
           />
         </Button>
         <div className="yv:pt-2 yv:short:pt-0">
-          <DialogTitle className="yv:text-[13px] yv:font-bold yv:truncate">
+          <DialogTitle className="yv:text-caption yv:font-bold yv:truncate">
             <bdi dir="auto">{chapterTitle}</bdi>
           </DialogTitle>
-          <p className="yv:text-[11px] yv:font-bold yv:text-muted-foreground yv:mt-1">
+          <p className="yv:text-label yv:font-bold yv:text-muted-foreground yv:mt-1">
             <bdi dir="auto">{versionAbbreviation}</bdi>
           </p>
         </div>
@@ -286,11 +285,11 @@ export const AudioDrawer = memo(function AudioDrawer({
       </div>
       {!isCollapsed && (
         <>
-          <div className="yv:mx-auto yv:mt-6 yv:short:mt-1 yv:flex yv:max-w-[17.25rem] yv:gap-1 yv:items-center yv:justify-between">
+          <div className="yv:mx-auto yv:mt-6 yv:short:mt-1 yv:flex yv:max-w-69 yv:gap-1 yv:items-center yv:justify-between">
             {isWholeChapter && (
               <TransportButton
                 label={t('previousChapterAriaLabel')}
-                icon={<PreviousChapterIcon />}
+                icon={<PreviousChapterIcon className={iconDirection} />}
                 onClick={onPreviousChapter}
               />
             )}
@@ -298,7 +297,7 @@ export const AudioDrawer = memo(function AudioDrawer({
               <TransportButton
                 // Verse navigation and playback speed labels: https://github.com/youversion/platform-localization/pull/137
                 label={t('audio.previousVerse', 'Previous verse')}
-                icon={<PreviousVerseIcon className="yv:size-[26px]" />}
+                icon={<PreviousVerseIcon className={cn('yv:size-[26px]', iconDirection)} />}
                 onClick={onPreviousVerse}
               />
             )}
@@ -306,19 +305,19 @@ export const AudioDrawer = memo(function AudioDrawer({
             {(activeVerseNumbers || !clip) && (
               <TransportButton
                 label={t('audio.nextVerse', 'Next verse')}
-                icon={<NextVerseIcon className="yv:size-[26px]" />}
+                icon={<NextVerseIcon className={cn('yv:size-[26px]', iconDirection)} />}
                 onClick={onNextVerse}
               />
             )}
             {isWholeChapter && (
               <TransportButton
                 label={t('nextChapterAriaLabel')}
-                icon={<NextChapterIcon />}
+                icon={<NextChapterIcon className={iconDirection} />}
                 onClick={onNextChapter}
               />
             )}
           </div>
-          <div className="yv:mt-2 yv:pt-5 yv:text-[11px] yv:font-medium yv:tabular-nums">
+          <div className="yv:mt-2 yv:pt-5 yv:text-label yv:font-medium yv:tabular-nums">
             <div className="yv:flex yv:items-center yv:gap-2">
               <label className={cn(playbackSelectorClasses, 'yv:font-bold')}>
                 <span>{speedFormat.format(playbackRate)}×</span>
@@ -362,7 +361,7 @@ export const AudioDrawer = memo(function AudioDrawer({
           </div>
           <div className="yv:mt-3.5 yv:mb-4 yv:short:my-1">
             <span
-              className="yv:relative yv:inline-flex yv:max-w-full yv:cursor-default yv:gap-2 yv:items-center yv:border yv:border-border yv:rounded-full yv:px-3 yv:py-1 yv:text-[11px] yv:font-medium yv:focus-within:ring-2"
+              className="yv:relative yv:inline-flex yv:max-w-full yv:cursor-default yv:gap-2 yv:items-center yv:border yv:border-border yv:rounded-full yv:px-3 yv:py-1 yv:text-label yv:font-medium yv:focus-within:ring-2"
               title={truncatedTitle === recording?.title ? truncatedTitle : undefined}
               onPointerEnter={() => {
                 const title = narratorTitleRef.current;
@@ -372,7 +371,7 @@ export const AudioDrawer = memo(function AudioDrawer({
               }}
               onPointerLeave={() => setTruncatedTitle(undefined)}
             >
-              <span ref={narratorTitleRef} className="yv:max-w-[12rem] yv:truncate">
+              <span ref={narratorTitleRef} className="yv:max-w-48 yv:truncate">
                 <bdi dir="auto">{recording?.title ?? t('audio.switchNarrator')}</bdi>
               </span>
               {canSwitchNarrator && (
@@ -409,10 +408,10 @@ export const AudioDrawer = memo(function AudioDrawer({
         <button
           ref={attributionButtonRef}
           type="button"
-          className="yv:inline-flex yv:max-w-full yv:items-center yv:text-[13px] yv:font-medium yv:text-muted-foreground yv:cursor-pointer"
+          className="yv:inline-flex yv:max-w-full yv:items-center yv:text-caption yv:font-medium yv:text-muted-foreground yv:cursor-pointer"
           onClick={() => setIsAttributionOpen(true)}
         >
-          <span className="yv:truncate yv:max-w-[11rem]">
+          <span className="yv:truncate yv:max-w-44">
             <bdi dir="auto">{recording.copyright || recording.title}</bdi>
           </span>
           <ChevronForwardIcon className="yv:size-4" />

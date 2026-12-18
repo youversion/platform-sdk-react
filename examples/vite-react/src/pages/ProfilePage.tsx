@@ -5,12 +5,16 @@ import { DestinationPage } from '@/components/destination-page';
 import { ModeToggle } from '@/components/mode-toggle';
 import { useTheme } from '@/components/use-theme';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 
 export function ProfilePage() {
   const { auth, userInfo, signOut } = useYVAuth();
 
   return (
     <DestinationPage title="Profile" wide>
+      <span role="status" className="sr-only">
+        {!auth.isAuthenticated && auth.isLoading && 'Checking sign-in'}
+      </span>
       {auth.isAuthenticated ? (
         <div className="flex flex-col items-start gap-8 md:flex-row">
           <section
@@ -23,7 +27,7 @@ export function ProfilePage() {
                 {userInfo?.name ?? 'Signed in'}
               </p>
               {userInfo?.email ? (
-                <p className="text-[13px]/tight break-all text-muted-foreground">
+                <p className="text-caption/tight break-all text-muted-foreground">
                   {userInfo.email}
                 </p>
               ) : null}
@@ -61,17 +65,13 @@ export function ProfilePage() {
           </section>
         </div>
       ) : auth.isLoading ? (
-        <div
-          role="status"
-          aria-label="Checking sign-in"
-          className="flex flex-1 justify-center py-16"
-        >
+        <div className="flex flex-1 justify-center py-16">
           <LoaderCircle className="size-6 animate-spin text-muted-foreground" aria-hidden="true" />
         </div>
       ) : (
         <>
           <div className="flex flex-1 items-center justify-center py-8">
-            <section className="flex w-full max-w-[30rem] flex-col items-center gap-5 rounded-3xl bg-muted px-6 py-10 text-center sm:p-12">
+            <section className="flex w-full max-w-120 flex-col items-center gap-5 rounded-3xl bg-muted px-6 py-10 text-center sm:p-12">
               <Avatar src={null} />
               <div className="space-y-2">
                 <h2 className="text-2xl font-bold tracking-tight">Your profile</h2>
@@ -130,7 +130,10 @@ function SettingsRow({ label, children }: { label: string; children: ReactNode }
       >
         <span className="flex-1">{label}</span>
         <ChevronRight
-          className={`size-6 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}
+          className={cn(
+            'size-6 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none',
+            open && 'rotate-90',
+          )}
           aria-hidden="true"
         />
       </button>

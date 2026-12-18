@@ -9,12 +9,7 @@
 @import '@youversion/platform-core/browser/styles/preflight.css' layer(yv-sdk-styles);
 @import 'tailwindcss/theme.css' layer(yv-sdk-theme) prefix(yv);
 @import 'tailwindcss/utilities.css' layer(yv-sdk-utilities) prefix(yv) source(none);
-
-/* Match component CSS: WebKit can lose variable-backed spacing when the
- * document-root revert-layer reset restores a layered utility. */
-@theme inline {
-  --spacing: 0.25rem;
-}
+@import './utility-tokens.css';
 
 @source '../components/YouVersionProvider.tsx';
 @source '../components/missing-app-key.tsx';
