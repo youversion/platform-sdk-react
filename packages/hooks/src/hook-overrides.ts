@@ -51,10 +51,11 @@ export type HookOverrides = {
   useOrganizations?: (organizationIds: (string | null | undefined)[]) => UseOrganizationsResult;
   usePassage?: (props: UsePassageProps) => UsePassageResult;
   useBibleSearch?: (props: UseBibleSearchProps) => UseBibleSearchResult;
-  useUnifiedSearch?: (
+  // Method syntax keeps overrides typed with the narrower v3 props assignable.
+  useUnifiedSearch?(
     props: UseUnifiedSearchProps,
     apiOptions?: UseApiDataOptions,
-  ) => UseUnifiedSearchResult;
+  ): UseUnifiedSearchResult;
   useTheme?: () => 'light' | 'dark';
   useVersion?: (versionId: number, options?: SharedReadOptions) => UseVersionResult;
   useVersions?: (
