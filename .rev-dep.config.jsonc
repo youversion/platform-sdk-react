@@ -2,6 +2,7 @@
   "configVersion": "1.6",
   "$schema": "https://github.com/jayu/rev-dep/blob/master/config-schema/1.6.schema.json?raw=true",
   "conditionNames": ["import", "default"],
+  // Type-only imports make files reachable, but cannot cause runtime initialization cycles.
   "rules": [
     // ═══════════════════════════════════════════════════════════════
     // packages/core — Pure TS API clients (must stay React-free)
@@ -10,18 +11,18 @@
     {
       "path": "packages/core",
       "followMonorepoPackages": true,
-      "prodEntryPoints": ["src/index.ts"],
-      "devEntryPoints": ["**/*.test.*", "src/__tests__/**"],
+      "prodEntryPoints": ["src/index.ts", "src/browser.ts", "src/server.ts"],
+      "devEntryPoints": ["**/*.test.*", "src/__tests__/**", "tsup.config.ts", "scripts/dev.mjs", "scripts/minify-browser-css.mjs"],
       "circularImportsDetection": {
         "enabled": true,
-        "ignoreTypeImports": false
+        "ignoreTypeImports": true
       },
       "unresolvedImportsDetection": {
         "enabled": true
       },
       "restrictedImportsDetection": {
         "enabled": true,
-        "entryPoints": ["src/index.ts"],
+        "entryPoints": ["src/index.ts", "src/browser.ts", "src/server.ts"],
         "denyModules": [
           "react",
           "react-dom",
@@ -32,7 +33,7 @@
       },
       "orphanFilesDetection": {
         "enabled": true,
-        "ignoreTypeImports": true,
+        "ignoreTypeImports": false,
         "graphExclude": ["**/*.test.*", "vitest.config.*"]
       },
       "unusedExportsDetection": {
@@ -62,10 +63,10 @@
       "path": "packages/hooks",
       "followMonorepoPackages": true,
       "prodEntryPoints": ["src/index.ts"],
-      "devEntryPoints": ["**/*.test.*"],
+      "devEntryPoints": ["src/test-utils.tsx", "**/*.test.*", "tsup.config.ts"],
       "circularImportsDetection": {
         "enabled": true,
-        "ignoreTypeImports": false
+        "ignoreTypeImports": true
       },
       "unresolvedImportsDetection": {
         "enabled": true,
@@ -73,7 +74,7 @@
       },
       "restrictedImportsDetection": {
         "enabled": true,
-        "entryPoints": ["src/index.ts"],
+        "entryPoints": ["src/index.ts", "src/test-utils.tsx"],
         "denyModules": [
           "@youversion/platform-react-ui"
         ],
@@ -81,7 +82,7 @@
       },
       "orphanFilesDetection": {
         "enabled": true,
-        "ignoreTypeImports": true,
+        "ignoreTypeImports": false,
         "graphExclude": ["**/*.test.*", "src/__tests__/**", "src/test/**", "vitest.config.*", "vitest.setup.*"]
       },
       "unusedExportsDetection": {
@@ -111,30 +112,36 @@
       "path": "packages/ui",
       "followMonorepoPackages": true,
       "prodEntryPoints": ["src/index.ts"],
-      "devEntryPoints": ["**/*.test.*", "**/*.stories.*"],
+      "devEntryPoints": ["**/*.test.*", "**/*.stories.*", "index.d.ts", "scripts/verify-styles.js"],
       "circularImportsDetection": {
         "enabled": true,
-        "ignoreTypeImports": false
+        "ignoreTypeImports": true
       },
       "unresolvedImportsDetection": {
         "enabled": true,
-        "ignoreImports": ["react", "react-dom"]
+        "ignoreImports": ["react", "react-dom", "react-dom/client", "react-dom/server"]
       },
       "restrictedImportsDetection": { "enabled": false },
       "orphanFilesDetection": {
         "enabled": true,
-        "ignoreTypeImports": true,
-        "graphExclude": ["**/*.test.*", "**/*.stories.*", "src/test/**", ".storybook/**", "vitest.config.*", "tsup.config.*", "build-types.js", "scripts/**", "public/**", "src/components/icons/**"]
+        "ignoreTypeImports": false,
+        "graphExclude": ["**/*.test.*", "**/*.stories.*", "src/test/**", ".storybook/**", "vitest.config.*", "tsup.config.*", "scripts/**", "public/**", "src/components/icons/**"]
       },
       "unusedExportsDetection": {
         "enabled": true,
         "ignoreTypeExports": false,
         "ignoreExports": ["RootProps"],
+        // verify-styles.js imports these functions. The matching .d.ts files mask the JS edges.
+        "ignore": {
+          "scripts/custom-property-contract.js": ["auditCustomProperties", "auditShadowPropertyDefaults"],
+          "scripts/strip-layer-blocks.js": "stripLayerBlocks"
+        },
         "ignoreFiles": ["src/index.ts", "vitest.config.*", "tsup.config.*", ".storybook/**", "src/test/**"]
       },
       "unusedNodeModulesDetection": {
         "enabled": true,
-        "excludeModules": ["@types/**", "@internal/**", "@vitest/**", "@youversion/**", "@storybook/**", "@testing-library/**", "@vitejs/**", "@tailwindcss/**", "jsdom", "eslint-plugin-storybook", "playwright", "tailwindcss", "tw-animate-css", "vitest-browser-react", "concurrently", "msw", "msw-storybook-addon", "storybook", "tsup"]
+        // Storybook MDX and Vitest's Safari provider resolve their own runtime modules.
+        "excludeModules": ["@types/**", "@internal/**", "@vitest/**", "@youversion/**", "@storybook/**", "@testing-library/**", "@vitejs/**", "@tailwindcss/**", "@mdx-js/react", "webdriverio", "jsdom", "playwright", "tailwindcss", "tw-animate-css", "concurrently", "msw", "msw-storybook-addon", "storybook", "tsup"]
       },
       "missingNodeModulesDetection": {
         "enabled": true,
@@ -146,64 +153,14 @@
       }
     },
 
-    // ═══════════════════════════════════════════════════════════════
-    // tools/eslint-config — Shared ESLint configuration
-    // ═══════════════════════════════════════════════════════════════
+    // Knip checks the plugin's dependencies against the root package.json.
     {
-      "path": "tools/eslint-config",
-      "followMonorepoPackages": false,
-      "prodEntryPoints": ["index.js"],
-      "circularImportsDetection": {
-        "enabled": true,
-        "ignoreTypeImports": false
-      },
-      "unresolvedImportsDetection": {
-        "enabled": true
-      },
-      "restrictedImportsDetection": { "enabled": false },
-      "orphanFilesDetection": {
-        "enabled": true,
-        "ignoreTypeImports": true
-      },
-      "unusedExportsDetection": {
-        "enabled": true,
-        "ignoreTypeExports": false,
-        "ignoreFiles": ["index.js"]
-      },
-      "unusedNodeModulesDetection": {
-        "enabled": true,
-        "excludeModules": ["@types/**"]
-      },
-      "missingNodeModulesDetection": {
-        "enabled": true,
-        "excludeModules": ["@types/**"]
-      },
-      "devDepsUsageOnProdDetection": { "enabled": false }
-    },
-
-    // ═══════════════════════════════════════════════════════════════
-    // tools/tsconfig — Shared TypeScript configuration (JSON only)
-    // ═══════════════════════════════════════════════════════════════
-    // tsconfig files are consumed via "extends" references, not JS imports,
-    // so import-graph-based checks (circular, unresolved, orphan, unusedExports)
-    // are not applicable here.
-    {
-      "path": "tools/tsconfig",
-      "followMonorepoPackages": false,
-      "circularImportsDetection": { "enabled": false },
-      "unresolvedImportsDetection": { "enabled": false },
-      "restrictedImportsDetection": { "enabled": false },
-      "orphanFilesDetection": { "enabled": false },
-      "unusedExportsDetection": { "enabled": false },
-      "unusedNodeModulesDetection": {
-        "enabled": true,
-        "excludeModules": ["@types/**"]
-      },
-      "missingNodeModulesDetection": {
-        "enabled": true,
-        "excludeModules": ["@types/**"]
-      },
-      "devDepsUsageOnProdDetection": { "enabled": false }
+      "path": "tools/oxlint",
+      "devEntryPoints": ["anti-slop/index.ts", "anti-slop/rules.test.mjs"],
+      "circularImportsDetection": { "enabled": true, "ignoreTypeImports": true },
+      "unresolvedImportsDetection": { "enabled": true },
+      "orphanFilesDetection": { "enabled": true },
+      "unusedExportsDetection": { "enabled": true }
     }
   ]
 }
