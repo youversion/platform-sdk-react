@@ -269,5 +269,3 @@ export const globalHandlers = [
     });
   }),
 ];
-
-export default globalHandlers;

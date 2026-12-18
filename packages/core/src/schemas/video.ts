@@ -4,11 +4,7 @@ import { VideoIdSchema } from './video-id';
 import { VideoFields } from './video-resource';
 
 export { VideoIdSchema };
-export {
-  ContentLibraryVideoSchema,
-  VideoPlaybackSourceSchema,
-  VideoThumbnailSchema,
-} from './video-resource';
+export { ContentLibraryVideoSchema } from './video-resource';
 export type { ContentLibraryVideo, VideoPlaybackSource, VideoThumbnail } from './video-resource';
 
 const LegacyVideoSchema = object({
@@ -21,7 +17,7 @@ const LegacyVideoSchema = object({
 export type Video = Readonly<z.infer<typeof LegacyVideoSchema>>;
 
 /** Supported thumbnail renditions. Omit the option for the full-size image. */
-export const VideoThumbnailSizeSchema = z.enum(['thumb', 'card', 'full']);
+const VideoThumbnailSizeSchema = z.enum(['thumb', 'card', 'full']);
 
 export type VideoThumbnailSize = z.infer<typeof VideoThumbnailSizeSchema>;
 
@@ -53,7 +49,7 @@ const VideoPlaylistFields = {
 export const VideoPlaylistFullSchema = object(VideoPlaylistFields);
 
 /** A video playlist. Fields are optional because collection field selection can omit any field. */
-export const VideoPlaylistSchema = object({
+const VideoPlaylistSchema = object({
   /** Playlist identifier. */
   id: z.optional(VideoPlaylistFields.id),
   /** Localized playlist title. */
@@ -70,7 +66,7 @@ export const VideoPlaylistSchema = object({
 
 export type VideoPlaylist = Readonly<z.infer<typeof VideoPlaylistSchema>>;
 
-export const VideoPlaylistFieldSchema = z.keyof(VideoPlaylistSchema);
+const VideoPlaylistFieldSchema = z.keyof(VideoPlaylistSchema);
 export type VideoPlaylistField = z.infer<typeof VideoPlaylistFieldSchema>;
 
 const PlaylistNextPageTokenSchema = z.pipe(

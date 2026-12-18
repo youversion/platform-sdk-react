@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw';
 import mockPassages from './mock-data/passages.json';
 
-export interface PassageRequestGate {
+interface PassageRequestGate {
   waiting: boolean;
   release: () => void;
   released: Promise<void>;

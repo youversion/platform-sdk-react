@@ -10,7 +10,7 @@ import { buildPassageIds } from './usfm-ranges';
 const MAX_RANGE_LENGTH = 250;
 
 /** A verse USFM (`JHN.3.16` / `JHN.3.16-18`) split into its parts. */
-export type ExpandedPassageId = {
+type ExpandedPassageId = {
   book: string;
   chapter: string;
   /** Every verse number covered, ascending (a range expands to each verse). */

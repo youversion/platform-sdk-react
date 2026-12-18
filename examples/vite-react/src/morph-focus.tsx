@@ -18,11 +18,6 @@ export interface Morph {
 
 export const MorphFocus = createContext<Morph>({ name: null, origin: null });
 
-/** The share name in focus, for lists that check many items in one render. */
-export function useMorphFocus(): string | null {
-  return useContext(MorphFocus).name;
-}
-
 /**
  * `name` while it is the artwork in focus and this element is where the morph started, so the
  * caller sets it as its `view-transition-name`. Pass the `data-morph-origin` of the link around

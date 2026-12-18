@@ -14,5 +14,3 @@ export type DataExchangeTokenRequest = z.infer<typeof DataExchangeTokenRequestSc
 export const DataExchangeTokenResponseSchema = object({
   token: z.string().check(z.minLength(1)),
 });
-
-export type DataExchangeTokenResponse = z.infer<typeof DataExchangeTokenResponseSchema>;

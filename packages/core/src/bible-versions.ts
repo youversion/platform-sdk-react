@@ -13,7 +13,6 @@ import {
   isVersionFilterActive,
 } from './version-filters';
 
-export { GetVersionsOptionsSchema };
 export type { GetVersionsOptions };
 
 type VersionListQuery = {

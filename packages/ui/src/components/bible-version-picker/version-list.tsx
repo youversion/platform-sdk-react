@@ -18,7 +18,7 @@ import {
   useBibleVersionPickerContext,
   type BibleVersionPickerContentProps,
   type RecentVersion,
-} from './index';
+} from './context';
 import { languageRowNames } from './language-row';
 
 // The name is resolved once at the list level and passed in, so rows sharing a

@@ -73,7 +73,7 @@ type DataExchangeStatus = 'granted' | 'cancel' | 'failure';
 export type ServerColors = Record<number, string>;
 
 /** hex color means "optimistically applied", `null` means "optimistically removed". */
-export type HighlightOverlay = Record<number, string | null>;
+type HighlightOverlay = Record<number, string | null>;
 
 type ReconcileEntry = { op: 'apply' | 'remove'; color: string };
 
@@ -122,7 +122,7 @@ export type HighlightServices = {
 
 export type HighlightServicesRef = { current: HighlightServices };
 
-export type HighlightsMachineInput = {
+type HighlightsMachineInput = {
   services: HighlightServicesRef;
   scope: HighlightScope;
   flagOn: boolean;
@@ -137,7 +137,7 @@ export type HighlightsMachineInput = {
   userId: string | null;
 };
 
-export type TapOutcome = 'applied' | 'flow' | 'noop';
+type TapOutcome = 'applied' | 'flow' | 'noop';
 
 type HighlightsContext = {
   services: HighlightServicesRef;
@@ -156,7 +156,7 @@ type HighlightsContext = {
   lastTapOutcome: TapOutcome;
 };
 
-export type HighlightsEvent =
+type HighlightsEvent =
   | { type: 'TAP_COLOR'; color: string; verses: number[] }
   | { type: 'REMOVE'; color: string; verses: number[] }
   | {
@@ -191,7 +191,7 @@ function writeResultFromActionEvent(event: MachineActionEvent): WriteResult | un
  * here (via better-result) so a failed write can never take the reader down —
  * the failure is logged and the optimistic overlay reverted.
  */
-export class BibleReaderHighlightError extends Error {
+class BibleReaderHighlightError extends Error {
   readonly operation: 'apply' | 'remove';
   readonly passageId: string;
   override readonly cause: unknown;

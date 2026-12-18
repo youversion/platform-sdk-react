@@ -31,14 +31,12 @@ export const HighlightWireSchema = object({
   color: HexColorSchema,
 });
 
-export type HighlightWire = z.infer<typeof HighlightWireSchema>;
+type HighlightWire = z.infer<typeof HighlightWireSchema>;
 
 export const HighlightCollectionWireSchema = object({
   data: z.array(HighlightWireSchema),
   next_page_token: z.optional(z.nullable(z.string())),
 });
-
-export type HighlightCollectionWire = z.infer<typeof HighlightCollectionWireSchema>;
 
 const _HighlightSchema = object({
   /** Bible version identifier (sent to / received from the API as `bible_id`) */
@@ -75,4 +73,3 @@ export const CreateHighlightEnvelopeSchema = object({
   request_id: z.string().check(z.minLength(1)),
   highlight: HighlightWireSchema,
 });
-export type CreateHighlightEnvelope = z.infer<typeof CreateHighlightEnvelopeSchema>;

@@ -140,7 +140,7 @@ function watchBrandFont(ownerDocument: Document, link: HTMLLinkElement): void {
   link.addEventListener('error', fail, { once: true });
 }
 
-export interface YvFontsProps {
+interface YvFontsProps {
   /** Authorizes the optional Untitled Serif request; base fonts do not require it. */
   appKey?: string;
   /** Mirrors `ApiClient`'s `config.apiHost ?? 'api.youversion.com'` so staging keeps working. */

@@ -1,7 +1,7 @@
 import * as z from 'zod/mini';
 
 /** Normalizes caller language ranges for search endpoints (`en_US` → `en-us`). */
-export function normalizeSearchLanguageRange(range: string): string {
+function normalizeSearchLanguageRange(range: string): string {
   return range.trim().replace(/_/g, '-').toLowerCase();
 }
 
