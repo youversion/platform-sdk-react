@@ -12,21 +12,22 @@ to explore it interactively.
 
 ## States and events
 
-- **`booting`** → routes to `disabled` or `enabled` from the initial input.
-- **`disabled`** — the flag is off **or** no auth provider is mounted. Fully
-  inert: no fetch, no writes, no dialogs. A color tap resolves to `noop`
-  (including empty selection and non-palette apply colors — apply stays
-  palette-only; see YPE-4494).
-- **`enabled`** — a parallel state with two independent regions:
-  - **`flow`** — the auth / dialog flow.
+The machine has two parallel regions:
+
+- **`flow`** starts in `booting` and routes to `disabled` or `enabled`.
+  - `disabled` means the flag is off or no auth provider is mounted. No new
+    requests or dialogs start. A color tap resolves to `noop`.
+  - `enabled` handles auth and dialogs:
     - `resuming` consumes the data-exchange return exactly once, then routes on
       the pending highlight + auth + permission.
     - `awaitingAuth` waits for the authenticated flip after a redirect return.
     - `idle` is interactive.
     - `signInDialog` / `permissionDialog` are the two consent dialogs.
-  - **`writer`** — serialized optimistic writes. `idle → writing → checkQueue`,
-    processing one queued operation at a time so a DELETE can never overtake an
-    in-flight POST for the same verse.
+- **`writer`** starts the next queued operation only while enabled and after
+  every request in the previous batch settles. Disabling pauses dispatch without
+  canceling the current batch. Signing out or switching accounts discards the
+  queue and detaches the old request. This orders requests within one mounted
+  reader session, not server commits after a timeout or writes from other devices.
 
 `TAP_COLOR` forks in `flow`: authorized palette color (`applied`) → optimistic
 write; signed out → `signInDialog`; signed in without the permission →
@@ -49,24 +50,21 @@ entry (each to its own scope, first-to-last); entries never overlap on verses.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> booting
-  booting --> disabled: flag off / no provider
-  booting --> enabled: flag on & provider
-
-  disabled --> enabled: AUTH_CHANGED (enabled)
-  enabled --> disabled: AUTH_CHANGED (disabled)
-
-  state disabled {
-    note right of disabled
-      TAP_COLOR → outcome "noop"
-      (inert, non-palette, empty selection)
-      no fetch / writes / dialogs
-    end note
-  }
-
-  state enabled {
-    --
+  state reader {
     state flow {
+      [*] --> booting
+      booting --> disabled: flag off / no provider
+      booting --> enabled: flag on & provider
+
+      disabled --> enabled: AUTH_CHANGED (enabled)
+      enabled --> disabled: AUTH_CHANGED (disabled)
+
+      note right of disabled
+        TAP_COLOR → outcome "noop"
+        no new requests or dialogs
+      end note
+
+      state enabled {
       [*] --> resuming
       resuming --> idle: no pending
       resuming --> awaitingAuth: pending & not authed
@@ -87,14 +85,13 @@ stateDiagram-v2
       permissionDialog --> idle: CANCEL_PERMISSION / clear pending, keep selection
 
       idle --> permissionDialog: PERMISSION_LOST (401/403 on write)
+      }
     }
     --
     state writer {
       [*] --> w_idle
-      w_idle --> writing: queue has work
-      writing --> checkQueue: processWrite done / settle + shift
-      checkQueue --> writing: queue has work
-      checkQueue --> w_idle: queue empty
+      w_idle --> writing: enabled and queue has work / take next
+      writing --> w_idle: batch settled or account changed
     }
   }
 ```

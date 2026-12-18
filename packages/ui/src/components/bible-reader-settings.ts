@@ -43,10 +43,7 @@ export function clampBibleReaderFontSize(fontSize: number): number {
 }
 
 export function normalizeReaderFontSizeForInitialization(size: number): number {
-  if (size > BIBLE_READER_FONT.MAX || size < BIBLE_READER_FONT.MIN) {
-    return DEFAULT_FONT_SIZE;
-  }
-  return size;
+  return size >= BIBLE_READER_FONT.MIN && size <= BIBLE_READER_FONT.MAX ? size : DEFAULT_FONT_SIZE;
 }
 
 export function nextBibleReaderFontSizeUp(current: number): number {

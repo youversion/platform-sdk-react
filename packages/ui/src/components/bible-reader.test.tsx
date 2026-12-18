@@ -698,32 +698,39 @@ describe('BibleReader version picker language', () => {
 
 // Existing browser journeys exercise normal resizing and saved preferences. These
 // cases cover initialization boundaries, host control, and batched events they miss.
-it('normalizes an invalid default and rejects saved settings outside reader bounds', async () => {
-  localStorage.clear();
-  const user = userEvent.setup();
-  const onOpen = vi.fn<(snapshot: BibleThemeSettingsSnapshot) => void>();
-  const first = renderWithOverrides(
-    <BibleReader.Root defaultFontSize={50}>
-      <BibleReader.Toolbar onOpenBibleThemeSettings={onOpen} />
-    </BibleReader.Root>,
-  );
-  await user.click(screen.getByRole('button', { name: 'Settings' }));
-  expect(onOpen.mock.calls[0]?.[0].fontSize).toBe(16);
-  expect(localStorage.getItem('youversion-platform:reader:font-size')).toBe('16');
-  first.unmount();
+it.each([
+  [50, '99', '3'],
+  [NaN, '16px', '2em'],
+  [50, '16px', '2em'],
+] as const)(
+  'normalizes default %s and rejects invalid saved settings %s and %s',
+  async (size, savedSize, spacing) => {
+    localStorage.clear();
+    const user = userEvent.setup();
+    const onOpen = vi.fn<(snapshot: BibleThemeSettingsSnapshot) => void>();
+    const first = renderWithOverrides(
+      <BibleReader.Root defaultFontSize={size}>
+        <BibleReader.Toolbar onOpenBibleThemeSettings={onOpen} />
+      </BibleReader.Root>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(onOpen.mock.calls[0]?.[0].fontSize).toBe(16);
+    expect(localStorage.getItem('youversion-platform:reader:font-size')).toBe('16');
+    first.unmount();
 
-  localStorage.setItem('youversion-platform:reader:font-size', '99');
-  localStorage.setItem('youversion-platform:reader:line-spacing', '3');
-  renderWithOverrides(
-    <BibleReader.Root defaultFontSize={18} defaultLineSpacing={1.45}>
-      <BibleReader.Toolbar onOpenBibleThemeSettings={onOpen} />
-    </BibleReader.Root>,
-  );
-  await user.click(screen.getByRole('button', { name: 'Settings' }));
-  expect(onOpen.mock.lastCall?.[0]).toMatchObject({ fontSize: 18, lineSpacing: 1.45 });
-  expect(localStorage.getItem('youversion-platform:reader:font-size')).toBe('18');
-  expect(localStorage.getItem('youversion-platform:reader:line-spacing')).toBe('1.45');
-});
+    localStorage.setItem('youversion-platform:reader:font-size', savedSize);
+    localStorage.setItem('youversion-platform:reader:line-spacing', spacing);
+    renderWithOverrides(
+      <BibleReader.Root defaultFontSize={18} defaultLineSpacing={1.45}>
+        <BibleReader.Toolbar onOpenBibleThemeSettings={onOpen} />
+      </BibleReader.Root>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(onOpen.mock.lastCall?.[0]).toMatchObject({ fontSize: 18, lineSpacing: 1.45 });
+    expect(localStorage.getItem('youversion-platform:reader:font-size')).toBe('18');
+    expect(localStorage.getItem('youversion-platform:reader:line-spacing')).toBe('1.45');
+  },
+);
 
 it('keeps controlled settings and saved preferences independent during initialization', async () => {
   localStorage.clear();
@@ -759,6 +766,20 @@ it('keeps controlled settings and saved preferences independent during initializ
   expect(localStorage.getItem('youversion-platform:reader:font-size')).toBe('20');
   expect(localStorage.getItem('youversion-platform:reader:font-family')).toBe(INTER_FONT);
   expect(localStorage.getItem('youversion-platform:reader:line-spacing')).toBe('2');
+});
+
+it('restores fractional font sizes and honors initial line spacing without a change handler', async () => {
+  localStorage.clear();
+  localStorage.setItem('youversion-platform:reader:font-size', '17.5');
+  const user = userEvent.setup();
+  const onOpen = vi.fn<(snapshot: BibleThemeSettingsSnapshot) => void>();
+  renderWithOverrides(
+    <BibleReader.Root lineSpacing={2}>
+      <BibleReader.Toolbar onOpenBibleThemeSettings={onOpen} />
+    </BibleReader.Root>,
+  );
+  await user.click(screen.getByRole('button', { name: 'Settings' }));
+  expect(onOpen.mock.lastCall?.[0]).toMatchObject({ fontSize: 17.5, lineSpacing: 2 });
 });
 
 it('prefers defaultLineSpacing while retaining the deprecated lineHeight fallback', async () => {
