@@ -1,12 +1,13 @@
 'use client';
 
-import { useId, useLayoutEffect, useRef, type ReactElement } from 'react';
+import { Fragment, useId, useLayoutEffect, useRef, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { BookmarkIcon } from './icons/bookmark';
 import { ChevronBackwardIcon } from './icons/chevron-backward';
 import { GlobeIcon } from './icons/globe';
 import { XIcon } from './icons/x';
+import { formatVerseNumbers } from '@/lib/verse-share';
 import { cn } from '@/lib/utils';
 import {
   HIGHLIGHT_COLORS,
@@ -57,6 +58,35 @@ type NotesComposerProps = {
     onChange: (color: string, remove: boolean) => void;
   };
 };
+
+// Keep the localized book and version intact, and let the browser break only
+// between verse ranges. The numeric run stays left-to-right in RTL books.
+function EditReference({ selection }: { selection: NoteDraft['selection'] }) {
+  const { reference, chapter, verses } = selection;
+  const numbers = formatVerseNumbers(verses);
+  const passage = `${chapter}:${numbers}`;
+  const start = reference.indexOf(passage);
+  if (!numbers || start < 0) return reference;
+
+  return (
+    <>
+      {reference.slice(0, start)}
+      <bdi dir="ltr">
+        {chapter}:
+        {numbers.split(',').map((range, index, ranges) => (
+          <Fragment key={range}>
+            {index > 0 && <wbr />}
+            <span className="yv:whitespace-nowrap">
+              {range}
+              {index < ranges.length - 1 && ','}
+            </span>
+          </Fragment>
+        ))}
+      </bdi>
+      {reference.slice(start + passage.length)}
+    </>
+  );
+}
 
 export function BibleReaderNotesComposer({
   dialog,
@@ -170,20 +200,19 @@ export function BibleReaderNotesComposer({
     } else void prompt.confirmSavedNoteAction();
   }
 
-  const reference =
-    view === 'edit' ? (
-      <p
-        id={referenceId}
-        dir="auto"
-        className="yv:text-base yv:font-semibold yv:[overflow-wrap:anywhere]"
-      >
-        {selection.reference}
-      </p>
-    ) : (
-      <p id={referenceId} className="yv:text-[13px] yv:font-medium yv:text-muted-foreground">
-        <bdi dir="auto">{selection.reference}</bdi>
-      </p>
-    );
+  const reference = draft?.original ? (
+    <p
+      id={referenceId}
+      dir="auto"
+      className="yv:min-w-0 yv:flex-[1_1_10rem] yv:text-base yv:font-semibold yv:[overflow-wrap:anywhere]"
+    >
+      <EditReference selection={draft.selection} />
+    </p>
+  ) : (
+    <p id={referenceId} className="yv:text-[13px] yv:font-medium yv:text-muted-foreground">
+      <bdi dir="auto">{selection.reference}</bdi>
+    </p>
+  );
   const visibility = draft && (
     <button
       type="button"
@@ -220,7 +249,11 @@ export function BibleReaderNotesComposer({
   const colors = draft && (
     <fieldset
       disabled={saving || controlledColors?.disabled}
-      className="yv:flex yv:flex-wrap yv:gap-2"
+      className={cn(
+        'yv:flex yv:flex-wrap yv:gap-2',
+        view === 'edit' &&
+          'yv:@max-[14rem]:gap-[8px] yv:@max-[14rem]:[&>button]:size-[44px] yv:@max-[14rem]:[&_svg]:size-[28px]',
+      )}
     >
       <legend className="yv:sr-only">{t('highlightColorsAriaLabel')}</legend>
       {HIGHLIGHT_COLORS.map((color) => {
@@ -319,7 +352,7 @@ export function BibleReaderNotesComposer({
         }}
         className={cn(
           'yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:rounded-[24px] yv:overflow-y-auto',
-          view === 'edit' && !confirmation && 'yv:bg-muted',
+          view === 'edit' && !confirmation && 'yv:@container yv:bg-muted',
         )}
       >
         <div
@@ -328,7 +361,7 @@ export function BibleReaderNotesComposer({
             view === 'savedNotes' && 'yv:items-center',
             view === 'edit' &&
               !confirmation &&
-              'yv:items-center yv:[margin-inline:-1.5rem] yv:[margin-block-start:-1.5rem] yv:[border-block-end-width:1px] yv:bg-card yv:px-6 yv:py-4',
+              'yv:items-center yv:[margin-inline:-1.5rem] yv:[margin-block-start:-1.5rem] yv:[border-block-end-width:1px] yv:bg-card yv:px-6 yv:py-4 yv:@max-[14rem]:gap-1 yv:@max-[14rem]:px-2 yv:@max-[14rem]:[&_button]:size-[44px] yv:[overflow-wrap:anywhere]',
           )}
         >
           <div hidden={!!confirmation} className="yv:shrink-0">
@@ -385,7 +418,7 @@ export function BibleReaderNotesComposer({
           <div
             className={
               view === 'edit'
-                ? 'yv:animate-in yv:fade-in-0 yv:motion-safe:slide-in-from-bottom-2 yv:duration-200 yv:ease-out'
+                ? 'yv:@max-[14rem]:-mx-4 yv:animate-in yv:fade-in-0 yv:motion-safe:slide-in-from-bottom-2 yv:duration-200 yv:ease-out'
                 : undefined
             }
           >
@@ -400,11 +433,12 @@ export function BibleReaderNotesComposer({
               <div
                 className={cn(
                   'yv:flex yv:flex-col yv:gap-4',
-                  view === 'edit' && 'yv:rounded-2xl yv:bg-card yv:p-3 yv:sm:p-4',
+                  view === 'edit' &&
+                    'yv:rounded-2xl yv:bg-card yv:p-3 yv:sm:p-4 yv:@max-[14rem]:px-2',
                 )}
               >
                 {view === 'edit' && (
-                  <div className="yv:flex yv:items-center yv:justify-between yv:gap-3">
+                  <div className="yv:flex yv:flex-wrap yv:items-center yv:justify-between yv:gap-3">
                     {reference}
                     {visibility}
                   </div>
