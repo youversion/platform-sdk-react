@@ -686,14 +686,15 @@ function Content() {
     }
   }
 
-  const [viewedNoteVerse, setViewedNoteVerse] = useState<{
+  const [noteList, setNoteList] = useState<{
     scope: string;
-    verse: number;
-    focusTarget: HTMLElement | null;
+    selection: NoteDraft['selection'];
+    focusNoteId?: string;
   } | null>(null);
   const canSaveNotes = verseActions !== 'none' && (!verseActionItems || !!includeSave);
   const notes = useBibleReaderNote({
     reader: scrollContainerRef,
+    listSelection: noteList?.selection,
     enabled: canSaveNotes,
     hostOwnsSignIn: !!onSignInPress,
     persistHighlight: !isHighlightsControlled,
@@ -710,7 +711,7 @@ function Content() {
       ((verseActions !== 'none' && showVerseNumbers && !getVerseIndicator) ||
         canSaveNotes ||
         !!notes.flow ||
-        !!viewedNoteVerse),
+        !!noteList),
   });
   const noteScope = JSON.stringify([
     auth?.userInfo?.userId,
@@ -718,16 +719,21 @@ function Content() {
     versionId,
     chapterReference,
   ]);
-  const notesDraftInChapter =
-    !!notes.flow && scopesEqual(notes.flow.draft.selection, { versionId, book, chapter });
-  const viewedNotes =
-    viewedNoteVerse?.scope === noteScope && renderedReference
-      ? noteIndicators.getSavedNotes([viewedNoteVerse.verse])
-      : [];
+  const draft = notes.flow?.draft;
+  const noteSelection = draft?.selection ?? noteList?.selection;
+  const inChapter = !!noteSelection && scopesEqual(noteSelection, { versionId, book, chapter });
+  const savedNotes = inChapter ? noteIndicators.getSavedNotes(noteSelection.verses) : [];
+  // Back can land on a cached empty list before the refresh has settled.
+  const showList =
+    noteList &&
+    !notes.flow &&
+    noteList.scope === noteScope &&
+    (noteList.focusNoteId
+      ? savedNotes.length > 0 || noteIndicators.savedNotesStatus !== 'ready'
+      : renderedReference && savedNotes.length > 0);
   useLayoutEffect(() => {
-    // A list deletion can enter Edit through authorization without a row click.
-    if (viewedNoteVerse && (notes.flow || viewedNotes.length === 0)) setViewedNoteVerse(null);
-  }, [notes.flow, viewedNoteVerse, viewedNotes.length]);
+    if (noteList && !showList) setNoteList(null);
+  }, [noteList, showList]);
 
   // Color row: controlled mode always shows it (YPE-3705 bypasses HIGHLIGHTS_LIVE).
   // Self-contained needs the live flag AND an auth provider — without a provider
@@ -969,47 +975,43 @@ function Content() {
     const verse = getIndicatorVerse(reference);
     if (verse === null) return;
     if (noteIndicators.getSavedNotes([verse]).length === 0) return;
-    const focusTarget =
+    noteRestoreFocusTargetRef.current =
       readerRef.current?.querySelector<HTMLElement>(
         `.yv-v[v="${verse}"] [data-slot="verse-indicator"]`,
       ) ?? null;
     closeAndClearSelection();
-    if (notes.canCompose) {
-      noteRestoreFocusTargetRef.current = focusTarget;
-      openNoteComposer(buildVerseSelection([verse]), 'history');
-    } else {
-      setViewedNoteVerse({ scope: noteScope, verse, focusTarget });
-    }
+    const passage = buildVerseSelection([verse]);
+    if (notes.canCompose) openNoteComposer(passage, 'history');
+    else setNoteList({ scope: noteScope, selection: passage });
   }
 
   function savedNotesSelection() {
-    const draft = notes.flow?.draft;
-    if (draft) return noteSourceSelection(draft);
-    return viewedNoteVerse ? buildVerseSelection([viewedNoteVerse.verse]) : null;
-  }
-
-  /** The in-chapter selection a saved-note action starts from, or null when it left this chapter. */
-  function prepareSavedNoteAction() {
-    const source = savedNotesSelection();
-    if (!source || !scopesEqual(source, { versionId, book, chapter })) return null;
-    if (!notes.flow) noteRestoreFocusTargetRef.current = viewedNoteVerse?.focusTarget ?? null;
-    return source;
+    const source = draft ? noteSourceSelection(draft) : noteList?.selection;
+    return source && scopesEqual(source, { versionId, book, chapter }) ? source : null;
   }
 
   function handleEditNote({ note, verses }: AttachedNote) {
-    const source = prepareSavedNoteAction();
-    if (!source) return;
-    notes.edit(note, buildVerseSelection(verses), source);
-    setViewedNoteVerse(null);
+    const source = savedNotesSelection();
+    if (source) notes.edit(note, buildVerseSelection(verses), source);
   }
 
   function handleBackFromEdit() {
-    if (notesDraftInChapter) notes.backFromEdit(noteInitialColors);
-    else notes.dismiss('discard');
+    if (!draft?.original) return;
+    if (!inChapter) return notes.dismiss('discard');
+    if (draft.composerSelection) {
+      notes.returnToComposer(noteInitialColors(draft.composerSelection.verses));
+    } else {
+      setNoteList({
+        scope: noteScope,
+        selection: noteSourceSelection(draft),
+        focusNoteId: draft.original.id,
+      });
+      notes.dismiss('discard');
+    }
   }
 
   async function handleDeleteNote({ note, verses }: AttachedNote) {
-    const source = prepareSavedNoteAction();
+    const source = savedNotesSelection();
     if (!source) return 'failed';
     return notes.remove(note, buildVerseSelection(verses), source);
   }
@@ -1192,9 +1194,9 @@ function Content() {
 
   const noteDialog =
     notes.flow?.phase === 'compose' || notes.flow?.phase === 'save'
-      ? { draft: notes.flow.draft }
-      : !notes.flow && viewedNoteVerse && viewedNotes.length > 0
-        ? { listSelection: buildVerseSelection([viewedNoteVerse.verse]) }
+      ? notes.flow
+      : showList
+        ? noteList
         : null;
 
   const chapterLabel = getChapterLabel(bookData, chapter);
@@ -1376,51 +1378,32 @@ function Content() {
 
           {noteDialog && (
             <BibleReaderNotesComposer
-              source={noteDialog}
+              dialog={noteDialog}
               saving={notes.flow?.phase === 'save'}
               failed={notes.flow?.failed ?? false}
               onChange={notes.change}
               controlledColors={
-                isHighlightsControlled && noteDialog.draft
+                isHighlightsControlled && draft
                   ? {
-                      ...selectionColors(
-                        notesDraftInChapter ? noteDialog.draft.selection.verses : [],
-                      ),
-                      disabled: !notesDraftInChapter,
+                      ...selectionColors(inChapter ? draft.selection.verses : []),
+                      disabled: !inChapter,
                       onChange: (color, remove) => {
-                        const selection = notes.flow?.draft.selection;
-                        if (!selection || !scopesEqual(selection, { versionId, book, chapter }))
-                          return;
-                        if (remove) removeHighlight(color, selection.verses);
-                        else applyHighlight(color, selection.verses);
+                        if (!inChapter) return;
+                        if (remove) removeHighlight(color, draft.selection.verses);
+                        else applyHighlight(color, draft.selection.verses);
                       },
                     }
                   : undefined
               }
               onSave={() => void notes.save()}
-              returnView={notes.flow?.returnView}
               onBack={handleBackFromEdit}
-              onDismiss={noteDialog.listSelection ? () => setViewedNoteVerse(null) : notes.dismiss}
+              onDismiss={showList ? () => setNoteList(null) : notes.dismiss}
               onEdit={notes.available ? handleEditNote : undefined}
               onDelete={notes.available ? handleDeleteNote : undefined}
               theme={background}
-              restoreFocusTarget={
-                noteDialog.listSelection
-                  ? (viewedNoteVerse?.focusTarget ?? null)
-                  : noteRestoreFocusTargetRef.current
-              }
-              savedNotesStatus={
-                noteDialog.listSelection || notesDraftInChapter
-                  ? noteIndicators.savedNotesStatus
-                  : 'out-of-chapter'
-              }
-              savedNotes={
-                noteDialog.listSelection
-                  ? viewedNotes
-                  : notesDraftInChapter
-                    ? noteIndicators.getSavedNotes(noteDialog.draft.selection.verses)
-                    : []
-              }
+              restoreFocusTarget={noteRestoreFocusTargetRef.current}
+              savedNotesStatus={inChapter ? noteIndicators.savedNotesStatus : 'unavailable'}
+              savedNotes={savedNotes}
               bookName={bookData?.title ?? book}
             />
           )}

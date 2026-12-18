@@ -18,7 +18,7 @@ type ConfirmationStatus = 'pending' | 'failed' | null;
 
 interface NoteConfirmation {
   confirmation: Confirmation | null;
-  title: string | null;
+  copy: ReturnType<typeof confirmationCopy> | null;
   descriptionId: string;
   contentRef: RefObject<HTMLDivElement | null>;
   cancelRef: RefObject<HTMLButtonElement | null>;
@@ -28,7 +28,7 @@ interface NoteConfirmation {
   confirmSavedNoteAction: () => Promise<void>;
 }
 
-function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind'], keepsDraftText = false) {
+function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind'], keepsDraftText: boolean) {
   switch (kind) {
     case 'discard':
       return {
@@ -52,11 +52,13 @@ function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind'], keepsDra
 }
 
 export function useNoteConfirmation({
+  keepsDraftText,
   onReplace,
   savedNotes,
   onDelete,
   postDeleteFocusRef,
 }: {
+  keepsDraftText: boolean;
   onReplace?: (attachment: AttachedNote) => void;
   savedNotes: readonly AttachedNote[];
   onDelete?: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>;
@@ -136,7 +138,7 @@ export function useNoteConfirmation({
 
   return {
     confirmation,
-    title: confirmation ? confirmationCopy(t, confirmation.kind).title : null,
+    copy: confirmation ? confirmationCopy(t, confirmation.kind, keepsDraftText) : null,
     descriptionId,
     contentRef,
     cancelRef,
@@ -149,17 +151,14 @@ export function useNoteConfirmation({
 
 export function NoteConfirmationActions({
   prompt,
-  keepsDraftText = false,
   onConfirm,
 }: {
   prompt: NoteConfirmation;
-  keepsDraftText?: boolean;
   onConfirm: () => void;
 }): ReactElement | null {
   const { t } = useTranslation(undefined, { i18n });
-  const { confirmation, descriptionId, cancelRef, status, cancel } = prompt;
-  if (!confirmation) return null;
-  const copy = confirmationCopy(t, confirmation.kind, keepsDraftText);
+  const { copy, descriptionId, cancelRef, status, cancel } = prompt;
+  if (!copy) return null;
   return (
     <div className="yv:flex yv:flex-col yv:gap-4" aria-busy={status === 'pending'}>
       <DialogDescription

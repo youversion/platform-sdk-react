@@ -657,6 +657,23 @@ const editableRangeNote = {
   tags: ['study'],
 };
 
+async function openVerseTwoNotes(root: ShadowRoot) {
+  const marker = await within(await readerVerse(root, 2)).findByRole('button', { name: 'Notes 2' });
+  await userEvent.click(marker);
+  const overlays = await readerOverlays(root);
+  const dialog = await overlays.findByRole('dialog', { name: 'John 1:2' });
+  return { marker, overlays, dialog, list: within(dialog) };
+}
+
+function setNotesScope(scope: string) {
+  YouVersionPlatformConfiguration.saveAuthData(
+    'notes-story-token',
+    'notes-story-refresh',
+    new Date('2100-01-01'),
+    { userId: 'notes-story-user', scope },
+  );
+}
+
 export const EditsSavedNote: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
@@ -803,10 +820,8 @@ export const EditsSavedNote: Story = {
     const confirmDiscard = within(await overlays.findByRole('dialog', { name: 'Discard note?' }));
     await userEvent.click(confirmDiscard.getByRole('button', { name: english.cancel }));
     await waitFor(() => expect(root.activeElement).toBe(closeEdit));
-    const usedNativeEscape = await verifyNativeBrowserKey('{Escape}', async () => {
-      await overlays.findByRole('dialog', { name: 'Discard note?' });
-    });
-    if (!usedNativeEscape) await userEvent.keyboard('{Escape}');
+    await pressEscape();
+    await overlays.findByRole('dialog', { name: 'Discard note?' });
     await userEvent.click(confirmDiscard.getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
     await expect(updates).toHaveLength(2);
@@ -853,14 +868,9 @@ export const ClosesAfterReturningFromDeleteAuthorization: Story = {
   parameters: readOnlyNotesSession(singleNote, rangeNote),
   play: withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
-    const marker = await within(await readerVerse(root, 2)).findByRole('button', {
-      name: 'Notes 2',
-    });
+    const { marker, overlays, list } = await openVerseTwoNotes(root);
     const signIn = stayOnAuthorizationHandoff();
     try {
-      await userEvent.click(marker);
-      const overlays = await readerOverlays(root);
-      const list = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
       const card = within(list.getByRole('article', { name: editRangeNoteName }));
       await userEvent.click(card.getByRole('button', { name: /^Delete\b/ }));
       const confirmation = within(
@@ -965,12 +975,7 @@ export const ReturnsToSavedNotesAndDeletesFromTheList: Story = {
       }),
     );
     const root = await waitForShadowRoot(canvasElement);
-    const marker = await within(await readerVerse(root, 2)).findByRole('button', {
-      name: 'Notes 2',
-    });
-    await userEvent.click(marker);
-    const overlays = await readerOverlays(root);
-    const source = await overlays.findByRole('dialog', { name: 'John 1:2' });
+    const { marker, overlays, dialog: source } = await openVerseTwoNotes(root);
     await expect(within(source).queryByRole('textbox')).toBeNull();
     await userEvent.click(within(source).getByRole('button', { name: editRangeNoteName }));
     const edit = await overlays.findByRole('dialog', { name: english.notesEdit });
@@ -991,12 +996,7 @@ export const ReturnsToSavedNotesAndDeletesFromTheList: Story = {
       expect(root.activeElement).toBe(history.getByRole('button', { name: editRangeNoteName })),
     );
     // Grant write access after returning to the list-only view.
-    YouVersionPlatformConfiguration.saveAuthData(
-      'notes-story-token',
-      'notes-story-refresh',
-      new Date('2100-01-01'),
-      { userId: 'notes-story-user', scope: 'profile read_notes write_notes' },
-    );
+    setNotesScope('profile read_notes write_notes');
 
     // Force overflow even on tall screens so restoring the deleted card's
     // scroll position would leave Close outside the visible dialog.
@@ -1038,12 +1038,7 @@ export const RevokingReadCancelsReplaceAndKeepsDraft: Story = {
     await userEvent.click(await composer.findByRole('button', { name: editRangeNoteName }));
     await overlays.findByRole('dialog', { name: english.notesReplaceTitle });
 
-    YouVersionPlatformConfiguration.saveAuthData(
-      'notes-story-token',
-      'notes-story-refresh',
-      new Date('2100-01-01'),
-      { userId: 'notes-story-user', scope: 'profile write_notes' },
-    );
+    setNotesScope('profile write_notes');
     await waitFor(() =>
       expect(overlays.queryByRole('dialog', { name: english.notesReplaceTitle })).toBeNull(),
     );
@@ -1057,24 +1052,12 @@ export const RevokingReadCancelsReplaceAndKeepsDraft: Story = {
 function playRevokeReadDuringDelete(stage: 'confirmation' | 'request'): Play {
   return withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
-    const marker = await within(await readerVerse(root, 2)).findByRole('button', {
-      name: 'Notes 2',
-    });
-    await userEvent.click(marker);
-    const overlays = await readerOverlays(root);
-    const list = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+    const { marker, overlays, list } = await openVerseTwoNotes(root);
     await userEvent.click(list.getByRole('button', { name: editRangeNoteName }));
     await userEvent.click(await overlays.findByRole('button', { name: english.back }));
     const otherNote = within(await list.findByRole('article', { name: /John 1:2$/ }));
     await userEvent.click(otherNote.getByRole('button', { name: /^Delete\b/ }));
     const prompt = await overlays.findByRole('dialog', { name: english.notesDeleteTitle });
-    const setScope = (scope: string) =>
-      YouVersionPlatformConfiguration.saveAuthData(
-        'notes-story-token',
-        'notes-story-refresh',
-        new Date('2100-01-01'),
-        { userId: 'notes-story-user', scope },
-      );
     const started = deferred<void>();
     const release = deferred<void>();
     const signIn =
@@ -1083,7 +1066,7 @@ function playRevokeReadDuringDelete(stage: 'confirmation' | 'request'): Play {
         : undefined;
     try {
       if (stage === 'request') {
-        setScope('profile read_notes write_notes');
+        setNotesScope('profile read_notes write_notes');
         getWorker().use(
           http.delete('*/v1/notes/single', async () => {
             started.resolve();
@@ -1094,7 +1077,7 @@ function playRevokeReadDuringDelete(stage: 'confirmation' | 'request'): Play {
         await userEvent.click(within(prompt).getByRole('button', { name: english.notesDelete }));
         await started.promise;
       }
-      setScope('profile');
+      setNotesScope('profile');
       await waitFor(() => expect(marker).not.toBeInTheDocument());
       release.resolve();
       await waitFor(() =>
@@ -1316,12 +1299,7 @@ export const RetriesDeleteAndKeepsDrafts: Story = {
     const root = await waitForShadowRoot(canvasElement);
     const painted = await readerVerse(root, 1);
     await waitFor(() => expect(getBackgroundColorChannels(painted)).toEqual([255, 236, 91, 255]));
-    const marker = await within(await readerVerse(root, 2)).findByRole('button', {
-      name: 'Notes 2',
-    });
-    await userEvent.click(marker);
-    const overlays = await readerOverlays(root);
-    const notesDialog = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+    const { overlays, list: notesDialog } = await openVerseTwoNotes(root);
     const editor = notesDialog.getByRole<HTMLTextAreaElement>('textbox');
     await fillEditor(editor, 'Keep my draft');
     const editRange = notesDialog.getByRole('button', {
@@ -1421,7 +1399,7 @@ export const SavedNoteCards: Story = {
     <>
       <YvComponentStyles />
       <BibleReaderNotesComposer
-        source={{ listSelection: { reference: 'Romans 5:2', chapter: '5' } }}
+        dialog={{ selection: { reference: 'Romans 5:2', chapter: '5' } }}
         saving={false}
         failed={false}
         onChange={fn()}
@@ -1457,7 +1435,7 @@ function SavedNotesComposerPreview({
     <>
       <YvComponentStyles />
       <BibleReaderNotesComposer
-        source={{ draft }}
+        dialog={{ draft }}
         onChange={(fields) => setDraft((current) => ({ ...current, ...fields }))}
         onSave={fn()}
         onBack={fn()}
@@ -2287,12 +2265,7 @@ export const NotesFollowChapterVersionAccountAndAccess: Story = {
     await expect(ids()).toBeEmptyDOMElement();
     await expect(within(await readerVerse(root, 16)).queryByRole('button')).toBeNull();
     status = 200;
-    YouVersionPlatformConfiguration.saveAuthData(
-      'notes-story-token',
-      'notes-story-refresh',
-      new Date('2100-01-01'),
-      { userId: 'notes-story-user', scope: 'profile read_notes' },
-    );
+    setNotesScope('profile read_notes');
     await waitFor(() => expect(ids()).toHaveTextContent('note-1-3-16'));
 
     // Account changes and revocation must also clear Notes while the reader is hidden.
@@ -2652,18 +2625,8 @@ export const ReadOnlyAfterWritePermissionLoss: Story = {
   play: withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
     await within(await readerVerse(root, 2)).findByRole('button', { name: 'Notes 2' });
-    YouVersionPlatformConfiguration.saveAuthData(
-      'notes-story-token',
-      'notes-story-refresh',
-      new Date('2100-01-01'),
-      { userId: 'notes-story-user', scope: 'profile read_notes' },
-    );
-    const marker = await within(await readerVerse(root, 2)).findByRole('button', {
-      name: 'Notes 2',
-    });
-    await userEvent.click(marker);
-    const overlays = await readerOverlays(root);
-    const notesDialog = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+    setNotesScope('profile read_notes');
+    const { marker, overlays, list: notesDialog } = await openVerseTwoNotes(root);
     await waitFor(
       async () => await expect(notesDialog.getByText(singleNote.content)).toBeVisible(),
     );
@@ -2682,15 +2645,7 @@ export const ReadOnlyAfterWritePermissionLoss: Story = {
 export const HostSignInKeepsSavedNotesReadOnly: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
-  parameters: {
-    msw: {
-      handlers: [
-        http.post('*/auth/token', () => tokenResponse('profile read_notes')),
-        http.get('*/v1/notes', () => HttpResponse.json({ data: [singleNote] })),
-        ...writableSession.msw.handlers,
-      ],
-    },
-  },
+  parameters: readOnlyNotesSession(singleNote),
   render: () => (
     <div className="yv:h-screen">
       <BibleReader.Root
@@ -2705,12 +2660,7 @@ export const HostSignInKeepsSavedNotesReadOnly: Story = {
   ),
   play: withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
-    const marker = await within(await readerVerse(root, 2)).findByRole('button', {
-      name: 'Notes 2',
-    });
-    await userEvent.click(marker);
-    const overlays = await readerOverlays(root);
-    const notesDialog = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+    const { list: notesDialog } = await openVerseTwoNotes(root);
     const note = within(notesDialog.getByRole('article', { name: /John 1:2$/ }));
     await waitFor(() => expect(note.getByText(singleNote.content)).toBeVisible());
     await expect(within(note.getByRole('heading')).queryByRole('button')).toBeNull();
@@ -3355,12 +3305,7 @@ export const RefreshDisplayedChapterAfterNavigation: Story = {
 function playChapterChange(view: 'edit' | 'list'): Play {
   return withWritableSession(async ({ canvasElement, loaded }) => {
     const root = await waitForShadowRoot(canvasElement);
-    const marker = await within(await readerVerse(root, 2)).findByRole('button', {
-      name: 'Notes 2',
-    });
-    await userEvent.click(marker);
-    const overlays = await readerOverlays(root);
-    const list = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+    const { overlays, list } = await openVerseTwoNotes(root);
     await userEvent.click(list.getByRole('button', { name: editRangeNoteName }));
     const edit = within(await overlays.findByRole('dialog', { name: english.notesEdit }));
     if (view === 'list') {
@@ -3465,11 +3410,7 @@ export const CancelRetainsDraftAcrossNavigation: Story = {
 
     navigation.request({ versionId: 111, passageId: 'JHN.1' });
     await waitFor(() => expect(renderedPassage()).toHaveTextContent('The Word Became Flesh'));
-    const marker = await within(await readerVerse(root, 2)).findByRole('button', {
-      name: 'Notes 2',
-    });
-    await userEvent.click(marker);
-    const history = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+    const { list: history } = await openVerseTwoNotes(root);
     await userEvent.click(history.getByRole('button', { name: editRangeNoteName }));
     const saved = within(await overlays.findByRole('dialog', { name: english.notesEdit }));
     await expect(saved.getByRole('textbox')).toHaveValue(rangeNote.content);
@@ -3753,6 +3694,20 @@ function ReloadableReader() {
   );
 }
 
+function delayedRangeNote() {
+  const started = deferred<void>();
+  const release = deferred<void>();
+  return {
+    started: started.promise,
+    release: release.resolve,
+    handler: http.get('*/v1/notes', async () => {
+      started.resolve();
+      await release.promise;
+      return HttpResponse.json({ data: [rangeNote] });
+    }),
+  };
+}
+
 function playDelayedComposerReturn(startTyping: boolean): Play {
   return withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
@@ -3760,8 +3715,7 @@ function playDelayedComposerReturn(startTyping: boolean): Play {
     getWorker().use(http.post('*/auth/token', () => tokenResponse('profile read_notes')));
     await YouVersionAPIUsers.refreshTokens();
     const signIn = stayOnAuthorizationHandoff();
-    const started = deferred<void>();
-    const release = deferred<void>();
+    const reload = delayedRangeNote();
     try {
       await userEvent.click(editor.getByRole('button', { name: english.notesDelete }));
       const confirmation = await overlays.findByRole('dialog', { name: english.notesDeleteTitle });
@@ -3770,13 +3724,7 @@ function playDelayedComposerReturn(startTyping: boolean): Play {
         within(confirmation).getByRole('button', { name: english.notesDelete }),
       );
       await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
-      getWorker().use(
-        http.get('*/v1/notes', async () => {
-          started.resolve();
-          await release.promise;
-          return HttpResponse.json({ data: [rangeNote] });
-        }),
-      );
+      getWorker().use(reload.handler);
       await userEvent.click(
         within(canvasElement).getByRole('button', { name: 'Return from sign-in' }),
       );
@@ -3784,7 +3732,7 @@ function playDelayedComposerReturn(startTyping: boolean): Play {
       const returned = await waitForShadowRoot(canvasElement);
       const dialogs = await readerOverlays(returned);
       const edit = within(await dialogs.findByRole('dialog', { name: english.notesEdit }));
-      await started.promise;
+      await reload.started;
       await expect(edit.getByRole('button', { name: english.notesDelete })).toBeDisabled();
       await userEvent.click(edit.getByRole('button', { name: english.back }));
       const composer = within(await dialogs.findByRole('dialog', { name: 'John 1:2' }));
@@ -3792,12 +3740,12 @@ function playDelayedComposerReturn(startTyping: boolean): Play {
       await expect(composer.queryByRole('article')).toBeNull();
       await expect(returned.activeElement).toBe(textbox);
       if (startTyping) await fillEditor(textbox, 'A new thought');
-      release.resolve();
+      reload.release();
       const note = await composer.findByRole('button', { name: editRangeNoteName });
       await waitFor(() => expect(returned.activeElement).toBe(startTyping ? textbox : note));
       if (startTyping) await expect(textbox).toHaveValue('A new thought');
     } finally {
-      release.resolve();
+      reload.release();
       signIn.mockRestore();
     }
   });
@@ -3825,8 +3773,7 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
   play: withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
     const creates: NoteRequest[] = [];
-    const notesReloadStarted = deferred<void>();
-    const releaseNotesReload = deferred<void>();
+    const reload = delayedRangeNote();
     let deletes = 0;
     getWorker().use(
       http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote] })),
@@ -3850,11 +3797,7 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
 
     getWorker().use(http.post('*/auth/token', () => tokenResponse('profile read_notes')));
     await YouVersionAPIUsers.refreshTokens();
-    const marker = await within(await readerVerse(root, 2)).findByRole('button', {
-      name: 'Notes 2',
-    });
-    await userEvent.click(marker);
-    const notesDialog = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+    const { list: notesDialog } = await openVerseTwoNotes(root);
     await expect(notesDialog.queryByRole('textbox')).toBeNull();
     await userEvent.click(notesDialog.getByRole('button', { name: /^Delete\b/ }));
     const confirmationDialog = await overlays.findByRole('dialog', {
@@ -3899,11 +3842,7 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
       await waitFor(() => expect(readOnlyOverlays.queryByRole('dialog')).toBeNull());
       getWorker().use(
         http.post('*/auth/token', () => tokenResponse('profile read_notes write_notes')),
-        http.get('*/v1/notes', async () => {
-          notesReloadStarted.resolve();
-          await releaseNotesReload.promise;
-          return HttpResponse.json({ data: [rangeNote] });
-        }),
+        reload.handler,
       );
       await userEvent.click(returnFromSignIn);
       await waitForReaderPage(canvasElement, 2);
@@ -3911,7 +3850,7 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
       const remountedOverlays = await readerOverlays(remountedRoot);
       const editDialog = await remountedOverlays.findByRole('dialog', { name: english.notesEdit });
       await expect(deletes).toBe(0);
-      await notesReloadStarted.promise;
+      await reload.started;
       await waitFor(() =>
         expect(remountedRoot.activeElement).toBe(within(editDialog).getByRole('textbox')),
       );
@@ -3926,7 +3865,7 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
           returnedNotes.getByRole('button', { name: english.close }),
         ),
       );
-      releaseNotesReload.resolve();
+      reload.release();
       const restoredNote = await returnedNotes.findByRole('button', { name: editRangeNoteName });
       await waitFor(() => expect(remountedRoot.activeElement).toBe(restoredNote));
       await userEvent.click(returnedNotes.getByRole('button', { name: english.close }));
@@ -3940,7 +3879,7 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
       await expect(creates).toHaveLength(2);
       await expect(creates[1]).toEqual(creates[0]);
     } finally {
-      releaseNotesReload.resolve();
+      reload.release();
       signIn.mockRestore();
     }
   }),

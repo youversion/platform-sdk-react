@@ -29,19 +29,18 @@ import {
   type DeleteNoteOutcome,
   type NoteDraft,
   type NoteDraftFields,
-  type NoteReturnView,
 } from './use-bible-reader-note';
 import type { AttachedNote, SavedNotesStatus } from './use-bible-note-indicators';
 
 type NotesComposerProps = {
-  source:
+  dialog: { focusNoteId?: string } & (
     | { draft: NoteDraft }
-    | { listSelection: Pick<NoteDraft['selection'], 'reference' | 'chapter'> };
+    | { selection: Pick<NoteDraft['selection'], 'reference' | 'chapter'> }
+  );
   saving: boolean;
   failed: boolean;
   onChange: (fields: Partial<NoteDraftFields>) => void;
   onSave: () => void;
-  returnView?: NoteReturnView;
   onBack: () => void;
   onDismiss: (intent: 'cancel' | 'discard') => void;
   onEdit?: (attachment: AttachedNote) => void;
@@ -49,7 +48,7 @@ type NotesComposerProps = {
   theme: 'light' | 'dark';
   restoreFocusTarget: HTMLElement | null;
   savedNotes: AttachedNote[];
-  savedNotesStatus: SavedNotesStatus | 'out-of-chapter';
+  savedNotesStatus: SavedNotesStatus;
   bookName: string;
   controlledColors?: {
     colors: string[];
@@ -60,12 +59,11 @@ type NotesComposerProps = {
 };
 
 export function BibleReaderNotesComposer({
-  source,
+  dialog,
   saving,
   failed,
   onChange,
   onSave,
-  returnView,
   onBack,
   onDismiss,
   onEdit,
@@ -83,28 +81,26 @@ export function BibleReaderNotesComposer({
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const savedNoteEditButtonRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const isWaitingForSavedNoteFocus = useRef(false);
-  const dismissRef = useRef(onDismiss);
-  const draft = 'draft' in source ? source.draft : undefined;
-  const selection = 'listSelection' in source ? source.listSelection : source.draft.selection;
+  const pendingFocus = useRef<HTMLElement | null>(null);
+  const { focusNoteId } = dialog;
+  const draft = 'draft' in dialog ? dialog.draft : undefined;
+  const selection = 'draft' in dialog ? dialog.draft.selection : dialog.selection;
   const originalId = draft?.original?.id;
-  const view =
-    !draft || returnView?.view === 'history'
-      ? 'savedNotes'
-      : originalId !== undefined
-        ? 'edit'
-        : 'create';
+  const view = !draft ? 'savedNotes' : draft.original ? 'edit' : 'create';
+  const fallbackRef = view === 'savedNotes' ? closeRef : editorRef;
+  const hasDraftChanges = !!draft && hasNoteDraftChanges(draft);
   const prompt = useNoteConfirmation({
+    keepsDraftText: !!draft?.text && hasDraftChanges,
     onReplace: onEdit,
     savedNotes,
     onDelete,
     postDeleteFocusRef: view === 'savedNotes' ? closeRef : undefined,
   });
   const { confirmation, contentRef } = prompt;
-  const hasDraftChanges = !!draft && hasNoteDraftChanges(draft);
   const shouldConfirmDiscard = hasDraftChanges || draft?.uncertainUpdate !== undefined;
   const canSave = draft && canSaveNoteDraft(draft);
-  const activeDraft = useRef({ requestId: draft?.requestId, view });
+  const requestId = draft?.requestId;
+  const activeDraft = useRef({ requestId, view });
   const editedNote =
     onDelete && view === 'edit' ? savedNotes.find(({ note }) => note.id === originalId) : undefined;
   const showInheritedColors =
@@ -130,41 +126,24 @@ export function BibleReaderNotesComposer({
   useLayoutEffect(() => {
     if (confirmation) return;
     const previous = activeDraft.current;
-    if (previous.requestId === draft?.requestId && previous.view === view) return;
-    activeDraft.current = { requestId: draft?.requestId, view };
-    if (contentRef.current) contentRef.current.scrollTop = 0;
-    if (editorRef.current) editorRef.current.scrollTop = 0;
-    if (!returnView) editorRef.current?.focus({ preventScroll: true });
-  }, [confirmation, contentRef, draft?.requestId, view, returnView]);
-
-  useLayoutEffect(() => {
-    dismissRef.current = onDismiss;
-  }, [onDismiss]);
-
-  useLayoutEffect(() => {
-    isWaitingForSavedNoteFocus.current = !!returnView && !savedNoteEditButtonRef.current;
-    if (!returnView) return;
-    const fallback = view === 'savedNotes' ? closeRef.current : editorRef.current;
-    (savedNoteEditButtonRef.current ?? fallback)?.focus();
-  }, [view, returnView]);
-
-  useLayoutEffect(() => {
-    if (confirmation) return;
-    if (
-      view === 'savedNotes' &&
-      (savedNotesStatus === 'out-of-chapter' ||
-        (savedNotesStatus === 'ready' && savedNotes.length === 0))
-    ) {
-      dismissRef.current('cancel');
-    } else if (savedNotesStatus === 'ready' && isWaitingForSavedNoteFocus.current) {
-      isWaitingForSavedNoteFocus.current = false;
-      const fallback = view === 'savedNotes' ? closeRef.current : editorRef.current;
-      if (fallback?.matches(':focus')) savedNoteEditButtonRef.current?.focus();
+    const target = savedNoteEditButtonRef.current;
+    if (previous.requestId !== requestId || previous.view !== view) {
+      activeDraft.current = { requestId, view };
+      if (contentRef.current) contentRef.current.scrollTop = 0;
+      if (editorRef.current) editorRef.current.scrollTop = 0;
+      const fallback = fallbackRef.current;
+      pendingFocus.current =
+        focusNoteId && !target && savedNotesStatus !== 'ready' ? fallback : null;
+      (target ?? fallback)?.focus({ preventScroll: !focusNoteId });
+    } else if (pendingFocus.current && savedNotesStatus === 'ready') {
+      // Never steal focus after the reader moved on or started typing.
+      if (pendingFocus.current.matches(':focus')) target?.focus();
+      pendingFocus.current = null;
     }
-  }, [confirmation, view, savedNotes.length, savedNotesStatus, returnView]);
+  }, [confirmation, contentRef, requestId, view, focusNoteId, savedNotesStatus, fallbackRef]);
 
   function cancelPendingFocus() {
-    isWaitingForSavedNoteFocus.current = false;
+    pendingFocus.current = null;
   }
 
   function requestDismiss(action: NoteDismissAction) {
@@ -335,9 +314,7 @@ export function BibleReaderNotesComposer({
           event.preventDefault();
           const target = confirmation
             ? prompt.cancelRef.current
-            : view === 'savedNotes'
-              ? (savedNoteEditButtonRef.current ?? closeRef.current)
-              : editorRef.current;
+            : (savedNoteEditButtonRef.current ?? fallbackRef.current);
           target?.focus({ preventScroll: true });
         }}
         className={cn(
@@ -373,7 +350,7 @@ export function BibleReaderNotesComposer({
           </div>
           <div className="yv:min-w-0 yv:flex-1">
             <DialogTitle dir="auto" className="yv:text-base yv:font-semibold">
-              {prompt.title ??
+              {prompt.copy?.title ??
                 (view === 'savedNotes' ? (
                   <bdi dir="auto">{selection.reference}</bdi>
                 ) : view === 'edit' ? (
@@ -510,17 +487,13 @@ export function BibleReaderNotesComposer({
               }
               busy={saving}
               editButtonFocusTarget={
-                returnView ? { id: returnView.noteId, ref: savedNoteEditButtonRef } : undefined
+                focusNoteId ? { id: focusNoteId, ref: savedNoteEditButtonRef } : undefined
               }
             />
           </div>
         )}
 
-        <NoteConfirmationActions
-          prompt={prompt}
-          keepsDraftText={!!draft?.text && hasDraftChanges}
-          onConfirm={confirm}
-        />
+        <NoteConfirmationActions prompt={prompt} onConfirm={confirm} />
       </DialogContent>
     </Dialog>
   );
