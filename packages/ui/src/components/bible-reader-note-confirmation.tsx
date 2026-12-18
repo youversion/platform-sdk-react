@@ -169,7 +169,7 @@ export function NoteConfirmationActions({
         {copy.message}
       </DialogDescription>
       {status === 'failed' && (
-        <p dir="auto" role="alert" className="yv:text-sm yv:text-destructive">
+        <p dir="auto" role="alert" className="yv:text-sm yv:text-destructive-label">
           {t('generic.requestErrorBody')}
         </p>
       )}

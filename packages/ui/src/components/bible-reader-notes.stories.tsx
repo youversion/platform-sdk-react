@@ -23,6 +23,7 @@ import english from '@/i18n/locales/en.json';
 import { globalHandlers } from '@/test/mocks/handlers';
 import { YvComponentStyles } from '@/lib/yv-styles-components';
 import { ReuseShadowBoundary } from '@/lib/shadow-isolation';
+import { mockBooks } from '@/test/mock-data/books';
 import mockPassages from '@/test/mock-data/passages.json';
 import {
   getBackgroundColorChannels,
@@ -774,7 +775,10 @@ export const EditsSavedNote: Story = {
     await fillEditor(editor, 'Updated note text');
     await userEvent.click(savedColor);
     await userEvent.click(save);
-    await expect(await composer.findByRole('alert')).toBeVisible();
+    const saveError = await composer.findByRole('alert');
+    await expect(saveError).toBeVisible();
+    const deleteButton = composer.getByRole('button', { name: english.notesDelete });
+    await expect(getComputedStyle(saveError).color).toBe(getComputedStyle(deleteButton).color);
     await expect(editor).toHaveValue('Updated note text');
     await userEvent.click(savedColor);
     await fillEditor(editor, rangeNote.content);
@@ -861,6 +865,32 @@ function readOnlyNotesSession(...notes: object[]) {
     },
   };
 }
+
+export const UpdatesOpenListWhenBooksLoad: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: readOnlyNotesSession(singleNote),
+  beforeEach: ({ loaded }) => {
+    const books = deferred<void>();
+    loaded.releaseBooks = books.resolve;
+    getWorker().use(
+      http.get('*/v1/bibles/111/books', async () => {
+        await books.promise;
+        return HttpResponse.json(mockBooks);
+      }),
+    );
+    return () => books.resolve();
+  },
+  play: withWritableSession(async ({ canvasElement, loaded }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    await userEvent.click(
+      await within(await readerVerse(root, 2)).findByRole('button', { name: 'Notes 2' }),
+    );
+    const dialog = await (await readerOverlays(root)).findByRole('dialog', { name: 'JHN 1:2' });
+    loaded.releaseBooks();
+    await waitFor(() => expect(dialog).toHaveAccessibleName('John 1:2'));
+  }),
+};
 
 export const ClosesAfterReturningFromDeleteAuthorization: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
@@ -1049,7 +1079,7 @@ export const RevokingReadCancelsReplaceAndKeepsDraft: Story = {
   }),
 };
 
-function playRevokeReadDuringDelete(stage: 'confirmation' | 'request'): Play {
+function playRevokeReadDuringDelete(stage: 'confirmation' | 'request' | 'regrant'): Play {
   return withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
     const { marker, overlays, list } = await openVerseTwoNotes(root);
@@ -1061,11 +1091,11 @@ function playRevokeReadDuringDelete(stage: 'confirmation' | 'request'): Play {
     const started = deferred<void>();
     const release = deferred<void>();
     const signIn =
-      stage === 'request'
+      stage !== 'confirmation'
         ? spyOn(YouVersionAPIUsers, 'signIn').mockRejectedValue(new Error('OAuth unavailable'))
         : undefined;
     try {
-      if (stage === 'request') {
+      if (stage !== 'confirmation') {
         setNotesScope('profile read_notes write_notes');
         getWorker().use(
           http.delete('*/v1/notes/single', async () => {
@@ -1079,12 +1109,19 @@ function playRevokeReadDuringDelete(stage: 'confirmation' | 'request'): Play {
       }
       setNotesScope('profile');
       await waitFor(() => expect(marker).not.toBeInTheDocument());
+      if (stage === 'regrant') {
+        getWorker().use(http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote] })));
+        setNotesScope('profile read_notes write_notes');
+        await within(await readerVerse(root, 2)).findByRole('button', { name: 'Notes 2' });
+      }
       release.resolve();
       await waitFor(() =>
         expect(overlays.queryByRole('dialog', { name: english.notesDeleteTitle })).toBeNull(),
       );
       if (signIn) await expect(signIn).not.toHaveBeenCalled();
-      await expect(list.getByRole('alert')).toBeVisible();
+      if (stage === 'regrant')
+        await expect(list.getByRole('article', { name: editRangeNoteName })).toBeVisible();
+      else await expect(list.getByRole('alert')).toBeVisible();
       await expect(list.queryByRole('textbox')).toBeNull();
       await expect(list.queryByText(singleNote.content)).toBeNull();
     } finally {
@@ -1105,6 +1142,12 @@ export const RevokingReadDuringDeletePreventsAuthorization: Story = {
   ...RevokingReadCancelsDeleteConfirmation,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   play: playRevokeReadDuringDelete('request'),
+};
+
+export const RegrantDuringDeleteIgnoresStaleDenial: Story = {
+  ...RevokingReadCancelsDeleteConfirmation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: playRevokeReadDuringDelete('regrant'),
 };
 
 const savedRangeNoteSession = sessionWithNotes(rangeNote);
@@ -3298,6 +3341,67 @@ export const RefreshDisplayedChapterAfterNavigation: Story = {
     } finally {
       releaseNote.resolve();
       releaseFirstRead.resolve();
+    }
+  }),
+};
+
+export const InheritsDestinationHighlightOnBack: Story = {
+  ...RefreshDisplayedChapterAfterNavigation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  parameters: {
+    msw: {
+      handlers: [
+        http.get('*/v1/highlights', ({ request }) =>
+          new URL(request.url).searchParams.get('passage_id') === 'JHN.3'
+            ? highlightPage({ ...green, passage_id: 'JHN.3.2' })
+            : highlightPage({ ...yellow, passage_id: 'JHN.1.2' }),
+        ),
+        ...sessionWithNotes(rangeNote).msw.handlers,
+      ],
+    },
+  },
+  play: withWritableSession(async ({ canvasElement, loaded }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const nav = storyNavigation.parse(loaded.hostNavigation);
+    const held = deferred<void>();
+    const release = deferred<void>();
+    const post = deferred<NoteRequest>();
+    const expectVerseColor = (rgba: number[]) =>
+      waitFor(async () =>
+        expect(getBackgroundColorChannels(await readerVerse(root, 2))).toEqual(rgba),
+      );
+    getWorker().use(
+      http.get('*/v1/bibles/111/passages/JHN.1.2', async () => {
+        held.resolve();
+        await release.promise;
+        return HttpResponse.json(mockPassages['JHN.1']);
+      }),
+      http.post<never, NoteRequest>('*/v1/notes', async ({ request }) => {
+        const body = await request.json();
+        post.resolve(body);
+        return noteResponse(body);
+      }),
+    );
+    const yellowPaint = [255, 236, 91, 255];
+    await expectVerseColor(yellowPaint);
+    const { overlays, editor } = await editRangeNoteFromVerseTwo(root);
+    nav.request({ versionId: 111, passageId: 'JHN.3' });
+    await expectVerseColor([180, 255, 193, 255]);
+    nav.request({ versionId: 111, passageId: 'JHN.1.2' });
+    try {
+      await held.promise;
+      await userEvent.click(editor.getByRole('button', { name: english.back }));
+      const create = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+      release.resolve();
+      await expectVerseColor(yellowPaint);
+      await fillEditor(create.getByRole('textbox'), 'Text only');
+      await userEvent.click(create.getByRole('button', { name: english.notesSave }));
+      await expect(await post.promise).toMatchObject({
+        passage: { passage_id: 'JHN.1.2' },
+        color: yellow.color,
+      });
+    } finally {
+      release.resolve();
     }
   }),
 };

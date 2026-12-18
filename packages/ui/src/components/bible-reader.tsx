@@ -648,6 +648,7 @@ function Content() {
 
   const {
     highlightedVerses,
+    noteHighlightColors,
     highlightsInteractive,
     apply: applyHighlight,
     remove: removeHighlight,
@@ -695,6 +696,7 @@ function Content() {
   const notes = useBibleReaderNote({
     reader: scrollContainerRef,
     listSelection: noteList?.selection,
+    getSavedNote,
     enabled: canSaveNotes,
     hostOwnsSignIn: !!onSignInPress,
     persistHighlight: !isHighlightsControlled,
@@ -843,6 +845,17 @@ function Content() {
     };
   }, [highlightRedirectPending, permissionDialogOpen, signInDialogOpen]);
 
+  function selectionReference(verses: number[]) {
+    return verses.length === 0
+      ? ''
+      : buildVerseReference({
+          bookName: bookData?.title ?? book,
+          chapter,
+          verses,
+          versionAbbreviation: '',
+        });
+  }
+
   /** Builds the serializable selection payload (verses ascending, de-duped). */
   function buildVerseSelection(verses: number[]): BibleReaderVerseSelection {
     const sorted = [...new Set(verses)].sort((a, b) => a - b);
@@ -854,15 +867,7 @@ function Content() {
       passageIds: sorted.map((verse) => `${book}.${chapter}.${verse}`),
       // The label a host renders over its own verse-action UI. No version
       // abbreviation here — that belongs to copied text, not to a title.
-      reference:
-        sorted.length === 0
-          ? ''
-          : buildVerseReference({
-              bookName: bookData?.title ?? book,
-              chapter,
-              verses: sorted,
-              versionAbbreviation: '',
-            }),
+      reference: selectionReference(sorted),
       shareData: sorted.length === 0 ? null : buildSelectionShareData(sorted),
     };
   }
@@ -936,7 +941,7 @@ function Content() {
 
   const noteRestoreFocusTargetRef = useRef<HTMLElement | null>(null);
   function selectionColors(verses: readonly number[]) {
-    const values = verses.map((verse) => highlightedVerses[verse] ?? null);
+    const values = verses.map((verse) => noteHighlightColors[verse] ?? null);
     const first = values[0] ?? null;
     return {
       uniformColor: values.every((color) => color === first) ? first : null,
@@ -983,6 +988,10 @@ function Content() {
     const passage = buildVerseSelection([verse]);
     if (notes.canCompose) openNoteComposer(passage, 'history');
     else setNoteList({ scope: noteScope, selection: passage });
+  }
+
+  function getSavedNote(id: string) {
+    return savedNotes.find(({ note }) => note.id === id)?.note;
   }
 
   function savedNotesSelection() {
@@ -1196,7 +1205,10 @@ function Content() {
     notes.flow?.phase === 'compose' || notes.flow?.phase === 'save'
       ? notes.flow
       : showList
-        ? noteList
+        ? {
+            focusNoteId: noteList.focusNoteId,
+            selection: { chapter, reference: selectionReference(noteList.selection.verses) },
+          }
         : null;
 
   const chapterLabel = getChapterLabel(bookData, chapter);

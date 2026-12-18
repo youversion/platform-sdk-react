@@ -448,7 +448,7 @@ export function BibleReaderNotesComposer({
                 {view === 'edit' && colors}
               </div>
               {failed && (
-                <p role="alert" className="yv:text-sm yv:text-destructive">
+                <p role="alert" className="yv:text-sm yv:text-destructive-label">
                   {t('generic.requestErrorBody')}
                 </p>
               )}
@@ -498,7 +498,7 @@ export function BibleReaderNotesComposer({
               role={savedNotesStatus === 'loading' ? 'status' : 'alert'}
               className={cn(
                 'yv:text-sm',
-                savedNotesStatus === 'unavailable' && 'yv:text-destructive',
+                savedNotesStatus === 'unavailable' && 'yv:text-destructive-label',
               )}
             >
               {savedNotesStatus === 'loading'
