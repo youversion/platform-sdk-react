@@ -1,12 +1,21 @@
 'use client';
 
-import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import {
+  Fragment,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactElement,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { BookmarkIcon } from './icons/bookmark';
 import { ChevronBackwardIcon } from './icons/chevron-backward';
 import { GlobeIcon } from './icons/globe';
 import { XIcon } from './icons/x';
+import { isElementFromOwnerDocument } from '@/lib/shadow-root-host';
 import { formatVerseNumbers } from '@/lib/verse-share';
 import { cn } from '@/lib/utils';
 import {
@@ -59,6 +68,15 @@ type NotesComposerProps = {
     onChange: (color: string, remove: boolean) => void;
   };
 };
+
+// Touch browsers can defer :active until release. Use the implicit touch
+// capture for feedback only, leaving activation and scrolling to the browser.
+function updateTouchPress(event: PointerEvent<HTMLDivElement>) {
+  if (event.pointerType !== 'touch' || !event.isPrimary) return;
+  if (!isElementFromOwnerDocument(event.target, event.currentTarget, 'Element')) return;
+  const control = event.target.closest('button, [data-yv-editable-note]');
+  control?.toggleAttribute('data-yv-touch-pressed', event.type === 'pointerdown');
+}
 
 // Keep the localized book and version intact, and let the browser break only
 // between verse ranges. The numeric run stays left-to-right in RTL books.
@@ -229,7 +247,7 @@ export function BibleReaderNotesComposer({
       onClick={() =>
         onChange({ visibility: draft.visibility === 'private' ? 'public' : 'private' })
       }
-      className="yv:inline-flex yv:h-7 yv:shrink-0 yv:cursor-pointer yv:items-center yv:gap-1.5 yv:rounded-full yv:border yv:border-input yv:bg-card yv:px-2 yv:text-xs yv:font-medium yv:transition-colors yv:hover:bg-secondary yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring yv:disabled:cursor-default yv:disabled:opacity-50"
+      className="yv:inline-flex yv:h-7 yv:shrink-0 yv:cursor-pointer yv:items-center yv:gap-1.5 yv:rounded-full yv:border yv:border-input yv:bg-card yv:px-2 yv:text-xs yv:font-medium yv:transition-colors yv:pointer-fine:hover:bg-secondary yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring yv:disabled:cursor-default yv:disabled:opacity-50"
     >
       {draft.visibility === 'private' ? (
         <svg
@@ -349,6 +367,9 @@ export function BibleReaderNotesComposer({
       <DialogContent
         ref={contentRef}
         scrollable
+        onPointerDown={updateTouchPress}
+        onPointerUp={updateTouchPress}
+        onPointerCancel={updateTouchPress}
         style={
           view === 'savedNotes' &&
           !confirmation &&
@@ -371,7 +392,7 @@ export function BibleReaderNotesComposer({
           target?.focus({ preventScroll: true });
         }}
         className={cn(
-          'yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:rounded-[24px] yv:overflow-y-auto',
+          'yv:reader-notes yv:box-border yv:any-pointer-coarse:[&_button]:touch-hitbox yv:rounded-[24px] yv:overflow-y-auto',
           view === 'edit' && !confirmation && 'yv:@container yv:bg-muted',
         )}
       >

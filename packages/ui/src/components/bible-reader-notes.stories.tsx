@@ -288,7 +288,11 @@ export const SavePassage: Story = {
       ).toEqual(['Copy', 'Share', 'Save']),
     );
     const { composer } = await openComposer(root, 'John 1:1, John 1:3-4');
-    await expect(composer.getByRole('textbox', { name: 'Add Note…' })).toHaveValue('');
+    const editor = composer.getByRole('textbox', { name: 'Add Note…' });
+    await expect(editor).toHaveValue('');
+    if (window.matchMedia('(any-pointer: coarse)').matches) {
+      await expect(parseFloat(getComputedStyle(editor).fontSize)).toBeGreaterThanOrEqual(16);
+    }
     await expect(composer.getByRole('switch', { name: 'Visibility' })).not.toBeChecked();
     await expect(composer.getByRole('switch')).toHaveAccessibleDescription('Private');
     await expect(composer.getByRole('button', { name: 'Save' })).toBeDisabled();
@@ -762,8 +766,17 @@ export const EditsSavedNote: Story = {
     await fillEditor(editor, rangeNote.content);
     await expect(save).toBeDisabled();
     const visibility = composer.getByRole('switch');
+    // Starting a scroll on the switch must release the press without toggling it.
+    const touch = { pointerType: 'touch', isPrimary: true, bubbles: true, composed: true };
+    visibility.dispatchEvent(new PointerEvent('pointerdown', touch));
+    await expect(Number(getComputedStyle(visibility).opacity)).toBeLessThan(1);
+    visibility.dispatchEvent(new PointerEvent('pointercancel', touch));
+    await expect(getComputedStyle(visibility).opacity).toBe('1');
+    await expect(visibility).toBeChecked();
+
     const visibilityWidth = visibility.offsetWidth;
     for (const control of [visibility, savedColor]) {
+      await expect(getComputedStyle(control).touchAction).toBe('manipulation');
       await userEvent.click(control);
       await expect(visibility.offsetWidth).toBe(visibilityWidth);
       await expect(save).toBeEnabled();
