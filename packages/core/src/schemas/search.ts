@@ -26,7 +26,7 @@ export function clampSearchText(raw: string): string {
 }
 
 /** Known Platform Search user-intent values. Unknown wire strings remain valid. */
-export const KNOWN_SEARCH_USER_INTENTS = ['unknown', 'topical', 'text', 'reference'] as const;
+const KNOWN_SEARCH_USER_INTENTS = ['unknown', 'topical', 'text', 'reference'] as const;
 
 export type KnownSearchUserIntent = (typeof KNOWN_SEARCH_USER_INTENTS)[number];
 
@@ -44,7 +44,7 @@ export function isValidStructuralUsfmReference(usfm: string): boolean {
   return parseUsfmReference(usfm) !== null;
 }
 
-export const SearchQuerySchema = object({
+const SearchQuerySchema = object({
   /** Suggested or trending query text */
   text: z.string(),
   /** Optional opaque source label from the API */
@@ -60,7 +60,7 @@ export const SearchQueriesSchema = object({
 
 export type SearchQueries = Readonly<z.infer<typeof SearchQueriesSchema>>;
 
-export const SearchQueryWireSchema = object({
+const SearchQueryWireSchema = object({
   text: z.string(),
   source: z.optional(z.nullable(z.string())),
 });
@@ -82,14 +82,14 @@ export function toSearchQuery(wire: SearchQueryWire): SearchQuery {
 }
 
 /** Verse search hit; `id` is USFM and matches {@link BiblePassage.id} semantics. */
-export const SearchVerseHitSchema = object({
+const SearchVerseHitSchema = object({
   /** USFM passage identifier (e.g., "JHN.6.9") */
   id: z.string(),
 });
 
 export type SearchVerseHit = Readonly<z.infer<typeof SearchVerseHitSchema>>;
 
-export const SearchVersesResponseSchema = object({
+const SearchVersesResponseSchema = object({
   /** Ordered verse hits with malformed references removed */
   verses: z.array(SearchVerseHitSchema),
   /** Classified user intent when returned by the API */
@@ -104,12 +104,12 @@ export const SearchVersesResponseSchema = object({
 
 export type SearchVersesResponse = Readonly<z.infer<typeof SearchVersesResponseSchema>>;
 
-export const SearchVerseHitWireSchema = object({
+const SearchVerseHitWireSchema = object({
   /** USFM reference on the wire (mapped to SDK `id`) */
   reference: z.string(),
 });
 
-export type SearchVerseHitWire = z.infer<typeof SearchVerseHitWireSchema>;
+type SearchVerseHitWire = z.infer<typeof SearchVerseHitWireSchema>;
 
 export const SearchVersesWireSchema = object({
   verses: z.array(SearchVerseHitWireSchema),
@@ -121,7 +121,7 @@ export const SearchVersesWireSchema = object({
 
 export type SearchVersesWire = z.infer<typeof SearchVersesWireSchema>;
 
-export function toSearchVerseHit(wire: SearchVerseHitWire): SearchVerseHit | null {
+function toSearchVerseHit(wire: SearchVerseHitWire): SearchVerseHit | null {
   if (!isValidStructuralUsfmReference(wire.reference)) {
     return null;
   }
@@ -145,7 +145,7 @@ export function toSearchVersesResponse(wire: SearchVersesWire): SearchVersesResp
   return response;
 }
 
-export const SearchTopicSchema = object({
+const SearchTopicSchema = object({
   /** Nullable catalog identifier */
   id: z.optional(z.nullable(z.int())),
   /** Topic label */
@@ -156,7 +156,7 @@ export const SearchTopicSchema = object({
 
 export type SearchTopic = Readonly<z.infer<typeof SearchTopicSchema>>;
 
-export const SearchTopicsResponseSchema = object({
+const SearchTopicsResponseSchema = object({
   /** Complete unpaginated topic collection */
   topics: z.array(SearchTopicSchema),
   didYouMean: z.array(z.string()),
@@ -173,9 +173,9 @@ const SearchTopicWireFields = {
   subtopics: z.array(z.string()),
 };
 
-export const SearchTopicWireSchema = object(SearchTopicWireFields);
+const SearchTopicWireSchema = object(SearchTopicWireFields);
 
-export type SearchTopicWire = z.infer<typeof SearchTopicWireSchema>;
+type SearchTopicWire = z.infer<typeof SearchTopicWireSchema>;
 
 export const SearchTopicsWireSchema = object({
   topics: z.array(SearchTopicWireSchema),
@@ -186,7 +186,7 @@ export const SearchTopicsWireSchema = object({
 
 export type SearchTopicsWire = z.infer<typeof SearchTopicsWireSchema>;
 
-export function toSearchTopic(wire: SearchTopicWire): SearchTopic {
+function toSearchTopic(wire: SearchTopicWire): SearchTopic {
   const topic: SearchTopic = {
     text: wire.text,
     subtopics: wire.subtopics,
@@ -265,9 +265,7 @@ const SearchUnifiedTopicHitWireSchema = object({
   id: z.nullable(z.int()),
 });
 
-export type SearchUnifiedTopicHitWire = z.infer<typeof SearchUnifiedTopicHitWireSchema>;
-
-export const SearchImageHitSchema = object({
+const SearchImageHitSchema = object({
   id: z.string().check(z.minLength(1)),
   passageId: z.string().check(z.minLength(1)),
 });
@@ -282,7 +280,7 @@ const SearchImageHitWireSchema = object({
 type SearchImageHitWire = z.infer<typeof SearchImageHitWireSchema>;
 
 /** Lightweight video hit. Resolve the opaque id with `VideosClient.getVideo`. */
-export const SearchVideoHitSchema = object({
+const SearchVideoHitSchema = object({
   id: VideoIdSchema,
 });
 
@@ -300,7 +298,7 @@ export const SearchUnifiedWireSchema = object({
 
 export type SearchUnifiedWire = z.infer<typeof SearchUnifiedWireSchema>;
 
-export const SearchUnifiedResponseSchema = object({
+const SearchUnifiedResponseSchema = object({
   /** Verse hits. Malformed USFM references are removed. */
   verses: z.array(SearchVerseHitSchema),
   topics: z.array(SearchTopicSchema),
@@ -363,7 +361,7 @@ export const SearchImagesWireSchema = object({
 
 export type SearchImagesWire = z.infer<typeof SearchImagesWireSchema>;
 
-export const SearchImagesResponseSchema = object({
+const SearchImagesResponseSchema = object({
   images: z.array(SearchImageHitSchema),
   nextPageToken: z.nullable(z.string()),
 });

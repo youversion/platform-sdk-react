@@ -9,12 +9,12 @@ export const GetPassageDisplayOptionsSchema = object({
   includeNotes: z.optional(z.boolean()),
 });
 
-export const PassageAttributionSchema = object({
+const PassageAttributionSchema = object({
   text: z.string().check(z.minLength(1)),
   source: z.enum(['copyright', 'promotionalContent']),
 });
 
-export const PassageStylesheetSchema = object({
+const PassageStylesheetSchema = object({
   kind: z.enum(['bible', 'font']),
   rel: z.literal('stylesheet'),
   href: z.url(),

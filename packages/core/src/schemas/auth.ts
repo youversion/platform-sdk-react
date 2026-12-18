@@ -13,7 +13,6 @@ export const StoredGrantsSchema = object({
   userId: z.string(),
   permissions: z.array(z.string()),
 });
-export type StoredGrants = z.infer<typeof StoredGrantsSchema>;
 
 /** OAuth grants bound to the access token and verified profile that received them. */
 export const StoredOAuthSessionSchema = object({
@@ -60,4 +59,3 @@ export const TokenRefreshResponseSchema = object({
   scope: z.optional(z.string()),
   token_type: z.string(),
 });
-export type TokenRefreshResponse = z.infer<typeof TokenRefreshResponseSchema>;

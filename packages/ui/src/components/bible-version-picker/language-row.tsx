@@ -4,7 +4,7 @@ import type { ReactElement } from 'react';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
 import { Item, ItemContent, ItemDescription, ItemTitle } from '../ui/item';
-import type { LanguageListItem } from './index';
+import type { LanguageListItem } from './context';
 
 type LanguageRowNames = {
   primary: string;

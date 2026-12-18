@@ -1,4 +1,4 @@
-export interface CustomPropertyAudit {
+interface CustomPropertyAudit {
   declarations: string[];
   references: string[];
   unexplainedReferences: string[];
@@ -6,7 +6,7 @@ export interface CustomPropertyAudit {
 
 export function auditCustomProperties(css: string): CustomPropertyAudit;
 
-export interface ShadowPropertyDefaultsAudit {
+interface ShadowPropertyDefaultsAudit {
   registeredDefaults: string[];
   shadowDefaults: string[];
   missingShadowDefaults: string[];

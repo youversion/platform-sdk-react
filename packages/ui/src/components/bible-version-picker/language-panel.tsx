@@ -24,7 +24,7 @@ import {
   useBibleVersionPickerContext,
   type BibleLanguagePickerContentProps,
   type LanguageListItem,
-} from './index';
+} from './context';
 import { LanguageRow } from './language-row';
 
 function isInsideShadowRoot(node: HTMLElement): boolean {

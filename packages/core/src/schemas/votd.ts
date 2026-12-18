@@ -5,7 +5,7 @@ import { parseLanguageRanges } from './language-range';
 
 const VOTDDaySchema = z.int().check(z.gte(1), z.lte(366));
 
-export const VOTDSchema = object({
+const VOTDSchema = object({
   /** Day of year (1-366) */
   day: VOTDDaySchema,
   /** Passage identifier (e.g., "JHN.3.16") */

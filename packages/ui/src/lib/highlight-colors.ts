@@ -68,7 +68,7 @@ export function highlightColorNameKey(
 }
 
 /** Light identity. Dark `p = 0.20`. Black-theme `p = 0.25` is unused. */
-export const HIGHLIGHT_MIX_P = {
+const HIGHLIGHT_MIX_P = {
   light: 1,
   dark: 0.2,
 } as const;
@@ -114,12 +114,12 @@ export function highlightFillColorMix(
   }
 }
 
-export type VerseActionSwatch = {
+type VerseActionSwatch = {
   color: string;
   showRemove: boolean;
 };
 
-export type BuildVerseActionSwatchesInput = {
+type BuildVerseActionSwatchesInput = {
   /** Distinct valid colors on the current selection (ANY rule). */
   activeHighlights: ReadonlySet<string>;
 };

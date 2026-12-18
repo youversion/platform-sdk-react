@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 const pill =
   'flex h-10 items-center gap-2 rounded-full px-5 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&_svg]:size-4';
 /** Primary action in an empty state, such as Try again. */
-export const primaryPill = `${pill} bg-foreground text-background hover:bg-foreground/85`;
+const primaryPill = `${pill} bg-foreground text-background hover:bg-foreground/85`;
 /** Secondary action in an empty state, such as Clear search or a back link. */
 export const outlinePill = `${pill} border bg-background hover:bg-accent`;
 

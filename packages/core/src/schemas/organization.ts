@@ -10,7 +10,7 @@ const PlaceNameSchema = object({
 });
 
 /** The Address Schema belonging to the Organization Resource in the Platform. */
-export const OrganizationAddressSchema = object({
+const OrganizationAddressSchema = object({
   /** The human-readable address of the organization. */
   formatted_address: z.optional(z.string()),
   /** A less specific, more broad field combining different regional fields. */

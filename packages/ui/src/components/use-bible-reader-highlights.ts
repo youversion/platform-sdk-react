@@ -22,20 +22,18 @@ import {
 import { useActorRef, useSelector } from '@xstate/react';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
-export type { BibleReaderHighlightIntent as BibleReaderHighlightIntentPayload } from './bible-reader.types';
-
 /**
  * Host-owned highlight slice (YPE-3705). When present, the adapter is fully
  * inert on the network: no fetch, no writes, pure projection from `highlights`,
  * and `apply` / `remove` forward intents to the host.
  */
-export type ControlledHighlightsInput = {
+type ControlledHighlightsInput = {
   highlights: readonly Highlight[];
   onApply?: (intent: BibleReaderHighlightIntent) => void;
   onRemove?: (intent: BibleReaderHighlightIntent) => void;
 };
 
-export type UseBibleReaderHighlightsOptions = {
+type UseBibleReaderHighlightsOptions = {
   versionId: number;
   book: string;
   chapter: string;
@@ -51,7 +49,7 @@ export type UseBibleReaderHighlightsOptions = {
   onAuthRedirectFailed?: () => void;
 };
 
-export type UseBibleReaderHighlightsReturn = {
+type UseBibleReaderHighlightsReturn = {
   /** Verse number → hex color (lowercase, no `#`) for the current chapter. */
   highlightedVerses: Record<number, string>;
   /**
