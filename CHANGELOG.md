@@ -10,6 +10,24 @@ affected.
 Generated from the per-package changelogs by `scripts/build-root-changelog.mjs` — edit those,
 or the changeset, rather than this file.
 
+## 3.6.0
+
+### Minor Changes
+
+- _(@youversion/platform-core, @youversion/platform-react-ui)_ 67469e9: Use `parseUsfmReferenceWithIntro` to parse book introductions such as `ACT.INTRO` alongside numbered chapters, verses, and verse ranges.
+
+- _(@youversion/platform-react-hooks)_ 67469e9: Use `useAudioBibleRecordings` to find playable recordings for a chapter or a timed verse range. By default, it checks all candidates in parallel. Set `loadAllRecordings: false` to stop at the first playable recording. The hook package also exports `AudioBibleCue` and `AudioCatalogEntry` for typing recording data.
+
+- _(@youversion/platform-react-hooks, @youversion/platform-react-ui)_ 67469e9: Set `reuseActiveData: true` in the options for `useVersion` or `usePassage` to skip a request on mount when another enabled hook has a successful result for the same query. Invalidated results still refresh.
+
+- _(@youversion/platform-react-ui)_ 67469e9: Use `<BibleReader.Toolbar audio />` to enable Lyrics playback for passages with audio. Pass `audioBibleSelection` to filter and order narrators. Readers can retry network failures directly in Lyrics.
+
+  Nested dialogs keep keyboard focus in the topmost dialog. With reduced motion enabled, dialogs fade without zooming.
+
+### Patch Changes
+
+- _(@youversion/platform-react-ui)_ 0835b10: Sync localization from platform-localization (702c6eb): update 3 keys in en.
+
 ## 3.5.0
 
 ### Minor Changes
