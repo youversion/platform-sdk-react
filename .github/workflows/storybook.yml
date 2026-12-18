@@ -2,20 +2,45 @@ name: Storybook Tests
 
 on:
   pull_request:
-    paths:
-      - 'packages/ui/**'
-      - 'packages/core/**'
-      - 'packages/hooks/**'
-      - 'examples/vite-react/**'
-      - '.github/workflows/storybook.yml'
-      - 'pnpm-lock.yaml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect Storybook changes
+    runs-on: ubuntu-latest
+    outputs:
+      relevant: ${{ steps.diff.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # A failed diff must stop the step before it can report an unrelated PR.
+          files=$(git diff --name-only --no-renames "${BASE_SHA:?}...${HEAD_SHA:?}" -- \
+            packages/ui packages/core packages/hooks examples/vite-react \
+            .github/workflows/storybook.yml pnpm-lock.yaml pnpm-workspace.yaml \
+            package.json .npmrc turbo.json tsconfig.json)
+          if [[ -n "$files" ]]; then
+            echo 'relevant=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'relevant=false' >> "$GITHUB_OUTPUT"
+          fi
+
   integration-tests:
     name: Integration Tests
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -50,18 +75,17 @@ jobs:
           STORYBOOK_YOUVERSION_APP_KEY: ${{ secrets.STORYBOOK_YOUVERSION_APP_KEY }}
           STORYBOOK_AUTH_REDIRECT_URL: ${{ secrets.STORYBOOK_AUTH_REDIRECT_URL }}
 
-  shadow-browser-tests:
-    name: Shadow DOM (${{ matrix.browser }})
+  # Separate jobs expose each browser's result to the required check.
+  firefox:
+    name: Shadow DOM (firefox)
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
     runs-on: ubuntu-latest
-    container:
+    container: &playwright
       image: mcr.microsoft.com/playwright:v1.56.1-noble
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [firefox, webkit]
     env:
-      VITEST_BROWSER: ${{ matrix.browser }}
-    steps:
+      VITEST_BROWSER: firefox
+    steps: &shadow-steps
       - uses: actions/checkout@v5
 
       - name: Setup pnpm
@@ -83,3 +107,37 @@ jobs:
           HOME: /root
           STORYBOOK_YOUVERSION_APP_KEY: ${{ secrets.STORYBOOK_YOUVERSION_APP_KEY }}
           STORYBOOK_AUTH_REDIRECT_URL: ${{ secrets.STORYBOOK_AUTH_REDIRECT_URL }}
+
+  webkit:
+    name: Shadow DOM (webkit)
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
+    runs-on: ubuntu-latest
+    container: *playwright
+    env:
+      VITEST_BROWSER: webkit
+    steps: *shadow-steps
+
+  storybook:
+    name: Storybook
+    needs: [changes, integration-tests, firefox, webkit]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all browsers or a confirmed unrelated change
+        if: always()
+        env:
+          DETECTION: ${{ needs.changes.result }}
+          RELEVANT: ${{ needs.changes.outputs.relevant }}
+          CHROMIUM: ${{ needs.integration-tests.result }}
+          FIREFOX: ${{ needs.firefox.result }}
+          WEBKIT: ${{ needs.webkit.result }}
+        run: |
+          case "$DETECTION:$RELEVANT:$CHROMIUM:$FIREFOX:$WEBKIT" in
+            success:true:success:success:success) echo 'All browsers passed.' ;;
+            success:false:skipped:skipped:skipped) echo 'No Storybook inputs changed.' ;;
+            *) echo '::error::Could not confirm Storybook results.'; exit 1 ;;
+          esac
+      - name: Reject a cancelled workflow
+        if: cancelled()
+        run: exit 1
