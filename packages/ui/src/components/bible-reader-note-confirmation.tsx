@@ -3,6 +3,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
+import { cn } from '@/lib/utils';
 import { getOwnShadowRoot, isElementFromOwnerDocument } from '@/lib/shadow-root-host';
 import { Button } from './ui/button';
 import { DialogDescription } from './ui/dialog';
@@ -149,6 +150,21 @@ export function useNoteConfirmation({
   };
 }
 
+// Reserve the translated message's actual line count before a request fails.
+export function NoteRequestError({ failed }: { failed: boolean }): ReactElement {
+  const { t } = useTranslation(undefined, { i18n });
+  return (
+    <p
+      dir="auto"
+      role={failed ? 'alert' : undefined}
+      aria-hidden={!failed}
+      className={cn('yv:-my-2 yv:text-sm yv:text-destructive-label', !failed && 'yv:invisible')}
+    >
+      {t('generic.requestErrorBody')}
+    </p>
+  );
+}
+
 export function NoteConfirmationActions({
   prompt,
   onConfirm,
@@ -168,11 +184,7 @@ export function NoteConfirmationActions({
       >
         {copy.message}
       </DialogDescription>
-      {status === 'failed' && (
-        <p dir="auto" role="alert" className="yv:text-sm yv:text-destructive-label">
-          {t('generic.requestErrorBody')}
-        </p>
-      )}
+      {prompt.confirmation?.kind === 'delete' && <NoteRequestError failed={status === 'failed'} />}
       <div className="yv:flex yv:flex-wrap yv:justify-end yv:gap-2">
         <Button
           ref={cancelRef}

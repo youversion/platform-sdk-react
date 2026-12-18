@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useId, useLayoutEffect, useRef, type ReactElement } from 'react';
+import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { BookmarkIcon } from './icons/bookmark';
@@ -17,6 +17,7 @@ import {
 import { HighlightColorCircle } from './highlight-color-circle';
 import {
   NoteConfirmationActions,
+  NoteRequestError,
   useNoteConfirmation,
   type NoteDismissAction,
 } from './bible-reader-note-confirmation';
@@ -112,6 +113,7 @@ export function BibleReaderNotesComposer({
   const savedNoteEditButtonRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef<HTMLElement | null>(null);
+  const [listHeight, setListHeight] = useState<number>();
   const { focusNoteId } = dialog;
   const draft = 'draft' in dialog ? dialog.draft : undefined;
   const selection = 'draft' in dialog ? dialog.draft.selection : dialog.selection;
@@ -186,6 +188,9 @@ export function BibleReaderNotesComposer({
 
   function requestEdit(attachment: AttachedNote) {
     if (saving) return;
+    // Back can temporarily have no rows while the chapter refreshes. Keep
+    // the centered dialog at its previous size without retaining note text.
+    if (view === 'savedNotes') setListHeight(contentRef.current?.offsetHeight);
     if (shouldConfirmDiscard || draft?.recovery) {
       prompt.request({ kind: 'replace', noteId: attachment.note.id });
     } else onEdit?.(attachment);
@@ -241,8 +246,15 @@ export function BibleReaderNotesComposer({
       ) : (
         <GlobeIcon aria-hidden="true" className="yv:size-3 yv:shrink-0" />
       )}
-      <span id={visibilityId}>
-        {draft.visibility === 'private' ? t('notesPrivate') : t('notesPublic')}
+      <span className="yv:grid">
+        <span id={visibilityId} className="yv:[grid-area:1/1]">
+          {draft.visibility === 'private' ? t('notesPrivate') : t('notesPublic')}
+        </span>
+        {view === 'edit' && (
+          <span aria-hidden="true" className="yv:invisible yv:[grid-area:1/1]">
+            {draft.visibility === 'private' ? t('notesPublic') : t('notesPrivate')}
+          </span>
+        )}
       </span>
     </button>
   );
@@ -337,6 +349,14 @@ export function BibleReaderNotesComposer({
       <DialogContent
         ref={contentRef}
         scrollable
+        style={
+          view === 'savedNotes' &&
+          !confirmation &&
+          !savedNotes.length &&
+          savedNotesStatus === 'loading'
+            ? { blockSize: listHeight }
+            : undefined
+        }
         theme={theme}
         restoreFocusTarget={restoreFocusTarget}
         {...(!confirmation && view === 'create' ? { 'aria-labelledby': referenceId } : {})}
@@ -447,11 +467,7 @@ export function BibleReaderNotesComposer({
                 {editor}
                 {view === 'edit' && colors}
               </div>
-              {failed && (
-                <p role="alert" className="yv:text-sm yv:text-destructive-label">
-                  {t('generic.requestErrorBody')}
-                </p>
-              )}
+              {(view === 'edit' || failed) && <NoteRequestError failed={failed} />}
               <div className="yv:flex yv:flex-wrap yv:items-center yv:justify-between yv:gap-2">
                 {view !== 'edit' && (
                   <Button

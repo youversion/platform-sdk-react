@@ -761,8 +761,11 @@ export const EditsSavedNote: Story = {
     await expect(save).toBeEnabled();
     await fillEditor(editor, rangeNote.content);
     await expect(save).toBeDisabled();
-    for (const control of [composer.getByRole('switch'), savedColor]) {
+    const visibility = composer.getByRole('switch');
+    const visibilityWidth = visibility.offsetWidth;
+    for (const control of [visibility, savedColor]) {
       await userEvent.click(control);
+      await expect(visibility.offsetWidth).toBe(visibilityWidth);
       await expect(save).toBeEnabled();
       await userEvent.click(composer.getByRole('button', { name: english.notesDelete }));
       const confirmation = await overlays.findByRole('dialog', { name: english.notesDeleteTitle });
@@ -774,8 +777,10 @@ export const EditsSavedNote: Story = {
     }
     await fillEditor(editor, 'Updated note text');
     await userEvent.click(savedColor);
+    const saveTop = save.offsetTop;
     await userEvent.click(save);
     const saveError = await composer.findByRole('alert');
+    await expect(save.offsetTop).toBe(saveTop);
     await expect(saveError).toBeVisible();
     const deleteButton = composer.getByRole('button', { name: english.notesDelete });
     await expect(getComputedStyle(saveError).color).toBe(getComputedStyle(deleteButton).color);
@@ -972,6 +977,7 @@ export const WaitsForSavedNotesWhenReturningToCachedChapter: Story = {
     await userEvent.click(marker);
     const overlays = await readerOverlays(root);
     const dialog = await overlays.findByRole('dialog', { name: 'John 1:4' });
+    const listHeight = dialog.offsetHeight;
     const list = within(dialog);
     await userEvent.click(list.getByRole('button', { name: editRangeNoteName }));
     try {
@@ -980,7 +986,7 @@ export const WaitsForSavedNotesWhenReturningToCachedChapter: Story = {
       await started.promise;
       await userEvent.click(list.getByRole('button', { name: english.back }));
       await expect(list.getByRole('status')).toBeVisible();
-      await expect(dialog).toBeInTheDocument();
+      await expect(dialog.offsetHeight).toBe(listHeight);
     } finally {
       release.resolve();
     }
@@ -1367,8 +1373,11 @@ export const RetriesDeleteAndKeepsDrafts: Story = {
     await expect(editor).toHaveValue('Keep my draft');
     await expect(deletes).toEqual([]);
     await userEvent.click(deleteAction);
-    await userEvent.click(confirmDelete.getByRole('button', { name: 'Delete' }));
+    const deleteButton = confirmDelete.getByRole('button', { name: 'Delete' });
+    const deleteTop = deleteButton.offsetTop;
+    await userEvent.click(deleteButton);
     await expect(await confirmDelete.findByRole('alert')).toBeVisible();
+    await expect(deleteButton.offsetTop).toBe(deleteTop);
     await expect(deletes).toEqual(['Bearer notes-story-token']);
     try {
       await userEvent.click(confirmDelete.getByRole('button', { name: 'Delete' }));
