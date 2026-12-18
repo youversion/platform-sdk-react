@@ -191,19 +191,20 @@ export function BibleReaderNotesComposer({
     } else void prompt.confirmSavedNoteAction();
   }
 
-  const reference = (
-    <p
-      id={referenceId}
-      dir="auto"
-      className={
-        view === 'edit'
-          ? 'yv:text-base yv:font-semibold yv:[overflow-wrap:anywhere]'
-          : 'yv:text-[13px] yv:font-medium yv:text-muted-foreground'
-      }
-    >
-      {selection.reference}
-    </p>
-  );
+  const reference =
+    view === 'edit' ? (
+      <p
+        id={referenceId}
+        dir="auto"
+        className="yv:text-base yv:font-semibold yv:[overflow-wrap:anywhere]"
+      >
+        {selection.reference}
+      </p>
+    ) : (
+      <p id={referenceId} className="yv:text-[13px] yv:font-medium yv:text-muted-foreground">
+        <bdi dir="auto">{selection.reference}</bdi>
+      </p>
+    );
   const visibility = draft && (
     <button
       type="button"
