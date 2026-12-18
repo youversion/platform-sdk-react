@@ -166,6 +166,53 @@ describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
 });
 
 describe('bibleReaderHighlightsMachine — pending stash on lost permission', () => {
+  it.each(['while disabled', 'after re-enabling'])(
+    'keeps an in-flight highlight denied %s until the reader can prompt',
+    async (timing) => {
+      const pending = deferred();
+      const createHighlight = vi
+        .fn()
+        .mockReturnValueOnce(pending.promise.then(() => Promise.reject(httpError(403))));
+      let granted = true;
+      const { ref, refetch } = makeServices({
+        createHighlight,
+        hasHighlightsPermission: () => granted,
+        invalidateHighlightsPermission: () => {
+          granted = false;
+        },
+      });
+      vi.spyOn(console, 'error').mockImplementation(vi.fn());
+      const actor = startMachine(ref);
+      const toggle = (flagOn: boolean) =>
+        actor.send({
+          type: 'AUTH_CHANGED',
+          flagOn,
+          hasAuthProvider: true,
+          isAuthenticated: true,
+          userId: 'user-a',
+        });
+      actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [1] });
+      toggle(false);
+      if (timing === 'after re-enabling') toggle(true);
+      pending.resolve();
+      await vi.waitFor(() =>
+        expect(peekPendingHighlights()).toMatchObject([
+          { ...scopeJHN3, color: 'ffec5b', verses: [1] },
+        ]),
+      );
+      if (timing === 'while disabled') {
+        expect(actor.getSnapshot().matches({ flow: 'disabled' })).toBe(true);
+        expect(refetch).not.toHaveBeenCalled();
+        toggle(true);
+      }
+      expect(actor.getSnapshot().matches({ flow: { enabled: 'permissionDialog' } })).toBe(true);
+      expect(createHighlight).toHaveBeenCalledTimes(1);
+      actor.send({ type: 'CANCEL_PERMISSION' });
+      expect(peekPendingHighlights()).toEqual([]);
+      actor.stop();
+    },
+  );
+
   it('retries only denied verses that a later tap has not replaced', async () => {
     const createHighlight = vi
       .fn()

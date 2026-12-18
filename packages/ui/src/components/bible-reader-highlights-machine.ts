@@ -83,8 +83,6 @@ type WriteOp = {
   scope: HighlightScope;
   /** Per-verse ownership token; a failed write only reverts verses it still owns. */
   token: WriteIntentToken;
-  /** Whether the optimistic overlay was painted for this op (owns its verses). */
-  paint: boolean;
 };
 
 type WriteResult = {
@@ -462,10 +460,7 @@ export const bibleReaderHighlightsMachine = setup({
         // A toggle pauses dispatch, not the request already sent. A session
         // change detaches the old writer so it cannot block the next account.
         activeWrite: sameAccount ? context.activeWrite : undefined,
-        queue:
-          sameAccount && event.userId !== null
-            ? context.queue.map((op) => ({ ...op, paint: false }))
-            : [],
+        queue: sameAccount && event.userId !== null ? context.queue : [],
       };
     }),
 
@@ -544,7 +539,6 @@ export const bibleReaderHighlightsMachine = setup({
         verses,
         scope: context.scope,
         token,
-        paint: true,
       };
       enqueue.raise({ type: 'ENQUEUE', op });
     }),
@@ -586,7 +580,6 @@ export const bibleReaderHighlightsMachine = setup({
         verses: targetVerses,
         scope: context.scope,
         token,
-        paint: true,
       };
       enqueue.raise({ type: 'ENQUEUE', op });
     }),
@@ -609,9 +602,8 @@ export const bibleReaderHighlightsMachine = setup({
           book: pending.book,
           chapter: pending.chapter,
         };
-        const paint = scopesEqual(scope, context.scope);
         const token = Symbol('write-intent');
-        if (paint) {
+        if (scopesEqual(scope, context.scope)) {
           enqueue.assign(({ context: current }) =>
             claimVerses(current, pending.verses, token, pending.color),
           );
@@ -630,7 +622,6 @@ export const bibleReaderHighlightsMachine = setup({
           verses: pending.verses,
           scope,
           token,
-          paint,
         };
         enqueue.raise({ type: 'ENQUEUE', op });
       }
@@ -650,8 +641,8 @@ export const bibleReaderHighlightsMachine = setup({
     /**
      * Per-sub-write settlement of a finished batch: succeeded verses register for
      * reconciliation (overlay holds until a fetch reflects the write), failed
-     * verses revert (only if still owned by this op's token), exactly one refetch
-     * fires, and failures route by status (401/403 → invalidate + maybe re-prompt;
+     * verses revert (only if still owned by this op's token), enabled readers
+     * refetch, and failures route by status (401/403 → invalidate + maybe re-prompt;
      * network/5xx → revert overlay only).
      */
     settleWrite: enqueueActions(({ enqueue, context, event }) => {
@@ -659,8 +650,6 @@ export const bibleReaderHighlightsMachine = setup({
       const settled = writeResultFromActionEvent(event);
       if (!settled) return;
       const { op, failures, failedVerses, deniedVerses, succeededVerses } = settled;
-
-      if (!context.flagOn || !context.hasAuthProvider) return;
 
       enqueue.assign(({ context: current }) => {
         const overlay = { ...current.overlay };
@@ -684,10 +673,9 @@ export const bibleReaderHighlightsMachine = setup({
         return { overlay, reconcile, writeIntent };
       });
 
-      // Exactly one GET per settled batch, success or failure — this is what
-      // reconciles partial successes to server truth now that the hooks layer no
-      // longer auto-refetches per write.
-      enqueue(({ context: current }) => current.services.current.refetch());
+      // While disabled, retain permission failures without fetching or prompting.
+      const enabled = context.flagOn && context.hasAuthProvider;
+      if (enabled) enqueue(({ context: current }) => current.services.current.refetch());
 
       if (failures.length === 0) return;
 
@@ -700,17 +688,17 @@ export const bibleReaderHighlightsMachine = setup({
           current.services.current.invalidateHighlightsPermission(),
         );
         if (op.kind === 'remove') return;
-        // Off-screen writes have no overlay claim. FIFO means every newer
-        // write is still waiting, even if the reader has navigated again.
-        const retry = deniedVerses.filter((verse) => {
-          if (op.paint) return context.writeIntent.get(verse) === op.token;
-          return !context.queue.some(
-            (later) => scopesEqual(later.scope, op.scope) && later.verses.includes(verse),
-          );
-        });
+        // Toggling or navigating clears overlay claims. FIFO keeps every newer
+        // write in the queue until this batch settles, regardless of visibility.
+        const retry = deniedVerses.filter(
+          (verse) =>
+            !context.queue.some(
+              (later) => scopesEqual(later.scope, op.scope) && later.verses.includes(verse),
+            ),
+        );
         if (retry.length > 0) {
           enqueue(() => appendPendingHighlight(opToPending(op, retry)));
-          enqueue.raise({ type: 'PERMISSION_LOST' });
+          if (enabled) enqueue.raise({ type: 'PERMISSION_LOST' });
         }
       }
       // Network / 5xx must NOT clear the stash: a user apply that reaches the
