@@ -1,5 +1,17 @@
 # @youversion/platform-react-hooks
 
+## 3.6.0
+
+### Minor Changes
+
+- 67469e9: Use `useAudioBibleRecordings` to find playable recordings for a chapter or a timed verse range. By default, it checks all candidates in parallel. Set `loadAllRecordings: false` to stop at the first playable recording. The hook package also exports `AudioBibleCue` and `AudioCatalogEntry` for typing recording data.
+- 67469e9: Set `reuseActiveData: true` in the options for `useVersion` or `usePassage` to skip a request on mount when another enabled hook has a successful result for the same query. Invalidated results still refresh.
+
+### Patch Changes
+
+- Updated dependencies [67469e9]
+  - @youversion/platform-core@3.6.0
+
 ## 3.5.0
 
 ### Minor Changes

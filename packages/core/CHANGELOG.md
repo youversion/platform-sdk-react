@@ -1,5 +1,11 @@
 # @youversion/platform-core
 
+## 3.6.0
+
+### Minor Changes
+
+- 67469e9: Use `parseUsfmReferenceWithIntro` to parse book introductions such as `ACT.INTRO` alongside numbered chapters, verses, and verse ranges.
+
 ## 3.5.0
 
 ## 3.4.0

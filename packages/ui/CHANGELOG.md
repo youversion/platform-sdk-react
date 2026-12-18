@@ -1,5 +1,25 @@
 # @youversion/platform-react-ui
 
+## 3.6.0
+
+### Minor Changes
+
+- 67469e9: Use `parseUsfmReferenceWithIntro` to parse book introductions such as `ACT.INTRO` alongside numbered chapters, verses, and verse ranges.
+- 67469e9: Use `<BibleReader.Toolbar audio />` to enable Lyrics playback for passages with audio. Pass `audioBibleSelection` to filter and order narrators. Readers can retry network failures directly in Lyrics.
+
+  Nested dialogs keep keyboard focus in the topmost dialog. With reduced motion enabled, dialogs fade without zooming.
+
+- 67469e9: Set `reuseActiveData: true` in the options for `useVersion` or `usePassage` to skip a request on mount when another enabled hook has a successful result for the same query. Invalidated results still refresh.
+
+### Patch Changes
+
+- 0835b10: Sync localization from platform-localization (702c6eb): update 3 keys in en.
+- Updated dependencies [67469e9]
+- Updated dependencies [67469e9]
+- Updated dependencies [67469e9]
+  - @youversion/platform-react-hooks@3.6.0
+  - @youversion/platform-core@3.6.0
+
 ## 3.5.0
 
 ### Minor Changes
