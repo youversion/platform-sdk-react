@@ -228,6 +228,12 @@
       --color-accent: var(--yv-accent);
       --color-accent-foreground: var(--yv-accent-foreground);
       --color-destructive: var(--yv-destructive);
+      /* Keep destructive text legible on muted surfaces in both themes. */
+      --color-destructive-label: color-mix(
+        in srgb,
+        var(--yv-destructive) 65%,
+        var(--yv-foreground)
+      );
       --color-destructive-foreground: var(--yv-destructive-foreground);
       --color-border: var(--yv-border);
       --color-input: var(--yv-input);
@@ -268,6 +274,42 @@
     min-height: 44px;
     min-width: 44px;
     z-index: 9999;
+  }
+}
+
+@utility reader-notes {
+  /* The dialog is centered, so clear the larger inset on each axis. */
+  --yv-notes-inset-y: max(1rem, env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px));
+  --yv-notes-inset-x: max(1rem, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  max-block-size: calc(100dvh - 2 * var(--yv-notes-inset-y));
+  max-inline-size: min(31.25rem, 100vw - 2 * var(--yv-notes-inset-x));
+
+  /* The SDK removes the browser tap flash. Give raw controls and shared
+     buttons the same press feedback without blocking note text selection. */
+  & button {
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  & button:enabled:active,
+  & [data-yv-touch-pressed]:not(:disabled) {
+    opacity: 0.7;
+  }
+
+  /* Avoid iOS focus zoom, including on tablets with a trackpad. */
+  @media (any-pointer: coarse) {
+    & textarea {
+      font-size: max(16px, 1rem);
+    }
+  }
+
+  /* Some coarse pointers advertise hover and leave a swatch enlarged. */
+  @media (pointer: coarse) {
+    & fieldset button:hover {
+      scale: none;
+    }
   }
 }
 
