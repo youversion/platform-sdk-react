@@ -2,7 +2,8 @@
  * @vitest-environment jsdom
  */
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { YouVersionPlatformConfiguration as config } from '@youversion/platform-core';
 import type { BibleVersion, SearchQueries, SearchVersesResponse } from '@youversion/platform-core';
 import { useBibleSearch, type UseBibleSearchResult } from './useBibleSearch';
 import {
@@ -68,6 +69,68 @@ function createSearchFixture() {
 }
 
 describe('useBibleSearch', () => {
+  it('submits the latest edit even when React batches the two actions', async () => {
+    const { wrapper, mockSearchVerses } = createSearchFixture();
+    const { result } = renderHook(() => useBibleSearch({ versionId: 111 }), { wrapper });
+    act(() => {
+      result.current.setQuery('hope');
+      result.current.submit();
+    });
+    await waitFor(() => expect(result.current.phase.kind).toBe('results'));
+    expect(mockSearchVerses).toHaveBeenCalledExactlyOnceWith('hope', 111, {
+      pageSize: SEARCH_VERSES_PAGE_SIZE,
+    });
+  });
+
+  it('surfaces a failed repeat search after clearing and retries without committing the old page', async () => {
+    const { wrapper, mockSearchVerses } = createSearchFixture();
+    const repeat = Promise.withResolvers<SearchVersesResponse>();
+    const recovery = Promise.withResolvers<SearchVersesResponse>();
+    mockSearchVerses
+      .mockResolvedValueOnce(versesPage([], null))
+      .mockReturnValueOnce(repeat.promise)
+      .mockReturnValueOnce(recovery.promise);
+    const { result } = renderHook(() => useBibleSearch({ versionId: 111 }), { wrapper });
+    act(() => result.current.selectSuggestion('love'));
+    await waitFor(() => expect(result.current.phase.kind).toBe('empty'));
+    act(() => result.current.setQuery(''));
+    act(() => result.current.selectSuggestion('love'));
+    await waitFor(() => expect(mockSearchVerses).toHaveBeenCalledTimes(2));
+    await act(async () => repeat.reject(new Error('offline')));
+    await waitFor(() => expect(result.current.phase.kind).toBe('failed'));
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.phase.kind).toBe('searching'));
+    act(() => result.current.submit());
+    expect(mockSearchVerses).toHaveBeenCalledTimes(3);
+    await act(async () => recovery.resolve(versesPage(['PSA.23.1'], null)));
+    await waitFor(() => expect(result.current.phase.kind).toBe('results'));
+  });
+
+  it('drops committed pages and ignores a late continuation when provider filters change', async () => {
+    const { wrapper, mockSearchVerses } = createSearchFixture();
+    const previous = config.permittedVersionIds;
+    onTestFinished(() => {
+      config.permittedVersionIds = previous;
+    });
+    const late = Promise.withResolvers<SearchVersesResponse>();
+    mockSearchVerses
+      .mockResolvedValueOnce(versesPage(['JHN.3.16'], 'more'))
+      .mockReturnValueOnce(late.promise)
+      .mockRejectedValueOnce(new Error('unavailable'));
+    const { result, rerender } = renderHook(() => useBibleSearch({ versionId: 111 }), { wrapper });
+    act(() => result.current.selectSuggestion('love'));
+    await waitFor(() => expect(result.current.phase.kind).toBe('results'));
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(mockSearchVerses).toHaveBeenCalledTimes(2));
+    config.permittedVersionIds = [222];
+    rerender();
+    await act(async () => late.resolve(versesPage(['GEN.1.1'], null)));
+    await waitFor(() => expect(result.current.phase.kind).toBe('failed'));
+    expect(mockSearchVerses).toHaveBeenLastCalledWith('love', 111, {
+      pageSize: SEARCH_VERSES_PAGE_SIZE,
+    });
+  });
+
   it('resubmits failed and empty searches without replaying cached pages or duplicating an in-flight request', async () => {
     const fixture = createSearchFixture();
     let finishRetry!: (page: SearchVersesResponse) => void;
@@ -134,6 +197,39 @@ describe('useBibleSearch', () => {
     );
     rerender({ bookIds: ['JHN'] });
     expect(result.current.phase).toEqual({ kind: 'empty' });
+  });
+
+  it('follows an empty string token and keeps results when pagination cycles', async () => {
+    const { wrapper, mockSearchVerses } = createSearchFixture();
+    mockSearchVerses
+      .mockResolvedValueOnce(versesPage([], ''))
+      .mockResolvedValueOnce(versesPage([], 'second'))
+      .mockResolvedValueOnce(versesPage(['JHN.3.16'], ''));
+    const { result } = renderHook(() => useBibleSearch({ versionId: 111 }), { wrapper });
+    act(() => result.current.selectSuggestion('love'));
+    await waitFor(() =>
+      expect(result.current.phase).toMatchObject({
+        kind: 'results',
+        verses: [{ id: 'JHN.3.16' }],
+        nextPage: 'none',
+      }),
+    );
+    act(() => result.current.loadMore());
+    expect(result.current.phase).toMatchObject({ nextPage: 'none' });
+    expect(mockSearchVerses.mock.calls.map((call) => call[2].pageToken)).toEqual([
+      undefined,
+      '',
+      'second',
+    ]);
+  });
+
+  it('finishes an empty search when the server repeats the current token', async () => {
+    const { wrapper, mockSearchVerses } = createSearchFixture();
+    mockSearchVerses.mockResolvedValue(versesPage([], 'A'));
+    const { result } = renderHook(() => useBibleSearch({ versionId: 111 }), { wrapper });
+    act(() => result.current.selectSuggestion('love'));
+    await waitFor(() => expect(result.current.phase).toEqual({ kind: 'empty' }));
+    expect(mockSearchVerses).toHaveBeenCalledTimes(2);
   });
 
   it('skips nonmatching pages, retries failures, and reuses loaded results when the book filter changes', async () => {

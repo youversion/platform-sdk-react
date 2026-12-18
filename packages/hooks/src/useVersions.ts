@@ -52,12 +52,6 @@ export function useVersions(
         }
       : undefined;
 
-  // Create stable keys for arrays to avoid unnecessary refetches
-  const languageRangesKey = Array.isArray(languageRanges)
-    ? languageRanges.join(',')
-    : languageRanges;
-  const fieldsKey = options?.fields?.join(',');
-
   const {
     data: versions,
     loading,
@@ -67,11 +61,11 @@ export function useVersions(
     [
       ...keyBase,
       'versions',
-      languageRangesKey,
+      Array.isArray(languageRanges) ? languageRanges : [languageRanges],
       licenseId,
       options?.page_size,
       options?.page_token,
-      fieldsKey,
+      options?.fields,
       options?.all_available,
     ],
     () =>

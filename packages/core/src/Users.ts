@@ -773,12 +773,8 @@ export class YouVersionAPIUsers {
    * @returns true if token is expired or about to expire
    */
   static isTokenExpired(): boolean {
-    const expiryDate = YouVersionPlatformConfiguration.tokenExpiryDate;
-    if (!expiryDate) {
-      return true; // No expiry date means no token or invalid token
-    }
-
-    return new Date().getTime() >= expiryDate.getTime();
+    const expiry = YouVersionPlatformConfiguration.tokenExpiryDate?.getTime();
+    return expiry === undefined || Number.isNaN(expiry) || expiry <= Date.now();
   }
 
   /**

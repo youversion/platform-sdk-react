@@ -49,6 +49,8 @@ describe('expandPassageId', () => {
     expect(expandPassageId('JHN.3.-18')).toBeNull();
     expect(expandPassageId('JHN.3.16-18-20')).toBeNull();
     expect(expandPassageId('JHN.3.16.18')).toBeNull();
+    expect(expandPassageId('JHN.0.16')).toBeNull();
+    expect(expandPassageId('JHN.INTRO.16')).toBeNull();
   });
 
   it('returns null for a reversed range', () => {

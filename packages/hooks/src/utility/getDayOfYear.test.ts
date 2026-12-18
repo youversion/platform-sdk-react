@@ -1,7 +1,17 @@
-import { describe, it, expect, test } from 'vitest';
+import { describe, it, expect, test, vi } from 'vitest';
 import { getDayOfYear } from './getDayOfYear';
 
 describe('getDayOfYear', () => {
+  it('uses the local calendar day across daylight saving changes', () => {
+    vi.stubEnv('TZ', 'America/Chicago');
+    try {
+      expect(getDayOfYear(new Date('2025-07-04T04:59:59Z'))).toBe(184);
+      expect(getDayOfYear(new Date('2025-07-04T05:00:00Z'))).toBe(185);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   // Group 1: Standard days
   test.for([
     { date: new Date(2025, 0, 1), expected: 1, label: 'Jan 1' },

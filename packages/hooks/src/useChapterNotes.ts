@@ -60,13 +60,13 @@ export function useChapterNotes(
   const { data, error, loading, refetch } = useApiData(
     chapterKey,
     async ({ signal }) => {
-      const requestToken =
-        account && YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes');
-      if (!requestToken || !account) throw new Error('Read Notes access is required');
       const notes = new Map<string, Note>();
       const visited = new Set<string>();
       let page_token: string | null = null;
       do {
+        const requestToken =
+          account && YouVersionPlatformConfiguration.getOAuthAccessToken(account, 'read_notes');
+        if (!requestToken) throw new Error('Read Notes access is required');
         const page = await client.getNotes({ version_id, passage_id, page_token }, requestToken);
         signal.throwIfAborted();
         for (const note of page.data) {
