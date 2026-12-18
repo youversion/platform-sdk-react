@@ -3365,7 +3365,9 @@ function playChapterChange(view: 'edit' | 'list'): Play {
     const edit = within(await overlays.findByRole('dialog', { name: english.notesEdit }));
     if (view === 'list') {
       await userEvent.click(edit.getByRole('button', { name: english.back }));
-      await expect(await overlays.findByRole('dialog', { name: 'John 1:2' })).toBeVisible();
+      const returned = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+      await expect(returned.queryByRole('textbox')).toBeNull();
+      await expect(returned.getByRole('button', { name: editRangeNoteName })).toBeVisible();
     }
 
     storyNavigation.parse(loaded.hostNavigation).request({ versionId: 111, passageId: 'JHN.3' });
@@ -3380,7 +3382,7 @@ function playChapterChange(view: 'edit' | 'list'): Play {
 export const BackDismissesEditOutsideOriginalChapter: Story = {
   ...RefreshDisplayedChapterAfterNavigation,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
-  parameters: savedRangeNoteSession,
+  parameters: readOnlyNotesSession(rangeNote),
   play: playChapterChange('edit'),
 };
 
