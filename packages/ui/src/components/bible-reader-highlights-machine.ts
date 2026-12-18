@@ -688,13 +688,15 @@ export const bibleReaderHighlightsMachine = setup({
           current.services.current.invalidateHighlightsPermission(),
         );
         if (op.kind === 'remove') return;
-        // Toggling or navigating clears overlay claims. FIFO keeps every newer
-        // write in the queue until this batch settles, regardless of visibility.
+        // Authorized taps wait in the queue. After permission is lost, newer
+        // taps go straight to the stash instead, even across navigation.
+        const pending = peekPendingHighlights();
         const retry = deniedVerses.filter(
           (verse) =>
             !context.queue.some(
               (later) => scopesEqual(later.scope, op.scope) && later.verses.includes(verse),
-            ),
+            ) &&
+            !pending.some((saved) => scopesEqual(saved, op.scope) && saved.verses.includes(verse)),
         );
         if (retry.length > 0) {
           enqueue(() => appendPendingHighlight(opToPending(op, retry)));
