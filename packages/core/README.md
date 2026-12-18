@@ -224,11 +224,9 @@ objects, so JSON output, exact snapshots, and `keyof SearchUnifiedResponse` incl
 it. The public type keeps the property optional for existing fixtures and hook
 overrides.
 
-Explicit video selection is available through core `SearchClient.searchUnified`
-with `ContentLibrarySearchOptions`. The existing React `useUnifiedSearch` hook
-continues to accept only `verses`, `topics`, and `images`. For options shared with
-the hook, use `SearchUnifiedOptions` or `UseUnifiedSearchProps` rather than deriving
-the wider core selection from `Parameters<SearchClient['searchUnified']>`.
+Use `ContentLibrarySearchOptions` to share selections between `SearchClient.searchUnified`
+and React's `useUnifiedSearch`, including `fields: ['videos']`. The legacy
+`SearchUnifiedOptions` type covers only `verses`, `topics`, and `images`.
 
 `SearchClient.searchVideos` accepts `organizationIds` as UUID filters combined with
 OR. Omit the option or pass `[]` to search all organizations accessible to the app.

@@ -1,8 +1,49 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
-import type { SearchUnifiedResponse } from '@youversion/platform-core';
+import { expect, expectTypeOf, it, vi } from 'vitest';
+import type { SearchUnifiedOptions, SearchUnifiedResponse } from '@youversion/platform-core';
 import { useUnifiedSearch, type UseUnifiedSearchProps } from './index';
 import { createSearchClientStub, createYVWrapper } from './test/utils';
+
+it('requests video IDs alone and alongside verses when only fields change', async () => {
+  expectTypeOf<['unknown']>().not.toExtend<UseUnifiedSearchProps['fields']>();
+  const searchClient = createSearchClientStub({
+    async searchUnified(_query, _versionId, _languageRanges, options) {
+      return {
+        verses: options?.fields?.includes('verses') ? [{ id: 'ROM.8.28' }] : [],
+        videos: options?.fields?.includes('videos') ? [{ id: 'hope-video' }] : [],
+        topics: [],
+        images: [],
+        didYouMean: [],
+        searchInsteadFor: null,
+      };
+    },
+  });
+  const searchUnified = vi.spyOn(searchClient, 'searchUnified');
+  const initialProps: UseUnifiedSearchProps = {
+    query: 'hope',
+    versionId: 111,
+    languageRanges: 'en',
+    fields: ['videos'],
+  };
+  const { result, rerender } = renderHook(
+    (props: UseUnifiedSearchProps) => useUnifiedSearch(props),
+    {
+      wrapper: createYVWrapper('test-app', { searchClient }),
+      initialProps,
+    },
+  );
+  const videos = [{ id: 'hope-video' }];
+  await waitFor(() => expect(result.current.data).toMatchObject({ videos, verses: [] }));
+  expect(searchUnified).toHaveBeenCalledExactlyOnceWith('hope', 111, 'en', { fields: ['videos'] });
+  rerender({ ...initialProps, fields: ['verses', 'videos'] });
+  await waitFor(() =>
+    expect(result.current.data).toMatchObject({ videos, verses: [{ id: 'ROM.8.28' }] }),
+  );
+  expect(searchUnified).toHaveBeenCalledTimes(2);
+  expect(searchUnified).toHaveBeenNthCalledWith(2, 'hope', 111, 'en', {
+    fields: ['verses', 'videos'],
+  });
+});
 
 it('loads distinct snapshots for every search input and supports disabling, error recovery, and overrides', async () => {
   let fail = false;
@@ -109,6 +150,7 @@ it('loads distinct snapshots for every search input and supports disabling, erro
     didYouMean: ['override'],
     searchInsteadFor: null,
   };
+  type LegacyProps = Omit<UseUnifiedSearchProps, 'fields'> & SearchUnifiedOptions;
   const overridden = renderHook(
     () =>
       useUnifiedSearch({
@@ -120,7 +162,12 @@ it('loads distinct snapshots for every search input and supports disabling, erro
       wrapper: createYVWrapper('override-app', {
         searchClient,
         hookOverrides: {
-          useUnifiedSearch: () => ({ data: snapshot, loading: false, error: null, refetch() {} }),
+          useUnifiedSearch: (_props: LegacyProps) => ({
+            data: snapshot,
+            loading: false,
+            error: null,
+            refetch() {},
+          }),
         },
       }),
     },
