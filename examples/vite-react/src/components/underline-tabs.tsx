@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+import { cn } from '@/lib/utils';
 
 export interface UnderlineTab<Id extends string> {
   readonly id: Id;
@@ -109,7 +110,7 @@ export function UnderlineTabs<Id extends string>({
       role={links ? 'navigation' : 'tablist'}
       aria-label={label}
       onKeyDown={onKeyDown}
-      className={`relative flex pb-1 ${className}`}
+      className={cn('relative flex pb-1', className)}
     >
       {tabs.map((tab) => {
         const selected = tab.id === value;

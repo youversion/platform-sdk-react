@@ -151,7 +151,7 @@ export function BibleReaderNotesComposer({
             {!confirmation && (
               <p
                 id={referenceId}
-                className="yv:text-[13px] yv:font-medium yv:text-muted-foreground"
+                className="yv:text-caption yv:font-medium yv:text-muted-foreground"
               >
                 <bdi dir="auto">{draft.selection.reference}</bdi>
               </p>
@@ -260,7 +260,7 @@ export function BibleReaderNotesComposer({
             onInput={(event) => onChange({ text: event.currentTarget.value })}
             readOnly={saving}
             dir="auto"
-            className="yv:[min-block-size:3rem] yv:[max-block-size:calc(3lh+1.5rem)] yv:overflow-y-auto yv:resize-none yv:rounded-[8px] yv:border-0 yv:bg-secondary yv:p-3 yv:text-[13px] yv:font-medium yv:leading-snug yv:shadow-none yv:focus-visible:ring-1 yv:md:text-[13px]"
+            className="yv:[min-block-size:3rem] yv:[max-block-size:calc(3lh+1.5rem)] yv:overflow-y-auto yv:resize-none yv:rounded-control yv:border-0 yv:bg-secondary yv:p-3 yv:text-caption yv:font-medium yv:leading-snug yv:shadow-none yv:focus-visible:ring-1 yv:md:text-caption"
           />
           {failed && (
             <p role="alert" className="yv:text-sm yv:text-destructive">

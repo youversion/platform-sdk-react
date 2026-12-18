@@ -99,7 +99,7 @@ function VersionAbbreviationIcon({ text }: { text: string }) {
     <div
       ref={containerRef}
       dir="auto"
-      className="yv:relative yv:flex yv:flex-col yv:w-full yv:h-full yv:px-1.5 yv:font-serif! yv:[&_*]:font-serif! yv:leading-[1.03] yv:font-bold yv:text-foreground yv:items-center yv:justify-center"
+      className="yv:relative yv:flex yv:flex-col yv:size-full yv:px-1.5 yv:font-serif yv:[&_*]:font-serif yv:leading-[1.03] yv:font-bold yv:text-foreground yv:items-center yv:justify-center"
     >
       <div
         ref={measureRef}
@@ -122,7 +122,7 @@ function VersionAbbreviationIcon({ text }: { text: string }) {
 
 function VersionCountBadge({ count, loading }: { count: number; loading: boolean }): ReactElement {
   return (
-    <span className="yv:flex yv:shrink-0 yv:min-w-4 yv:items-center yv:justify-center yv:rounded-lg yv:bg-muted yv:px-1 yv:text-[10px]! yv:font-medium! yv:leading-4 yv:tabular-nums">
+    <span className="yv:flex yv:shrink-0 yv:min-w-4 yv:items-center yv:justify-center yv:rounded-lg yv:bg-muted yv:px-1 yv:text-micro yv:font-medium yv:leading-4 yv:tabular-nums">
       {loading ? <LoaderIcon aria-hidden="true" className="yv:size-3 yv:animate-spin" /> : count}
     </span>
   );
@@ -143,12 +143,12 @@ function LanguageEntry({ name }: { name: string }): ReactElement {
     >
       <span className="yv:flex yv:min-w-0 yv:items-center yv:gap-2">
         <GlobeIcon aria-hidden="true" className="yv:size-6 yv:shrink-0" />
-        <span className="yv:truncate yv:text-[13px]! yv:font-normal! yv:leading-[1.25]">
+        <span className="yv:truncate yv:text-caption yv:font-normal yv:leading-[1.25]">
           {t('language')}
         </span>
       </span>{' '}
       <span className="yv:flex yv:min-w-0 yv:items-center yv:justify-end yv:gap-1.5">
-        <bdi dir="auto" className="yv:min-w-0 yv:truncate yv:text-xs! yv:font-bold! yv:leading-4">
+        <bdi dir="auto" className="yv:min-w-0 yv:truncate yv:text-xs yv:font-bold yv:leading-4">
           {name}
         </bdi>{' '}
         <VersionCountBadge count={count} loading={versionsLoading} />
@@ -237,7 +237,7 @@ export function VersionList({
   return (
     <div
       className={cn(
-        'yv:overflow-y-auto yv:h-full yv:flex yv:flex-col yv:font-sans yv:transition-all yv:duration-300 yv:rounded-2xl yv:origin-center',
+        'yv:overflow-y-auto yv:h-full yv:flex yv:flex-col yv:font-sans yv:transition-colors yv:duration-300 yv:rounded-2xl',
         headerOwnsChrome ? versionRowMinBlockSize : 'yv:min-h-0',
       )}
       data-yv-sdk
@@ -296,7 +296,7 @@ export function VersionList({
                     </ItemMedia>
                     <ItemContent className="yv:min-w-0">
                       <VersionPublisherName name={publisherName(version.organization_id)} />
-                      <ItemTitle className="yv:line-clamp-2 yv:text-start yv:text-[13px]! yv:font-medium! yv:leading-[1.25]">
+                      <ItemTitle className="yv:line-clamp-2 yv:text-start yv:text-caption yv:leading-[1.25]">
                         <bdi dir="auto">{version.title}</bdi>
                       </ItemTitle>
                     </ItemContent>
@@ -341,7 +341,7 @@ export function VersionList({
                   </ItemMedia>
                   <ItemContent className="yv:min-w-0">
                     <VersionPublisherName name={publisherName(version.organization_id)} />
-                    <ItemTitle className="yv:line-clamp-2 yv:text-start yv:text-[13px]! yv:font-medium! yv:leading-[1.25]">
+                    <ItemTitle className="yv:line-clamp-2 yv:text-start yv:text-caption yv:leading-[1.25]">
                       <bdi dir="auto">{version.title}</bdi>
                     </ItemTitle>
                   </ItemContent>

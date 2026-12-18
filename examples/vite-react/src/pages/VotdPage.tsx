@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
+import { cn } from '@/lib/utils';
 import { ChevronLeft, ChevronRight, ImageOff } from 'lucide-react';
 import {
   BibleClient,
@@ -20,7 +21,7 @@ import { SegmentedControl } from '@/components/segmented-control';
 /** Number of dates in the carousel, starting today. */
 const DAYS = 5;
 /** Empty and error states take the shape of a card on the stack. */
-const stackCardFrame = 'size-full rounded-[1.25rem] border border-dashed border-foreground/15';
+const stackCardFrame = 'size-full rounded-artwork border border-dashed border-foreground/15';
 /** Most images shown in the day's stack. */
 const STACK_SIZE = 5;
 
@@ -110,6 +111,9 @@ export function VotdPage() {
 
   return (
     <ExamplePage>
+      <span role="status" className="sr-only">
+        {tab === 'image' && artwork.status === 'loading' && 'Loading images'}
+      </span>
       <ExampleHeader
         title="Verse of the day"
         actions={<LanguageMenu value={selectedLanguage} onChange={setLanguage} />}
@@ -131,18 +135,17 @@ export function VotdPage() {
             // On phones the date controls sit under the card, so its slot keeps a typical
             // verse's height while the card loads (the loading card is shorter) and the
             // controls don't jump when the verse arrives.
-            className={`tab-panel flex w-full items-center ${cardSize === 'lg' ? 'max-w-[30rem] max-lg:min-h-[17rem]' : 'max-w-[22rem] max-lg:min-h-[13.5rem]'}`}
+            className={cn(
+              'tab-panel flex w-full items-center',
+              cardSize === 'lg' ? 'max-w-120 max-lg:min-h-68' : 'max-w-88 max-lg:min-h-54',
+            )}
           >
             <VerseOfTheDay dayOfYear={day} versionId={versionId} size={cardSize} />
           </div>
         ) : (
           <CardStack key="image" panel={panel}>
             {artwork.status === 'loading' ? (
-              <div
-                role="status"
-                aria-label="Loading images"
-                className="size-full rounded-[1.25rem] bg-muted motion-safe:animate-pulse"
-              />
+              <div className="size-full rounded-artwork bg-muted motion-safe:animate-pulse" />
             ) : artwork.status === 'error' ? (
               <ErrorState
                 subject="the artwork"
@@ -166,15 +169,12 @@ export function VotdPage() {
             )}
           </CardStack>
         )}
-        <section
-          aria-label="Date"
-          className="flex w-full max-w-[27.5rem] flex-col items-center gap-5"
-        >
+        <section aria-label="Date" className="flex w-full max-w-110 flex-col items-center gap-5">
           <div className="flex w-full flex-col gap-1.5">
-            <p className="text-[11px]/none font-bold tracking-[0.16em] text-muted-foreground uppercase">
+            <p className="text-label/none font-bold tracking-[0.16em] text-muted-foreground uppercase">
               Verse of the day
             </p>
-            <h2 className="min-h-[1.5625rem] text-[1.5625rem]/none font-bold tracking-tight">
+            <h2 className="min-h-6.25 text-card-title/none font-bold tracking-tight">
               {passageId !== null ? (
                 <PassageLabel passageId={passageId} versionId={versionId} spinner />
               ) : votd.status === 'loading' ? (
@@ -185,7 +185,7 @@ export function VotdPage() {
           {/* On wide screens the Image tab keeps the size control's slot, hidden, so the date
               controls beside the deck stay put when the tab changes. */}
           <div
-            className={`self-start ${tab === 'card' ? '' : 'invisible max-lg:hidden'}`}
+            className={cn('self-start', tab !== 'card' && 'invisible max-lg:hidden')}
             inert={tab === 'card' ? undefined : true}
           >
             <SegmentedControl
@@ -225,11 +225,14 @@ export function VotdPage() {
               {Array.from({ length: DAYS }, (_, dot) => (
                 <span
                   key={dot}
-                  className={`size-2 rounded-full ${dot === index ? 'bg-foreground' : 'bg-muted-foreground/40'}`}
+                  className={cn(
+                    'size-2 rounded-full',
+                    dot === index ? 'bg-foreground' : 'bg-muted-foreground/40',
+                  )}
                 />
               ))}
             </span>
-            <span className="text-[13px] text-muted-foreground">
+            <span className="text-caption text-muted-foreground">
               {index + 1} of {DAYS}
             </span>
           </div>
@@ -242,7 +245,7 @@ export function VotdPage() {
 /** The area the image deck sits in: tall enough for 9:16 wallpapers, with room for controls. */
 function CardStack({ panel, children }: { panel: TabPanel; children: ReactNode }) {
   return (
-    <div {...panel} className="tab-panel mb-10 h-[min(40rem,72dvh)] w-full max-w-[30rem] p-5">
+    <div {...panel} className="tab-panel mb-10 h-[min(40rem,72dvh)] w-full max-w-120 p-5">
       {children}
     </div>
   );

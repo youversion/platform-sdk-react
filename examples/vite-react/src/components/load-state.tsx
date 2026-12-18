@@ -2,6 +2,7 @@ import type { ReactNode, SyntheticEvent } from 'react';
 import { useQuery, type QueryKey, type UseQueryOptions } from '@tanstack/react-query';
 import { getHttpStatus } from '@youversion/platform-react-ui';
 import { ErrorState } from '@/components/empty-state';
+import { cn } from '@/lib/utils';
 
 export type Load<T> =
   | { status: 'loading' }
@@ -71,7 +72,7 @@ export function LoadState<T>({
 
 /** A gray placeholder block. Size and shape it with `className`. */
 export function Bone({ className = '' }: { className?: string }) {
-  return <div className={`rounded-xl bg-muted motion-safe:animate-pulse ${className}`} />;
+  return <div className={cn('rounded-xl bg-muted motion-safe:animate-pulse', className)} />;
 }
 
 /**

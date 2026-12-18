@@ -70,7 +70,7 @@ export const OpenTrending: Story = {
     defaultChapter: '1',
   },
   render: (args) => (
-    <div className="yv:h-screen yv:bg-background">
+    <div className="yv:h-dvh yv:bg-background">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -112,7 +112,7 @@ function NavigationExample() {
     return connection;
   });
   return (
-    <div className="yv:h-screen yv:flex yv:flex-col">
+    <div className="yv:h-dvh yv:flex yv:flex-col">
       <Button onClick={() => navigation.focusReference({ versionId: 111, passageId: 'JHN.1.51' })}>
         Focus John 1:51
       </Button>
@@ -253,7 +253,7 @@ export const SearchAndReturn: Story = {
   ...OpenTrending,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   render: (args) => (
-    <div className="yv:grid yv:h-screen yv:grid-rows-[auto_1fr] yv:bg-background">
+    <div className="yv:grid yv:h-dvh yv:grid-rows-[auto_1fr] yv:bg-background">
       <button type="button" data-testid="outside-reader-control">
         Outside reader
       </button>
