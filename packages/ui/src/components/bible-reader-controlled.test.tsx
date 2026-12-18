@@ -1191,7 +1191,8 @@ it('reads Notes only when built-in markers or Save can display them', async () =
   for (const props of [
     { getVerseIndicator: () => ({ label: 'Host marker' }) },
     { showVerseNumbers: false },
-  ]) {
+    { verseActions: 'none', includeSave: true },
+  ] satisfies Partial<BibleReaderRootProps>[]) {
     const view = renderReaderWithHighlightAuth(mockUserInfo, {
       ...props,
       verseActionItems: ['copy'],
