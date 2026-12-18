@@ -2285,7 +2285,7 @@ function markerWithoutSave(verseActionItems: 'copy'[]): Story {
       await userEvent.click(marker);
       const overlays = await readerOverlays(root);
       const dialog = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
-      await expect(await dialog.findByText(singleNote.content)).toBeVisible();
+      await waitFor(() => expect(dialog.getByText(singleNote.content)).toBeVisible());
       const saved = deferred<NoteRequest>();
       getWorker().use(
         http.post<never, NoteRequest>('*/v1/notes', async ({ request }) => {
@@ -2311,7 +2311,7 @@ function markerWithoutSave(verseActionItems: 'copy'[]): Story {
       const verse = within(await readerVerse(root, 2));
       await userEvent.click(await verse.findByRole('button', { name: 'Notes 2' }));
       const history = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
-      await expect(await history.findByText(singleNote.content)).toBeVisible();
+      await waitFor(() => expect(history.getByText(singleNote.content)).toBeVisible());
       await expect(history.queryByRole('textbox')).toBeNull();
       await expect(within(history.getByRole('article')).queryByRole('button')).toBeNull();
 
