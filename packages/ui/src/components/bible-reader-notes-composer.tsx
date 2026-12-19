@@ -131,6 +131,7 @@ export function BibleReaderNotesComposer({
   const savedNoteEditButtonRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef<HTMLElement | null>(null);
+  const [animateEdit, setAnimateEdit] = useState(false);
   const [listHeight, setListHeight] = useState<number>();
   const { focusNoteId } = dialog;
   const draft = 'draft' in dialog ? dialog.draft : undefined;
@@ -367,6 +368,10 @@ export function BibleReaderNotesComposer({
       <DialogContent
         ref={contentRef}
         scrollable
+        onClickCapture={(event) => {
+          // Keyboard and assistive activations have no pointer click count.
+          if (view !== 'edit') setAnimateEdit(event.detail > 0);
+        }}
         onPointerDown={updateTouchPress}
         onPointerUp={updateTouchPress}
         onPointerCancel={updateTouchPress}
@@ -455,14 +460,17 @@ export function BibleReaderNotesComposer({
             )}
           </div>
         </div>
-        {view !== 'savedNotes' && (
-          <div
-            className={
-              view === 'edit'
-                ? 'yv:@max-[14rem]:-mx-4 yv:animate-in yv:fade-in-0 yv:motion-safe:slide-in-from-bottom-2 yv:duration-200 yv:ease-out'
-                : undefined
-            }
-          >
+        {/* Keep only the empty transition surface on Back so a quick reopen
+            can reverse from the current position without retaining the draft. */}
+        <div
+          key={view === 'create' ? 'create' : 'saved'}
+          className={cn(
+            view === 'edit' && 'yv:@max-[14rem]:-mx-4',
+            (view === 'savedNotes' || (view === 'edit' && animateEdit)) &&
+              'yv:note-edit-transition',
+          )}
+        >
+          {view !== 'savedNotes' && (
             <form
               aria-busy={saving}
               className={confirmation ? 'yv:hidden' : 'yv:flex yv:flex-col yv:gap-4'}
@@ -524,8 +532,8 @@ export function BibleReaderNotesComposer({
                 </Button>
               </div>
             </form>
-          </div>
-        )}
+          )}
+        </div>
 
         {view === 'savedNotes' &&
           !confirmation &&

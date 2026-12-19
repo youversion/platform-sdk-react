@@ -747,9 +747,11 @@ export const EditsSavedNote: Story = {
     await expect(composer.getByRole('button', { name: english.notesSave })).toBeDisabled();
     const savedNoteButton = composer.getByRole('button', { name: editRangeNoteName });
     await waitFor(() => expect(root.activeElement).toBe(savedNoteButton));
-    await userEvent.click(savedNoteButton);
+    const openedWithEnter = await verifyNativeBrowserKey('{Enter}', () => Promise.resolve());
+    if (!openedWithEnter) savedNoteButton.click();
     await overlays.findByRole('dialog', { name: english.notesEdit });
     const editor = composer.getByRole<HTMLTextAreaElement>('textbox');
+    await expect(editor.checkVisibility({ checkOpacity: true })).toBe(true);
     const save = composer.getByRole('button', { name: 'Save' });
     const savedColor = composer.getByRole('button', { name: 'yellow' });
     await expect(editor).toHaveValue(rangeNote.content);
@@ -769,7 +771,7 @@ export const EditsSavedNote: Story = {
     // Starting a scroll on the switch must release the press without toggling it.
     const touch = { pointerType: 'touch', isPrimary: true, bubbles: true, composed: true };
     visibility.dispatchEvent(new PointerEvent('pointerdown', touch));
-    await expect(Number(getComputedStyle(visibility).opacity)).toBeLessThan(1);
+    await waitFor(() => expect(Number(getComputedStyle(visibility).opacity)).toBeLessThan(1));
     visibility.dispatchEvent(new PointerEvent('pointercancel', touch));
     await expect(getComputedStyle(visibility).opacity).toBe('1');
     await expect(visibility).toBeChecked();
