@@ -406,11 +406,13 @@ export const EditAndRetry: Story = {
     await fillEditor(editor, '');
 
     const privacy = composer.getByRole('switch', { name: 'Visibility' });
+    const initialWidth = privacy.offsetWidth;
     privacy.focus();
     const toggledWithEnter = await verifyNativeBrowserKey('{Enter}', async () => {
       await expect(privacy).toBeChecked();
     });
     if (!toggledWithEnter) await userEvent.click(privacy);
+    await expect(privacy.offsetWidth).toBe(initialWidth);
     await confirmDirty();
     await expect(privacy).toBeChecked();
     await expect(privacy).toHaveAccessibleDescription('Public');
@@ -437,8 +439,13 @@ export const EditAndRetry: Story = {
     for (const status of [400, 422, 413]) {
       const rejectedText = `Rejected thought ${status}`;
       await fillEditor(editor, rejectedText);
-      await userEvent.click(composer.getByRole('button', { name: 'Save' }));
+      const retrySave = composer.getByRole('button', { name: 'Save' });
+      const top = retrySave.offsetTop;
+      retrySave.focus();
+      await userEvent.click(retrySave);
       await expect(await composer.findByRole('alert')).toBeVisible();
+      await expect(retrySave.offsetTop).toBe(top);
+      await expect(root.activeElement).toBe(retrySave);
       await expect(requests.at(-1)?.content).toBe(rejectedText);
       await fillEditor(editor, 'First thought ');
       await userEvent.click(composer.getByRole('button', { name: 'Save' }));
@@ -796,6 +803,7 @@ export const EditsSavedNote: Story = {
     await userEvent.click(save);
     const saveError = await composer.findByRole('alert');
     await expect(save.offsetTop).toBe(saveTop);
+    await expect(root.activeElement).toBe(save);
     await expect(saveError).toBeVisible();
     const deleteButton = composer.getByRole('button', { name: english.notesDelete });
     await expect(getComputedStyle(saveError).color).toBe(getComputedStyle(deleteButton).color);
@@ -1393,6 +1401,7 @@ export const RetriesDeleteAndKeepsDrafts: Story = {
     await userEvent.click(deleteButton);
     await expect(await confirmDelete.findByRole('alert')).toBeVisible();
     await expect(deleteButton.offsetTop).toBe(deleteTop);
+    await expect(root.activeElement).toBe(deleteButton);
     await expect(deletes).toEqual(['Bearer notes-story-token']);
     try {
       await userEvent.click(confirmDelete.getByRole('button', { name: 'Delete' }));
@@ -1420,6 +1429,9 @@ export const RetriesDeleteAndKeepsDrafts: Story = {
     });
     await expect(currentConfirmation).toHaveAccessibleDescription(english.notesDeleteMessage);
     const deleteCurrent = within(currentConfirmation);
+    await expect(deleteCurrent.getByRole('button', { name: 'Delete' })).toHaveAccessibleDescription(
+      `John 1:1-2,4 ${rangeNote.content}`,
+    );
     await userEvent.click(deleteCurrent.getByRole('button', { name: 'Delete' }));
     await waitFor(() =>
       expect(overlays.queryByRole('dialog', { name: english.notesDeleteTitle })).toBeNull(),

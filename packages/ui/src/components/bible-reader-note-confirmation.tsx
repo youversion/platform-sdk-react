@@ -1,10 +1,20 @@
 'use client';
 
-import { useId, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactElement,
+  type RefObject,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { cn } from '@/lib/utils';
 import { getOwnShadowRoot, isElementFromOwnerDocument } from '@/lib/shadow-root-host';
+import { buildVerseReference } from '@/lib/verse-share';
+import { LoaderIcon } from './icons/loader';
 import { Button } from './ui/button';
 import { DialogDescription } from './ui/dialog';
 import type { AttachedNote } from './use-bible-note-indicators';
@@ -20,6 +30,7 @@ type ConfirmationStatus = 'pending' | 'failed' | null;
 interface NoteConfirmation {
   confirmation: Confirmation | null;
   copy: ReturnType<typeof confirmationCopy> | null;
+  deleteTarget?: AttachedNote;
   descriptionId: string;
   contentRef: RefObject<HTMLDivElement | null>;
   cancelRef: RefObject<HTMLButtonElement | null>;
@@ -140,6 +151,7 @@ export function useNoteConfirmation({
   return {
     confirmation,
     copy: confirmation ? confirmationCopy(t, confirmation.kind, keepsDraftText) : null,
+    deleteTarget: confirmation?.kind === 'delete' ? targetNote : undefined,
     descriptionId,
     contentRef,
     cancelRef,
@@ -165,15 +177,70 @@ export function NoteRequestError({ failed }: { failed: boolean }): ReactElement 
   );
 }
 
+export function NoteRequestButton({
+  pending,
+  failed,
+  disabled,
+  children,
+  ...props
+}: ComponentProps<typeof Button> & { pending: boolean; failed: boolean }): ReactElement {
+  const ref = useRef<HTMLButtonElement>(null);
+  const wasPending = useRef(false);
+  useLayoutEffect(() => {
+    const button = ref.current;
+    // Disabled actions can leave focus on the page or the dialog's focus trap.
+    if (wasPending.current && !pending && failed && button) {
+      const active = getOwnShadowRoot(button)?.activeElement ?? button.ownerDocument.activeElement;
+      if (active === button.ownerDocument.body || active === button.closest('[role="dialog"]')) {
+        button.focus();
+      }
+    }
+    wasPending.current = pending;
+  }, [pending, failed]);
+
+  return (
+    <Button {...props} ref={ref} disabled={disabled || pending} aria-busy={pending}>
+      <span className="yv:relative yv:inline-grid yv:place-items-center">
+        <span
+          className={
+            pending ? 'yv:opacity-0 yv:transition-opacity yv:delay-150 yv:duration-0' : undefined
+          }
+        >
+          {children}
+        </span>
+        <LoaderIcon
+          aria-hidden="true"
+          className={cn(
+            'yv:absolute yv:size-4',
+            pending
+              ? 'yv:motion-safe:animate-spin yv:transition-opacity yv:delay-150 yv:duration-0'
+              : 'yv:opacity-0',
+          )}
+        />
+      </span>
+    </Button>
+  );
+}
+
 export function NoteConfirmationActions({
   prompt,
+  bookName,
+  chapter,
   onConfirm,
 }: {
   prompt: NoteConfirmation;
+  bookName: string;
+  chapter: string | number;
   onConfirm: () => void;
 }): ReactElement | null {
   const { t } = useTranslation(undefined, { i18n });
-  const { copy, descriptionId, cancelRef, status, cancel } = prompt;
+  const { copy, descriptionId, cancelRef, status, cancel, deleteTarget } = prompt;
+  const previewId = useId();
+  // Keep the accessible description short too. CSS clamping only limits visible text.
+  const preview = deleteTarget?.note.content
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/^(.{120}).+$/u, '$1…');
   if (!copy) return null;
   return (
     <div className="yv:flex yv:flex-col yv:gap-4" aria-busy={status === 'pending'}>
@@ -184,6 +251,26 @@ export function NoteConfirmationActions({
       >
         {copy.message}
       </DialogDescription>
+      {deleteTarget && (
+        <div
+          id={previewId}
+          className="yv:rounded-[12px] yv:bg-muted yv:p-3 yv:text-sm yv:[overflow-wrap:anywhere]"
+        >
+          <p dir="auto" className="yv:font-semibold">
+            {buildVerseReference({
+              bookName,
+              chapter,
+              verses: deleteTarget.verses,
+              versionAbbreviation: '',
+            })}
+          </p>
+          {preview && (
+            <p dir="auto" className="yv:mt-1 yv:line-clamp-2">
+              {preview}
+            </p>
+          )}
+        </div>
+      )}
       {prompt.confirmation?.kind === 'delete' && <NoteRequestError failed={status === 'failed'} />}
       <div className="yv:flex yv:flex-wrap yv:justify-end yv:gap-2">
         <Button
@@ -195,14 +282,16 @@ export function NoteConfirmationActions({
         >
           {t('cancel')}
         </Button>
-        <Button
+        <NoteRequestButton
           type="button"
           variant="destructive"
-          disabled={status === 'pending'}
+          aria-describedby={deleteTarget ? previewId : undefined}
+          pending={status === 'pending'}
+          failed={status === 'failed'}
           onClick={onConfirm}
         >
           {copy.action}
-        </Button>
+        </NoteRequestButton>
       </div>
     </div>
   );

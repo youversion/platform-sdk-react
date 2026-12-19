@@ -26,6 +26,7 @@ import {
 import { HighlightColorCircle } from './highlight-color-circle';
 import {
   NoteConfirmationActions,
+  NoteRequestButton,
   NoteRequestError,
   useNoteConfirmation,
   type NoteDismissAction,
@@ -269,11 +270,9 @@ export function BibleReaderNotesComposer({
         <span id={visibilityId} className="yv:[grid-area:1/1]">
           {draft.visibility === 'private' ? t('notesPrivate') : t('notesPublic')}
         </span>
-        {view === 'edit' && (
-          <span aria-hidden="true" className="yv:invisible yv:[grid-area:1/1]">
-            {draft.visibility === 'private' ? t('notesPublic') : t('notesPrivate')}
-          </span>
-        )}
+        <span aria-hidden="true" className="yv:invisible yv:[grid-area:1/1]">
+          {draft.visibility === 'private' ? t('notesPublic') : t('notesPrivate')}
+        </span>
       </span>
     </button>
   );
@@ -496,7 +495,7 @@ export function BibleReaderNotesComposer({
                 {editor}
                 {view === 'edit' && colors}
               </div>
-              {(view === 'edit' || failed) && <NoteRequestError failed={failed} />}
+              <NoteRequestError failed={failed} />
               <div className="yv:flex yv:flex-wrap yv:items-center yv:justify-between yv:gap-2">
                 {view !== 'edit' && (
                   <Button
@@ -523,13 +522,15 @@ export function BibleReaderNotesComposer({
                     {t('notesDelete')}
                   </Button>
                 )}
-                <Button
+                <NoteRequestButton
                   type="submit"
-                  disabled={saving || !canSave}
+                  pending={saving}
+                  failed={failed}
+                  disabled={!canSave}
                   className="yv:ms-auto yv:[block-size:48px] yv:[min-inline-size:81px] yv:rounded-full yv:px-6 yv:text-base"
                 >
                   {t('notesSave')}
-                </Button>
+                </NoteRequestButton>
               </div>
             </form>
           )}
@@ -572,7 +573,12 @@ export function BibleReaderNotesComposer({
           </div>
         )}
 
-        <NoteConfirmationActions prompt={prompt} onConfirm={confirm} />
+        <NoteConfirmationActions
+          bookName={bookName}
+          chapter={selection.chapter}
+          prompt={prompt}
+          onConfirm={confirm}
+        />
       </DialogContent>
     </Dialog>
   );
