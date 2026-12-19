@@ -210,6 +210,8 @@ function deferred<T>() {
 async function openComposer(root: ShadowRoot, reference: string) {
   const overlays = await readerOverlays(root);
   const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
+  // Save snapshots the passage label. Wait for the book title before it can capture "JHN".
+  await waitFor(() => expect(root.querySelector('h1')).toHaveTextContent('John'));
   await userEvent.click(actions.getByRole('button', { name: 'Save' }));
   const composer = await overlays.findByRole('dialog', { name: reference });
   await waitFor(() => expect(composer).toBeVisible());
@@ -896,26 +898,31 @@ function readOnlyNotesSession(...notes: object[]) {
 
 export const UpdatesOpenListWhenBooksLoad: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
-  loaders: [prepareCallback],
+  loaders: [
+    prepareCallback,
+    async () => {
+      const books = deferred<void>();
+      getWorker().use(
+        http.get('*/v1/bibles/111/books', async () => {
+          await books.promise;
+          return HttpResponse.json(mockBooks);
+        }),
+      );
+      return { releaseBooks: books.resolve };
+    },
+  ],
   parameters: readOnlyNotesSession(singleNote),
-  beforeEach: ({ loaded }) => {
-    const books = deferred<void>();
-    loaded.releaseBooks = books.resolve;
-    getWorker().use(
-      http.get('*/v1/bibles/111/books', async () => {
-        await books.promise;
-        return HttpResponse.json(mockBooks);
-      }),
-    );
-    return () => books.resolve();
-  },
   play: withWritableSession(async ({ canvasElement, loaded }) => {
-    const root = await waitForShadowRoot(canvasElement);
-    await userEvent.click(
-      await within(await readerVerse(root, 2)).findByRole('button', { name: 'Notes 2' }),
-    );
-    const dialog = await (await readerOverlays(root)).findByRole('dialog', { name: 'JHN 1:2' });
-    loaded.releaseBooks();
+    let dialog: HTMLElement;
+    try {
+      const root = await waitForShadowRoot(canvasElement);
+      await userEvent.click(
+        await within(await readerVerse(root, 2)).findByRole('button', { name: 'Notes 2' }),
+      );
+      dialog = await (await readerOverlays(root)).findByRole('dialog', { name: 'JHN 1:2' });
+    } finally {
+      loaded.releaseBooks();
+    }
     await waitFor(() => expect(dialog).toHaveAccessibleName('John 1:2'));
   }),
 };
@@ -2868,7 +2875,6 @@ export const SaveRefreshesHistory: Story = {
     );
     const root = await waitForShadowRoot(canvasElement);
     await firstRead.promise;
-    await waitFor(() => expect(root.querySelector('h1')).toHaveTextContent('John'));
     await selectVerses(root, [1]);
     let { overlays, composer } = await openComposer(root, 'John 1:1');
     const texts = ['New note in this session', 'Second note in this session'];
