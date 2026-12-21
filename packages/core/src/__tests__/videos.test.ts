@@ -26,6 +26,88 @@ function createVideosClient(): VideosClient {
 }
 
 describe.skipIf(Boolean(process.env.INTEGRATION_TESTS))('VideosClient', () => {
+  it('browses the catalog unfiltered, by each filter, and with all filters across pages', async () => {
+    const client = createVideosClient();
+    const organizationIds = [
+      '550e8400-e29b-41d4-a716-446655440000',
+      '09d8dc67-6b79-4db8-95fb-b9055258b85b',
+    ];
+    const playlistIds = [12, 14];
+    const languageRanges = ['es-MX', '*'];
+    const runtimeRanges = ['0-300', '900-'];
+    const filters = { organizationIds, playlistIds, languageRanges, runtimeRanges };
+    const acceptLanguage = 'es-MX, en;q=0.8';
+    const token = 'next+/=';
+    const video = {
+      id: 'opaque/id',
+      playback_sources: [],
+      playback_preview_sources: [],
+      thumbnail: { url: '/poster?size=thumb' },
+    };
+    const requests: { language: string | null; params: Record<string, string[]> }[] = [];
+    server.use(
+      http.get(`https://${apiHost}/v1/videos`, ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        requests.push({
+          language: request.headers.get('Accept-Language'),
+          params: Object.fromEntries([...params.keys()].map((key) => [key, params.getAll(key)])),
+        });
+        if (params.has('page_token')) return new HttpResponse(null, { status: 204 });
+        return HttpResponse.json({ data: [video], total_size: 73, next_page_token: token });
+      }),
+    );
+
+    await client.getVideos();
+    await client.getVideos({ organizationIds });
+    await client.getVideos({ playlistIds });
+    await client.getVideos({ languageRanges });
+    await client.getVideos({ runtimeRanges });
+    const options = { ...filters, acceptLanguage, pageSize: 99 };
+    const page = await client.getVideos(options);
+    expect(page).toEqual({
+      data: [{ ...video, thumbnail: { url: '/poster' } }],
+      total_size: 73,
+      next_page_token: token,
+    });
+    expect(await client.getVideos({ ...options, pageToken: page.next_page_token })).toEqual({
+      data: [],
+      total_size: 0,
+      next_page_token: null,
+    });
+
+    const organizations = { 'organization_ids[]': organizationIds };
+    const playlists = { 'playlist_ids[]': ['12', '14'] };
+    const languages = { 'language_ranges[]': languageRanges };
+    const runtimes = { 'runtime_ranges[]': runtimeRanges };
+    const all = { ...organizations, ...playlists, ...languages, ...runtimes, page_size: ['99'] };
+    expect(requests).toEqual([
+      ...[{}, organizations, playlists, languages, runtimes].map((params) => ({
+        language: 'en',
+        params,
+      })),
+      { language: acceptLanguage, params: all },
+      { language: acceptLanguage, params: { ...all, page_token: [token] } },
+    ]);
+  });
+
+  it('rejects invalid filters, incomplete video resources and upstream failures', async () => {
+    const client = createVideosClient();
+    for (const options of [
+      { pageSize: 100 },
+      { playlistIds: [1.5] },
+      { organizationIds: ['publisher'] },
+      { languageRanges: ['en-*'] },
+      { runtimeRanges: ['-90'] },
+    ]) {
+      await expect(client.getVideos(options)).rejects.toThrow();
+    }
+    const path = `https://${apiHost}/v1/videos`;
+    server.use(http.get(path, () => HttpResponse.json({ data: [{ id: 'hit' }], total_size: 1 })));
+    await expect(client.getVideos()).rejects.toThrow('Unexpected videos API response');
+    server.use(http.get(path, () => new HttpResponse(null, { status: 424 })));
+    expect(await client.getVideos().catch(getHttpStatus)).toBe(424);
+  });
+
   it('gets a video by opaque id and resolves its thumbnail without changing the playback contract', async () => {
     const videos = createVideosClient();
 

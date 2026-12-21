@@ -661,9 +661,13 @@ export function useBibleReaderNote({
     function requestAuthorization(): DeleteNoteOutcome {
       // A delayed denial can arrive after this account lost access to the saved text.
       if (!latest.current.canAuthorize || !isCurrent() || !readerToken(account)) return 'failed';
-      const currentNote = latest.current.getSavedNote(note.id);
-      if (!currentNote) return 'failed';
-      if (!active) edit(currentNote, selection, source);
+      // Only a list delete needs to build a draft. A delayed storage event
+      // can clear the notes cache while the current draft is still valid.
+      if (!active) {
+        const currentNote = latest.current.getSavedNote(note.id);
+        if (!currentNote) return 'failed';
+        edit(currentNote, selection, source);
+      }
       const pending = currentFlow.current;
       if (!pending) return 'failed';
       // OAuth can remount the Reader. Restore the composer, then require a fresh confirmation.
@@ -676,8 +680,11 @@ export function useBibleReaderNote({
     // Also remember temporary access loss, even if the same grant is restored.
     let accessLost = false;
     const unsubscribe = config.subscribeToAuthSessionChanges((change) => {
+      const lostGrantId = change?.notesAccessLostGrantId;
+      const differentGrant =
+        grantId !== null && lostGrantId !== undefined && lostGrantId !== grantId;
       if (
-        change?.notesAccessLostFor === account ||
+        (change?.notesAccessLostFor === account && !differentGrant) ||
         change?.notesAccessLostFor === null ||
         !writerToken(account)
       )

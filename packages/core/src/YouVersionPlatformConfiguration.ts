@@ -24,6 +24,8 @@ const AUTH_SESSION_CHANGED_EVENT = 'youversion:auth-session-changed';
 /** Historical Notes access loss; a null account means storage was cleared for all accounts. */
 export type AuthSessionChange = {
   notesAccessLostFor?: string | null;
+  /** Grant that lost Notes access, when known from the previous session. */
+  notesAccessLostGrantId?: string;
   /** The Notes grant downgrade could not be persisted; do not immediately retry the denied read. */
   notesRevocationFailed?: boolean;
 };
@@ -37,7 +39,7 @@ function lostNotesAccess(
     (!next ||
       previous.userId !== next.userId ||
       !parsePermissionList(next.scope).includes('read_notes'))
-    ? { notesAccessLostFor: previous.userId }
+    ? { notesAccessLostFor: previous.userId, notesAccessLostGrantId: previous.authorizationId }
     : {};
 }
 
@@ -310,6 +312,7 @@ export class YouVersionPlatformConfiguration {
     );
     notifyAuthSessionChanged({
       notesAccessLostFor: current.userId,
+      notesAccessLostGrantId: current.authorizationId,
       notesRevocationFailed: !persisted,
     });
   }
