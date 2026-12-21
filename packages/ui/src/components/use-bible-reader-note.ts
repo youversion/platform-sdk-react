@@ -222,6 +222,10 @@ function consumeNoteHandoff(
   }
 }
 
+function readerToken(account: string | null) {
+  return account ? config.getOAuthAccessToken(account, 'read_notes') : null;
+}
+
 function writerToken(account: string | null) {
   return account ? config.getOAuthAccessToken(account, 'write_notes') : null;
 }
@@ -497,6 +501,7 @@ export function useBibleReaderNote({
       !enabled ||
       !account ||
       authLoading ||
+      !readerToken(account) ||
       (!writerToken(account) && !canAuthorize) ||
       (active && (active.phase !== 'compose' || active.draft.original?.id === note.id)) ||
       !globalThis.crypto?.randomUUID
@@ -617,6 +622,7 @@ export function useBibleReaderNote({
     if (
       !enabled ||
       !account ||
+      !readerToken(account) ||
       authLoading ||
       deleting.current ||
       (active && active.phase !== 'compose')
@@ -629,7 +635,8 @@ export function useBibleReaderNote({
       lastAccountRevision.current === revision && latest.current.account === account;
     const isCurrent = () => currentFlow.current === active && isSameAccount();
     function requestAuthorization(): DeleteNoteOutcome {
-      if (!latest.current.canAuthorize || !isCurrent()) return 'failed';
+      // A delayed denial can arrive after this account lost access to the saved text.
+      if (!latest.current.canAuthorize || !isCurrent() || !readerToken(account)) return 'failed';
       if (!active) edit(note, selection, source);
       const pending = currentFlow.current;
       if (!pending) return 'failed';
@@ -639,6 +646,20 @@ export function useBibleReaderNote({
       return 'dismiss';
     }
     if (!token) return requestAuthorization();
+    const grantId = config.oauthGrantId;
+    // Also remember temporary access loss, even if the same grant is restored.
+    let accessLost = false;
+    const unsubscribe = config.subscribeToAuthSessionChanges((change) => {
+      const lostGrantId = change?.notesAccessLostGrantId;
+      const differentGrant =
+        grantId !== null && lostGrantId !== undefined && lostGrantId !== grantId;
+      if (
+        (change?.notesAccessLostFor === account && !differentGrant) ||
+        change?.notesAccessLostFor === null ||
+        !writerToken(account)
+      )
+        accessLost = true;
+    });
     deleting.current = true;
     try {
       await deleteNote(note.id, token);
@@ -665,8 +686,14 @@ export function useBibleReaderNote({
       return 'dismiss';
     } catch (error) {
       const status = getHttpStatus(error);
-      return status === 401 || status === 403 ? requestAuthorization() : 'failed';
+      if (status !== 401 && status !== 403) return 'failed';
+      const currentToken = writerToken(account);
+      if (accessLost || config.oauthGrantId !== grantId || !currentToken) return 'dismiss';
+      // A routine refresh keeps the grant. Let the reader retry with the new token.
+      if (currentToken !== token) return 'failed';
+      return requestAuthorization();
     } finally {
+      unsubscribe();
       deleting.current = false;
     }
   }
