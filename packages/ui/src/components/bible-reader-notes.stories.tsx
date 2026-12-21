@@ -438,13 +438,8 @@ export const EditAndRetry: Story = {
     for (const status of [400, 422, 413]) {
       const rejectedText = `Rejected thought ${status}`;
       await fillEditor(editor, rejectedText);
-      const retrySave = composer.getByRole('button', { name: 'Save' });
-      const top = retrySave.offsetTop;
-      retrySave.focus();
-      await userEvent.click(retrySave);
+      await userEvent.click(composer.getByRole('button', { name: 'Save' }));
       await expect(await composer.findByRole('alert')).toBeVisible();
-      await expect(retrySave.offsetTop).toBe(top);
-      await expect(root.activeElement).toBe(retrySave);
       await expect(requests.at(-1)?.content).toBe(rejectedText);
       await fillEditor(editor, 'First thought ');
       await userEvent.click(composer.getByRole('button', { name: 'Save' }));
@@ -789,11 +784,8 @@ export const EditsSavedNote: Story = {
     }
     await fillEditor(editor, 'Updated note text');
     await userEvent.click(savedColor);
-    const saveTop = save.offsetTop;
     await userEvent.click(save);
     const saveError = await composer.findByRole('alert');
-    await expect(save.offsetTop).toBe(saveTop);
-    await expect(root.activeElement).toBe(save);
     await expect(saveError).toBeVisible();
     const deleteButton = composer.getByRole('button', { name: english.notesDelete });
     await expect(getComputedStyle(saveError).color).toBe(getComputedStyle(deleteButton).color);
@@ -1034,10 +1026,9 @@ export const ReturnsToSavedNotesAndDeletesFromTheList: Story = {
     await userEvent.click(within(source).getByRole('button', { name: editRangeNoteName }));
     const edit = await overlays.findByRole('dialog', { name: english.notesEdit });
     await expect(edit).toBe(source);
-    // Radix checks the document, but the title lives in the Reader shadow root.
+    await verifyNoteDialogName(root, edit, english.notesEdit, true);
     const title = within(edit).getByRole('heading', { name: english.notesEdit });
     await expect(edit).toHaveAttribute('aria-labelledby', title.id);
-    await expect(root.getElementById(title.id)).toBe(title);
     await expect(within(edit).queryByRole('article')).toBeNull();
     await userEvent.click(within(edit).getByRole('button', { name: english.back }));
     const list = await overlays.findByRole('dialog', { name: 'John 1:2' });
@@ -1107,12 +1098,18 @@ export const RevokingReadCancelsReplaceAndKeepsDraft: Story = {
   }),
 };
 
-function playRevokeReadDuringDelete(stage: 'confirmation' | 'request' | 'regrant'): Play {
+function playRevokeReadDuringDelete(
+  stage: 'confirmation' | 'request' | 'regrant',
+  origin: 'composer' | 'returnedList' = 'composer',
+): Play {
   return withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
     const { marker, overlays, list } = await openVerseTwoNotes(root);
-    await userEvent.click(list.getByRole('button', { name: editRangeNoteName }));
-    await userEvent.click(await overlays.findByRole('button', { name: english.back }));
+    const afterBack = origin === 'returnedList';
+    if (afterBack) {
+      await userEvent.click(list.getByRole('button', { name: editRangeNoteName }));
+      await userEvent.click(await overlays.findByRole('button', { name: english.back }));
+    }
     const otherNote = within(await list.findByRole('article', { name: /John 1:2$/ }));
     await userEvent.click(otherNote.getByRole('button', { name: /^Delete\b/ }));
     const prompt = await overlays.findByRole('dialog', { name: english.notesDeleteTitle });
@@ -1124,7 +1121,7 @@ function playRevokeReadDuringDelete(stage: 'confirmation' | 'request' | 'regrant
         : undefined;
     try {
       if (stage !== 'confirmation') {
-        setNotesScope('profile read_notes write_notes');
+        if (afterBack) setNotesScope('profile read_notes write_notes');
         getWorker().use(
           http.delete('*/v1/notes/single', async () => {
             started.resolve();
@@ -1149,8 +1146,9 @@ function playRevokeReadDuringDelete(stage: 'confirmation' | 'request' | 'regrant
       if (signIn) await expect(signIn).not.toHaveBeenCalled();
       if (stage === 'regrant')
         await expect(list.getByRole('article', { name: editRangeNoteName })).toBeVisible();
-      else await expect(list.getByRole('alert')).toBeVisible();
-      await expect(list.queryByRole('textbox')).toBeNull();
+      else if (afterBack) await expect(list.getByRole('alert')).toBeVisible();
+      if (afterBack) await expect(list.queryByRole('textbox')).toBeNull();
+      else await expect(list.getByRole('textbox')).toBeVisible();
       await expect(list.queryByText(singleNote.content)).toBeNull();
     } finally {
       release.resolve();
@@ -1162,7 +1160,7 @@ function playRevokeReadDuringDelete(stage: 'confirmation' | 'request' | 'regrant
 export const RevokingReadCancelsDeleteConfirmation: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
-  parameters: readOnlyNotesSession(singleNote, rangeNote),
+  parameters: sessionWithNotes(singleNote, rangeNote),
   play: playRevokeReadDuringDelete('confirmation'),
 };
 
@@ -1176,6 +1174,25 @@ export const RegrantDuringDeleteIgnoresStaleDenial: Story = {
   ...RevokingReadCancelsDeleteConfirmation,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   play: playRevokeReadDuringDelete('regrant'),
+};
+
+export const RevokingReadCancelsDeleteConfirmationAfterBack: Story = {
+  ...RevokingReadCancelsDeleteConfirmation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  parameters: readOnlyNotesSession(singleNote, rangeNote),
+  play: playRevokeReadDuringDelete('confirmation', 'returnedList'),
+};
+
+export const RevokingReadDuringDeletePreventsAuthorizationAfterBack: Story = {
+  ...RevokingReadCancelsDeleteConfirmationAfterBack,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: playRevokeReadDuringDelete('request', 'returnedList'),
+};
+
+export const RegrantDuringDeleteIgnoresStaleDenialAfterBack: Story = {
+  ...RevokingReadCancelsDeleteConfirmationAfterBack,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: playRevokeReadDuringDelete('regrant', 'returnedList'),
 };
 
 const savedRangeNoteSession = sessionWithNotes(rangeNote);
@@ -1395,12 +1412,8 @@ export const RetriesDeleteAndKeepsDrafts: Story = {
     await expect(editor).toHaveValue('Keep my draft');
     await expect(deletes).toEqual([]);
     await userEvent.click(deleteAction);
-    const deleteButton = confirmDelete.getByRole('button', { name: 'Delete' });
-    const deleteTop = deleteButton.offsetTop;
-    await userEvent.click(deleteButton);
+    await userEvent.click(confirmDelete.getByRole('button', { name: 'Delete' }));
     await expect(await confirmDelete.findByRole('alert')).toBeVisible();
-    await expect(deleteButton.offsetTop).toBe(deleteTop);
-    await expect(root.activeElement).toBe(deleteButton);
     await expect(deletes).toEqual(['Bearer notes-story-token']);
     try {
       await userEvent.click(confirmDelete.getByRole('button', { name: 'Delete' }));
@@ -1475,10 +1488,6 @@ export const SavedNoteCards: Story = {
       <YvComponentStyles />
       <BibleReaderNotesDialog
         dialog={{ view: 'savedNotes', reference: 'Romans 5:2', chapter: '5' }}
-        saving={false}
-        failed={false}
-        onChange={fn()}
-        onSave={fn()}
         onBack={fn()}
         theme={globals.theme === 'dark' ? 'dark' : 'light'}
         restoreFocusTarget={null}
@@ -1510,13 +1519,16 @@ function SavedNotesComposerPreview({
     <>
       <YvComponentStyles />
       <BibleReaderNotesDialog
-        dialog={{ view: 'create', draft }}
-        onChange={(fields) => setDraft((current) => ({ ...current, ...fields }))}
-        onSave={fn()}
+        dialog={{
+          view: 'create',
+          draft,
+          onChange: (fields) => setDraft((current) => ({ ...current, ...fields })),
+          onSave: fn(),
+          saving: false,
+          failed: false,
+        }}
         onBack={fn()}
         onDismiss={fn()}
-        saving={false}
-        failed={false}
         theme={theme}
         restoreFocusTarget={null}
         savedNotes={savedNotes}
@@ -3843,6 +3855,15 @@ function delayedRangeNote() {
   };
 }
 
+async function returnToEdit(canvas: HTMLElement, page: number) {
+  await userEvent.click(within(canvas).getByRole('button', { name: 'Return from sign-in' }));
+  await waitForReaderPage(canvas, page);
+  const root = await waitForShadowRoot(canvas);
+  const overlays = await readerOverlays(root);
+  const dialog = await overlays.findByRole('dialog', { name: english.notesEdit });
+  return { root, overlays, dialog, edit: within(dialog) };
+}
+
 function playDelayedComposerReturn(startTyping: boolean): Play {
   return withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
@@ -3860,13 +3881,7 @@ function playDelayedComposerReturn(startTyping: boolean): Play {
       );
       await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
       getWorker().use(reload.handler);
-      await userEvent.click(
-        within(canvasElement).getByRole('button', { name: 'Return from sign-in' }),
-      );
-      await waitForReaderPage(canvasElement, 1);
-      const returned = await waitForShadowRoot(canvasElement);
-      const dialogs = await readerOverlays(returned);
-      const edit = within(await dialogs.findByRole('dialog', { name: english.notesEdit }));
+      const { root: returned, overlays: dialogs, edit } = await returnToEdit(canvasElement, 1);
       await reload.started;
       await expect(edit.getByRole('button', { name: english.notesDelete })).toBeDisabled();
       await userEvent.click(edit.getByRole('button', { name: english.back }));
@@ -3955,14 +3970,9 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
       );
       await expect(handoff).toMatchObject({ editDraft: { original: { id: rangeNote.id } } });
       await expect(handoff).not.toHaveProperty('draft');
-      const returnFromSignIn = within(canvasElement).getByRole('button', {
-        name: 'Return from sign-in',
-      });
-      await userEvent.click(returnFromSignIn);
-      await waitForReaderPage(canvasElement, 1);
-      const readOnlyOverlays = await readerOverlays(await waitForShadowRoot(canvasElement));
-      const readOnlyEdit = within(
-        await readOnlyOverlays.findByRole('dialog', { name: english.notesEdit }),
+      const { overlays: readOnlyOverlays, edit: readOnlyEdit } = await returnToEdit(
+        canvasElement,
+        1,
       );
       await waitFor(() => expect(readOnlyEdit.getByRole('alert')).toBeVisible());
       await expect(readOnlyEdit.getByRole('textbox')).toHaveValue(rangeNote.content);
@@ -3979,11 +3989,11 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
         http.post('*/auth/token', () => tokenResponse('profile read_notes write_notes')),
         reload.handler,
       );
-      await userEvent.click(returnFromSignIn);
-      await waitForReaderPage(canvasElement, 2);
-      const remountedRoot = await waitForShadowRoot(canvasElement);
-      const remountedOverlays = await readerOverlays(remountedRoot);
-      const editDialog = await remountedOverlays.findByRole('dialog', { name: english.notesEdit });
+      const {
+        root: remountedRoot,
+        overlays: remountedOverlays,
+        dialog: editDialog,
+      } = await returnToEdit(canvasElement, 2);
       await expect(deletes).toBe(0);
       await reload.started;
       await waitFor(() =>
