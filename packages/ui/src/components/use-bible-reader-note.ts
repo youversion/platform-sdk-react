@@ -651,10 +651,10 @@ export function useBibleReaderNote({
     let accessLost = false;
     const unsubscribe = config.subscribeToAuthSessionChanges((change) => {
       const lostGrantId = change?.notesAccessLostGrantId;
-      const differentGrant =
-        grantId !== null && lostGrantId !== undefined && lostGrantId !== grantId;
+      const lostAccessForAccount =
+        change?.notesAccessLostFor === account || change?.notesWriteAccessLostFor === account;
       if (
-        (change?.notesAccessLostFor === account && !differentGrant) ||
+        (lostAccessForAccount && (lostGrantId === undefined || lostGrantId === grantId)) ||
         change?.notesAccessLostFor === null ||
         !writerToken(account)
       )

@@ -24,8 +24,10 @@ const AUTH_SESSION_CHANGED_EVENT = 'youversion:auth-session-changed';
 /** Historical Notes access loss; a null account means storage was cleared for all accounts. */
 export type AuthSessionChange = {
   notesAccessLostFor?: string | null;
-  /** Grant that lost Notes access, when known from the previous session. */
-  notesAccessLostGrantId?: string;
+  /** Write-only loss must not invalidate readable Notes. */
+  notesWriteAccessLostFor?: string;
+  /** Previous grant for either loss. Null identifies a legacy session, omission an unknown origin. */
+  notesAccessLostGrantId?: string | null;
   /** The Notes grant downgrade could not be persisted; do not immediately retry the denied read. */
   notesRevocationFailed?: boolean;
 };
@@ -34,13 +36,17 @@ function lostNotesAccess(
   previous: StoredOAuthSession | null | undefined,
   next: StoredOAuthSession | null | undefined,
 ): AuthSessionChange {
-  return previous &&
-    parsePermissionList(previous.scope).includes('read_notes') &&
-    (!next ||
-      previous.userId !== next.userId ||
-      !parsePermissionList(next.scope).includes('read_notes'))
-    ? { notesAccessLostFor: previous.userId, notesAccessLostGrantId: previous.authorizationId }
-    : {};
+  if (!previous) return {};
+  const before = parsePermissionList(previous.scope);
+  const after = next?.userId === previous.userId ? parsePermissionList(next.scope) : [];
+  const change: AuthSessionChange = {};
+  if (before.includes('read_notes') && !after.includes('read_notes'))
+    change.notesAccessLostFor = previous.userId;
+  if (before.includes('write_notes') && !after.includes('write_notes'))
+    change.notesWriteAccessLostFor = previous.userId;
+  if (change.notesAccessLostFor !== undefined || change.notesWriteAccessLostFor !== undefined)
+    change.notesAccessLostGrantId = previous.authorizationId ?? null;
+  return change;
 }
 
 function parseOAuthSession(raw: string | null): StoredOAuthSession | undefined {
@@ -264,7 +270,7 @@ export class YouVersionPlatformConfiguration {
   /**
    * Subscribes to SDK credential or profile writes in this document and auth
    * storage changes from other documents. Re-read the current session in the
-   * callback, which receives only the affected account on a historical Notes grant loss.
+   * callback, which identifies historical Notes permission losses by account and grant.
    * Current eligibility must still be read from storage; queued events can describe an earlier loss.
    * Returns an unsubscribe function.
    */
@@ -312,7 +318,7 @@ export class YouVersionPlatformConfiguration {
     );
     notifyAuthSessionChanged({
       notesAccessLostFor: current.userId,
-      notesAccessLostGrantId: current.authorizationId,
+      notesAccessLostGrantId: current.authorizationId ?? null,
       notesRevocationFailed: !persisted,
     });
   }

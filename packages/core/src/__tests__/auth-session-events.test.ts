@@ -52,7 +52,26 @@ it('keeps auth writes and notifications working in a grafted DOM window', () => 
   }
 });
 
-it('identifies the previous grant when a scope change replaces it without read access', () => {
+it.each([
+  {
+    name: 'read loss on a replaced grant',
+    previous: { authorizationId: 'first', scope: 'read_notes' },
+    next: { authorizationId: 'second', scope: 'profile' },
+    expected: { notesAccessLostFor: 'reader', notesAccessLostGrantId: 'first' },
+  },
+  {
+    name: 'read loss on a legacy grant',
+    previous: { scope: 'read_notes' },
+    next: { scope: 'profile' },
+    expected: { notesAccessLostFor: 'reader', notesAccessLostGrantId: null },
+  },
+  {
+    name: 'write loss without read loss',
+    previous: { authorizationId: 'first', scope: 'read_notes write_notes' },
+    next: { authorizationId: 'first', scope: 'read_notes' },
+    expected: { notesWriteAccessLostFor: 'reader', notesAccessLostGrantId: 'first' },
+  },
+])('reports $name from queued storage events', ({ previous, next, expected }) => {
   const dom = new JSDOM('', { url: 'https://sdk.example' });
   vi.stubGlobal('window', dom.window);
   const config = YouVersionPlatformConfiguration;
@@ -69,14 +88,15 @@ it('identifies the previous grant when a scope change replaces it without read a
     new dom.window.StorageEvent('storage', {
       key: 'youversion-auth-scope',
       storageArea: dom.window.localStorage,
-      oldValue: JSON.stringify({ ...session, authorizationId: 'first', scope: 'read_notes' }),
-      newValue: JSON.stringify({ ...session, authorizationId: 'second', scope: 'profile' }),
+      oldValue: JSON.stringify({ ...session, ...previous }),
+      newValue: JSON.stringify({ ...session, ...next }),
     }),
   );
-  expect(listener).toHaveBeenCalledWith({
-    notesAccessLostFor: 'reader',
-    notesAccessLostGrantId: 'first',
-  });
+  expect(listener).toHaveBeenCalledWith(expected);
+  dom.window.dispatchEvent(
+    new dom.window.StorageEvent('storage', { storageArea: dom.window.localStorage }),
+  );
+  expect(listener).toHaveBeenLastCalledWith({ notesAccessLostFor: null });
 });
 
 it('preserves credentials and newer grants across stale denials, expiry, and failed revocation', async () => {
