@@ -925,12 +925,14 @@ async function restoreWithoutTarget(pending: PendingDelete) {
 }
 
 function playDeleteDenial(
-  outcome: 'authorize' | 'retry' | 'revoked' | 'restored' | 'missing',
+  outcome: 'authorize' | 'retry' | 'cancelRetry' | 'revoked' | 'restored' | 'missing',
   duringDelete?: (pending: PendingDelete) => void | Promise<void>,
 ): Play {
   return withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
     const { marker, overlays, list, prompt } = await openVerseTwoDeletePrompt(root);
+    const confirm = within(prompt).getByRole('button', { name: english.notesDelete });
+    let deleteRequests = 0;
     const started = deferred<void>();
     const release = deferred<void>();
     const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockRejectedValue(
@@ -939,27 +941,29 @@ function playDeleteDenial(
     try {
       getWorker().use(
         http.delete('*/v1/notes/single', async () => {
+          deleteRequests += 1;
           started.resolve();
           await release.promise;
           return new HttpResponse(null, { status: 403 });
         }),
       );
-      await userEvent.click(within(prompt).getByRole('button', { name: english.notesDelete }));
+      await userEvent.click(confirm);
       await started.promise;
       const grantId = z.string().parse(YouVersionPlatformConfiguration.oauthGrantId);
       await duringDelete?.({ root, marker, grantId });
       release.resolve();
-      if (outcome === 'authorize') {
-        await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
-        return;
-      }
-      if (outcome === 'retry') {
+      if (outcome === 'retry' || outcome === 'cancelRetry') {
         await expect(await within(prompt).findByRole('alert')).toBeVisible();
-        await expect(
-          within(prompt).getByRole('button', { name: english.notesDelete }),
-        ).toBeEnabled();
+        await expect(confirm).toBeEnabled();
+        await expect(deleteRequests).toBe(1);
         await expect(signIn).not.toHaveBeenCalled();
-        await userEvent.click(within(prompt).getByRole('button', { name: english.cancel }));
+        if (outcome === 'retry') await userEvent.click(confirm);
+        else await userEvent.click(within(prompt).getByRole('button', { name: english.cancel }));
+      }
+      if (outcome === 'authorize' || outcome === 'retry') {
+        await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
+        await expect(deleteRequests).toBe(outcome === 'retry' ? 2 : 1);
+        return;
       }
       await waitFor(() =>
         expect(overlays.queryByRole('dialog', { name: english.notesDeleteTitle })).toBeNull(),
@@ -968,7 +972,7 @@ function playDeleteDenial(
       await waitFor(() => expect(list.getByRole('textbox')).toBeVisible());
       if (outcome !== 'revoked')
         await expect(list.getByRole('article', { name: editRangeNoteName })).toBeVisible();
-      if (outcome === 'restored' || outcome === 'retry')
+      if (outcome === 'restored' || outcome === 'cancelRetry')
         await expect(list.getByText(singleNote.content)).toBeVisible();
       else await expect(list.queryByText(singleNote.content)).toBeNull();
     } finally {
@@ -1024,6 +1028,12 @@ export const RestoredWriteAccessAllowsDeleteRetry: Story = {
   ...RevokingReadCancelsDeleteConfirmation,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   play: playDeleteDenial('retry', queueTemporaryWriteLoss),
+};
+
+export const RestoredWriteAccessKeepsNoteAfterCancel: Story = {
+  ...RevokingReadCancelsDeleteConfirmation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: playDeleteDenial('cancelRetry', queueTemporaryWriteLoss),
 };
 
 export const CurrentDeleteDenialRequestsAuthorization: Story = {
