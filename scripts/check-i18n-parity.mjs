@@ -7,12 +7,26 @@
  * extra translation locale keys not in en.json, interpolation token mismatches,
  * stale resources.generated.ts (run pnpm generate:i18n).
  *
+ * i18next v4 CLDR plural keys: when en.json defines both `${base}_one` and `${base}_other`,
+ * `${base}` is an English plural family. Translation locales may include other CLDR plural
+ * suffixes (`_zero`, `_two`, `_few`, `_many`) for that base without counting as extra keys;
+ * interpolation is checked against en’s `_other` or `_one` form. UI code should call
+ * t('base', …) with count — the checker treats `base` as present when it is a plural family
+ * and does not warn that `${base}_one` / `${base}_other` are orphan keys when `base` is used.
+ *
  * Warn-only (exit 0): en.json keys missing from translation locales (upstream Crowdin sync),
  * orphan en.json keys unused in UI source (static scan misses dynamic t() patterns;
  * add intentional dynamic keys to ORPHAN_KEY_ALLOWLIST), t() keys that ship an
  * English defaultValue ahead of a platform-localization sync.
  */
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +37,113 @@ const localesDir = resolve(repoRoot, 'packages/ui/src/i18n/locales');
 const uiSrcDir = resolve(repoRoot, 'packages/ui/src');
 const generatedResourcesPath = resolve(repoRoot, 'packages/ui/src/i18n/resources.generated.ts');
 const generateScriptPath = resolve(repoRoot, 'packages/ui/scripts/generate-i18n-resources.mjs');
+
+/** i18next v4 CLDR plural categories (key suffix after underscore). */
+export const I18NEXT_CLDR_PLURAL_SUFFIXES = new Set(['zero', 'one', 'two', 'few', 'many', 'other']);
+
+const CLDR_PLURAL_KEY_RE = /^(.+)_(zero|one|two|few|many|other)$/;
+
+/**
+ * Bases for which en.json defines both `${base}_one` and `${base}_other`.
+ *
+ * @param {Record<string, string>} en
+ * @returns {Set<string>}
+ */
+export function buildEnglishPluralFamilies(en) {
+  const hasOne = new Set();
+  const hasOther = new Set();
+  for (const key of Object.keys(en)) {
+    const match = key.match(CLDR_PLURAL_KEY_RE);
+    if (!match) {
+      continue;
+    }
+    const [, base, suffix] = match;
+    if (suffix === 'one') {
+      hasOne.add(base);
+    } else if (suffix === 'other') {
+      hasOther.add(base);
+    }
+  }
+  const families = new Set();
+  for (const base of hasOne) {
+    if (hasOther.has(base)) {
+      families.add(base);
+    }
+  }
+  return families;
+}
+
+/**
+ * @param {string} key
+ * @returns {{ base: string, suffix: string } | null}
+ */
+export function parseCldrPluralKey(key) {
+  const match = key.match(CLDR_PLURAL_KEY_RE);
+  if (!match) {
+    return null;
+  }
+  const [, base, suffix] = match;
+  return { base, suffix };
+}
+
+/**
+ * @param {Record<string, string>} en
+ * @param {string} base
+ * @returns {string | undefined}
+ */
+export function englishPluralReferenceValue(en, base) {
+  if (Object.hasOwn(en, `${base}_other`)) {
+    return en[`${base}_other`];
+  }
+  if (Object.hasOwn(en, `${base}_one`)) {
+    return en[`${base}_one`];
+  }
+  return undefined;
+}
+
+/**
+ * @param {Record<string, string>} en
+ * @param {string} key
+ * @param {Set<string>} [englishPluralFamilies]
+ * @returns {boolean}
+ */
+export function isKeyPresentInEnglish(
+  en,
+  key,
+  englishPluralFamilies = buildEnglishPluralFamilies(en),
+) {
+  if (Object.hasOwn(en, key)) {
+    return true;
+  }
+  return englishPluralFamilies.has(key);
+}
+
+/**
+ * @param {string} locale
+ * @returns {readonly string[] | null}
+ */
+function pluralCategoriesForLocale(locale) {
+  try {
+    return new Intl.PluralRules(locale).resolvedOptions().pluralCategories;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * @param {string} path
+ * @returns {string}
+ */
+function canonicalPath(path) {
+  try {
+    if (existsSync(path)) {
+      return realpathSync(path);
+    }
+  } catch {
+    // fall through
+  }
+  return resolve(path);
+}
 
 function discoverTranslationLocales() {
   return readdirSync(localesDir)
@@ -36,12 +157,11 @@ const INTERPOLATION_TOKEN_RE = /\{\{\s*(\w+)[^}]*\}\}/g;
 // Matches t('key') and t('key', 'English default'). Quote style must match
 // within each string so defaults may contain the other quote (couldn't).
 // Dynamic keys (templates/vars) and non-i18n `t()` helpers can false-pos/neg.
-const T_CALL_RE =
-  /\bt\(\s*(['"])([^'"]+)\1(?:\s*,\s*(['"])((?:(?!\3).)*)\3)?/g;
+const T_CALL_RE = /\bt\(\s*(['"])([^'"]+)\1(?:\s*,\s*(['"])((?:(?!\3).)*)\3)?/g;
 const I18N_KEY_RE = /i18nKey\s*=\s*['"]([^'"]+)['"]/g;
 
 /** Keys referenced only via dynamic t(`prefix_${x}`) patterns; static scan cannot detect them. */
-const ORPHAN_KEY_ALLOWLIST = new Set([
+export const ORPHAN_KEY_ALLOWLIST = new Set([
   // 'action_create',
   // 'action_delete',
 ]);
@@ -85,9 +205,7 @@ function checkGeneratedResourcesDrift() {
 
   if (result.status !== 0) {
     const detail = (result.stderr || result.stdout || '').trim();
-    errors.push(
-      `Failed to run generate-i18n-resources.mjs${detail ? `: ${detail}` : ''}`,
-    );
+    errors.push(`Failed to run generate-i18n-resources.mjs${detail ? `: ${detail}` : ''}`);
     return;
   }
 
@@ -102,7 +220,7 @@ function checkGeneratedResourcesDrift() {
   }
 }
 
-function extractInterpolationTokens(value) {
+export function extractInterpolationTokens(value) {
   const tokens = new Set();
   if (typeof value !== 'string') {
     return tokens;
@@ -113,13 +231,19 @@ function extractInterpolationTokens(value) {
   return tokens;
 }
 
-function compareInterpolationTokens(enValue, localeValue, locale, key) {
+export function compareInterpolationTokens(
+  enValue,
+  localeValue,
+  locale,
+  key,
+  targetErrors = errors,
+) {
   const enTokens = extractInterpolationTokens(enValue);
   const localeTokens = extractInterpolationTokens(localeValue);
 
   for (const token of enTokens) {
     if (!localeTokens.has(token)) {
-      errors.push(
+      targetErrors.push(
         `Interpolation mismatch for "${key}" in ${locale}.json: en uses {{${token}}} but translation is missing it`,
       );
     }
@@ -127,7 +251,7 @@ function compareInterpolationTokens(enValue, localeValue, locale, key) {
 
   for (const token of localeTokens) {
     if (!enTokens.has(token)) {
-      errors.push(
+      targetErrors.push(
         `Interpolation mismatch for "${key}" in ${locale}.json: translation uses {{${token}}} but en.json does not`,
       );
     }
@@ -160,11 +284,11 @@ function walkSourceFiles(dir, files = []) {
   return files;
 }
 
-function collectUsedKeys() {
+export function collectUsedKeys(sourceRoot = uiSrcDir) {
   const usedKeys = new Map();
   const keysWithoutDefault = new Set();
 
-  for (const filePath of walkSourceFiles(uiSrcDir)) {
+  for (const filePath of walkSourceFiles(sourceRoot)) {
     const content = readFileSync(filePath, 'utf8');
     const relPath = relative(repoRoot, filePath);
 
@@ -193,77 +317,148 @@ function collectUsedKeys() {
   return { usedKeys, keysWithoutDefault };
 }
 
-console.log(`\n${bold('Checking i18n parity...')}\n`);
+/**
+ * Core en.json ↔ locale parity rules (exported for unit tests).
+ *
+ * @param {{
+ *   en: Record<string, string>,
+ *   translationLocales: string[],
+ *   localeBundles: Record<string, Record<string, string> | null>,
+ *   usedKeys: Map<string, string[]>,
+ *   keysWithoutDefault: Set<string>,
+ * }} input
+ * @returns {{ errors: string[], warnings: string[] }}
+ */
+export function runTranslationParityChecks({
+  en,
+  translationLocales,
+  localeBundles,
+  usedKeys,
+  keysWithoutDefault,
+}) {
+  const parityErrors = [];
+  const parityWarnings = [];
+  const enKeys = Object.keys(en);
+  const englishPluralFamilies = buildEnglishPluralFamilies(en);
 
-checkGeneratedResourcesDrift();
-
-const translationLocales = discoverTranslationLocales();
-
-const en = loadLocale('en.json');
-const localeBundles = Object.fromEntries(
-  translationLocales.map((locale) => [locale, loadLocale(`${locale}.json`)]),
-);
-
-if (!en) {
-  reportAndExit();
-}
-
-const enKeys = Object.keys(en);
-const { usedKeys, keysWithoutDefault } = collectUsedKeys();
-
-for (const [key, locations] of usedKeys) {
-  if (!Object.hasOwn(en, key)) {
-    const locList = [...new Set(locations)].join(', ');
-    if (keysWithoutDefault.has(key)) {
-      errors.push(`Key "${key}" used in source but missing from en.json (${locList})`);
-    } else {
-      warnings.push(
-        `Key "${key}" used with an English defaultValue but missing from en.json (${locList}). Add it in platform-localization (react.* in sources/common/en.json).`,
-      );
+  for (const [key, locations] of usedKeys) {
+    if (!isKeyPresentInEnglish(en, key, englishPluralFamilies)) {
+      const locList = [...new Set(locations)].join(', ');
+      if (keysWithoutDefault.has(key)) {
+        parityErrors.push(`Key "${key}" used in source but missing from en.json (${locList})`);
+      } else {
+        parityWarnings.push(
+          `Key "${key}" used with an English defaultValue but missing from en.json (${locList}). Add it in platform-localization (react.* in sources/common/en.json).`,
+        );
+      }
     }
   }
-}
-
-for (const key of enKeys) {
-  if (!usedKeys.has(key) && !ORPHAN_KEY_ALLOWLIST.has(key)) {
-    warnings.push(`Orphan key "${key}" in en.json is not referenced by t() or i18nKey in UI source`);
-  }
-}
-
-for (const locale of translationLocales) {
-  const bundle = localeBundles[locale];
-  if (!bundle) {
-    continue;
-  }
-
-  const localeKeys = new Set(Object.keys(bundle));
 
   for (const key of enKeys) {
-    if (!localeKeys.has(key)) {
-      warnings.push(
-        `Key "${key}" exists in en.json but is missing from ${locale}.json (upstream Crowdin sync will resolve)`,
-      );
-    } else {
-      compareInterpolationTokens(en[key], bundle[key], locale, key);
+    if (usedKeys.has(key) || ORPHAN_KEY_ALLOWLIST.has(key)) {
+      continue;
+    }
+    const plural = parseCldrPluralKey(key);
+    if (
+      plural &&
+      englishPluralFamilies.has(plural.base) &&
+      (usedKeys.has(plural.base) || ORPHAN_KEY_ALLOWLIST.has(plural.base))
+    ) {
+      continue;
+    }
+    parityWarnings.push(
+      `Orphan key "${key}" in en.json is not referenced by t() or i18nKey in UI source`,
+    );
+  }
+
+  for (const locale of translationLocales) {
+    const bundle = localeBundles[locale];
+    if (!bundle) {
+      continue;
+    }
+
+    const localeKeys = new Set(Object.keys(bundle));
+
+    for (const key of enKeys) {
+      if (!localeKeys.has(key)) {
+        const plural = parseCldrPluralKey(key);
+        if (plural && englishPluralFamilies.has(plural.base)) {
+          const categories = pluralCategoriesForLocale(locale);
+          if (
+            categories &&
+            !categories.includes(plural.suffix) &&
+            localeKeys.has(`${plural.base}_other`)
+          ) {
+            continue;
+          }
+        }
+        parityWarnings.push(
+          `Key "${key}" exists in en.json but is missing from ${locale}.json (upstream Crowdin sync will resolve)`,
+        );
+      } else {
+        compareInterpolationTokens(en[key], bundle[key], locale, key, parityErrors);
+      }
+    }
+
+    for (const key of localeKeys) {
+      if (Object.hasOwn(en, key)) {
+        continue;
+      }
+      const plural = parseCldrPluralKey(key);
+      if (plural && englishPluralFamilies.has(plural.base)) {
+        const reference = englishPluralReferenceValue(en, plural.base);
+        if (reference !== undefined) {
+          compareInterpolationTokens(reference, bundle[key], locale, key, parityErrors);
+        }
+        continue;
+      }
+      parityErrors.push(`Extra key "${key}" in ${locale}.json is not present in en.json`);
     }
   }
 
-  for (const key of localeKeys) {
-    if (!Object.hasOwn(en, key)) {
-      errors.push(`Extra key "${key}" in ${locale}.json is not present in en.json`);
-    }
-  }
+  return { errors: parityErrors, warnings: parityWarnings };
 }
 
-checkLocalesAreRegistered();
+const isMain =
+  process.argv[1] &&
+  canonicalPath(fileURLToPath(import.meta.url)) === canonicalPath(resolve(process.argv[1]));
 
-reportAndExit();
+if (isMain) {
+  console.log(`\n${bold('Checking i18n parity...')}\n`);
+
+  checkGeneratedResourcesDrift();
+
+  const translationLocales = discoverTranslationLocales();
+
+  const en = loadLocale('en.json');
+  const localeBundles = Object.fromEntries(
+    translationLocales.map((locale) => [locale, loadLocale(`${locale}.json`)]),
+  );
+
+  if (en) {
+    const { usedKeys, keysWithoutDefault } = collectUsedKeys();
+    const parity = runTranslationParityChecks({
+      en,
+      translationLocales,
+      localeBundles,
+      usedKeys,
+      keysWithoutDefault,
+    });
+    errors.push(...parity.errors);
+    warnings.push(...parity.warnings);
+  }
+
+  checkLocalesAreRegistered();
+
+  reportAndExit();
+}
 
 /**
  * A synced bundle is dead weight until resources.generated.ts includes it,
  * since supportedLngs (and browser-language detection) derives from that map.
  */
 function checkLocalesAreRegistered() {
+  const translationLocales = discoverTranslationLocales();
   if (!existsSync(generatedResourcesPath)) {
     errors.push(
       `${relative(repoRoot, generatedResourcesPath)} is missing. Run \`pnpm generate:i18n\`.`,
