@@ -747,9 +747,7 @@ export function useBibleReaderNote({
     const active = currentFlow.current;
     if (active?.phase !== 'compose') return;
     // A pristine create still ties its verse selection to the signed-in account.
-    if (intent === 'cancel' && !active.draft.original) {
-      retainDraft(active.draft);
-    }
+    if (intent === 'cancel' && !active.draft.original) retainDraft(active.draft);
     if (!retainedDraft.current) draftAuthorizationState.current = null;
     show(null);
   }

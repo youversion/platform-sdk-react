@@ -1130,7 +1130,7 @@ async function expectRevokedNotes(list: ReturnType<typeof within>, afterBack: bo
   if (afterBack) {
     await expect(list.getByRole('alert')).toBeVisible();
     await expect(list.queryByRole('textbox')).toBeNull();
-  } else await expect(await list.findByRole('textbox')).toBeVisible();
+  } else await waitFor(() => expect(list.getByRole('textbox')).toBeVisible());
 }
 
 function playRevokeReadAtConfirmation(afterBack: boolean): Play {

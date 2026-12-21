@@ -215,7 +215,7 @@ function SavedNoteCard({
               disabled={busy}
               aria-labelledby={`${deleteId} ${titleId}`}
               onClick={onDelete}
-              className="yv:me-auto yv:text-destructive yv:pointer-coarse:[min-block-size:44px] yv:pointer-coarse:[min-inline-size:44px]"
+              className="yv:me-auto yv:text-destructive-label yv:pointer-coarse:[min-block-size:44px] yv:pointer-coarse:[min-inline-size:44px]"
             >
               {t('notesDelete')}
             </Button>
