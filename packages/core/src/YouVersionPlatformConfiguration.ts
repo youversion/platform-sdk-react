@@ -190,6 +190,15 @@ export class YouVersionPlatformConfiguration {
     clearOAuthHandoff(getLocalStorage());
   }
 
+  /**
+   * Opaque identity of the current OAuth grant. A new authorization changes it
+   * even when the token is reused. Token rotation preserves it. Returns null
+   * for missing, mismatched or legacy sessions without a grant ID.
+   */
+  public static get oauthGrantId(): string | null {
+    return this.readOAuthSession()?.authorizationId ?? null;
+  }
+
   /** Returns an account's token; scoped requests require a verified OAuth grant. */
   public static getOAuthAccessToken(
     userId: string | null,

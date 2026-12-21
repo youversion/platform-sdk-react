@@ -30,6 +30,7 @@ import {
   getColorChannels,
   verifyNativeBrowserKey,
   waitFor,
+  waitForShadowContent,
   waitForShadowRoot,
 } from '@/test/storybook-dom';
 import { BibleReader } from './bible-reader';
@@ -664,6 +665,9 @@ const editableRangeNote = {
 };
 
 async function openVerseTwoNotes(root: ShadowRoot) {
+  // Wait for the book title so the composer does not capture the fallback “JHN 1:2”.
+  const reader = within(await waitForShadowContent(root));
+  await waitFor(() => reader.getByRole('heading', { name: 'John 1' }));
   const marker = await within(await readerVerse(root, 2)).findByRole('button', { name: 'Notes 2' });
   await userEvent.click(marker);
   const overlays = await readerOverlays(root);
@@ -1080,8 +1084,7 @@ export const RevokingReadCancelsReplaceAndKeepsDraft: Story = {
   parameters: sessionWithNotes(rangeNote),
   play: withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
-    await selectVerses(root, [2]);
-    const { overlays, composer } = await openComposer(root, 'John 1:2');
+    const { overlays, list: composer } = await openVerseTwoNotes(root);
     const editor = composer.getByRole<HTMLTextAreaElement>('textbox');
     await fillEditor(editor, 'Keep my draft');
     await userEvent.click(await composer.findByRole('button', { name: editRangeNoteName }));
@@ -1098,21 +1101,22 @@ export const RevokingReadCancelsReplaceAndKeepsDraft: Story = {
   }),
 };
 
-function playRevokeReadDuringDelete(
-  stage: 'confirmation' | 'request' | 'regrant',
-  origin: 'composer' | 'returnedList' = 'composer',
-): Play {
+async function openVerseTwoDeletePrompt(root: ShadowRoot, afterBack = false) {
+  const notes = await openVerseTwoNotes(root);
+  if (afterBack) {
+    await userEvent.click(notes.list.getByRole('button', { name: editRangeNoteName }));
+    await userEvent.click(await notes.overlays.findByRole('button', { name: english.back }));
+  }
+  const otherNote = within(await notes.list.findByRole('article', { name: /John 1:2$/ }));
+  await userEvent.click(otherNote.getByRole('button', { name: /^Delete\b/ }));
+  const prompt = await notes.overlays.findByRole('dialog', { name: english.notesDeleteTitle });
+  return { ...notes, prompt };
+}
+
+function playRevokeReadAfterBack(stage: 'confirmation' | 'request' | 'regrant'): Play {
   return withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
-    const { marker, overlays, list } = await openVerseTwoNotes(root);
-    const afterBack = origin === 'returnedList';
-    if (afterBack) {
-      await userEvent.click(list.getByRole('button', { name: editRangeNoteName }));
-      await userEvent.click(await overlays.findByRole('button', { name: english.back }));
-    }
-    const otherNote = within(await list.findByRole('article', { name: /John 1:2$/ }));
-    await userEvent.click(otherNote.getByRole('button', { name: /^Delete\b/ }));
-    const prompt = await overlays.findByRole('dialog', { name: english.notesDeleteTitle });
+    const { marker, overlays, list, prompt } = await openVerseTwoDeletePrompt(root, true);
     const started = deferred<void>();
     const release = deferred<void>();
     const signIn =
@@ -1121,7 +1125,7 @@ function playRevokeReadDuringDelete(
         : undefined;
     try {
       if (stage !== 'confirmation') {
-        if (afterBack) setNotesScope('profile read_notes write_notes');
+        setNotesScope('profile read_notes write_notes');
         getWorker().use(
           http.delete('*/v1/notes/single', async () => {
             started.resolve();
@@ -1146,9 +1150,8 @@ function playRevokeReadDuringDelete(
       if (signIn) await expect(signIn).not.toHaveBeenCalled();
       if (stage === 'regrant')
         await expect(list.getByRole('article', { name: editRangeNoteName })).toBeVisible();
-      else if (afterBack) await expect(list.getByRole('alert')).toBeVisible();
-      if (afterBack) await expect(list.queryByRole('textbox')).toBeNull();
-      else await expect(list.getByRole('textbox')).toBeVisible();
+      else await expect(list.getByRole('alert')).toBeVisible();
+      await expect(list.queryByRole('textbox')).toBeNull();
       await expect(list.queryByText(singleNote.content)).toBeNull();
     } finally {
       release.resolve();
@@ -1161,38 +1164,179 @@ export const RevokingReadCancelsDeleteConfirmation: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
   parameters: sessionWithNotes(singleNote, rangeNote),
-  play: playRevokeReadDuringDelete('confirmation'),
+  play: withWritableSession(async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const { marker, overlays, list } = await openVerseTwoDeletePrompt(root);
+    setNotesScope('profile');
+    await waitFor(() => expect(marker).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(overlays.queryByRole('dialog', { name: english.notesDeleteTitle })).toBeNull(),
+    );
+    await waitFor(() => expect(list.getByRole('textbox')).toBeVisible());
+    await expect(list.queryByText(singleNote.content)).toBeNull();
+  }),
 };
+
+function playDeleteDenial(
+  grant: 'revoked' | 'restored' | 'renewed' | 'unchanged' | 'restoredWithoutTarget',
+): Play {
+  return withWritableSession(async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const { marker, overlays, list, prompt } = await openVerseTwoDeletePrompt(root);
+    const started = deferred<void>();
+    const release = deferred<void>();
+    const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockRejectedValue(
+      new Error('OAuth unavailable'),
+    );
+    try {
+      getWorker().use(
+        http.delete('*/v1/notes/single', async () => {
+          started.resolve();
+          await release.promise;
+          return new HttpResponse(null, { status: 403 });
+        }),
+      );
+      await userEvent.click(within(prompt).getByRole('button', { name: english.notesDelete }));
+      await started.promise;
+      if (grant === 'restoredWithoutTarget') {
+        getWorker().use(http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote] })));
+      }
+      const regrant = grant === 'restored' || grant === 'restoredWithoutTarget';
+      if (grant === 'revoked' || regrant) {
+        setNotesScope('profile write_notes');
+        await waitFor(() => expect(marker).not.toBeInTheDocument());
+      }
+      if (regrant || grant === 'renewed') {
+        // A new grant can reuse both the token and the denied note.
+        setNotesScope('profile read_notes write_notes');
+        await within(await readerVerse(root, 2)).findByRole('button', { name: 'Notes 2' });
+      }
+      release.resolve();
+      if (grant === 'unchanged') {
+        await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
+        return;
+      }
+      await waitFor(() =>
+        expect(overlays.queryByRole('dialog', { name: english.notesDeleteTitle })).toBeNull(),
+      );
+      await expect(signIn).not.toHaveBeenCalled();
+      await waitFor(() => expect(list.getByRole('textbox')).toBeVisible());
+      if (grant !== 'revoked')
+        await expect(list.getByRole('article', { name: editRangeNoteName })).toBeVisible();
+      if (grant === 'restored' || grant === 'renewed')
+        await expect(list.getByText(singleNote.content)).toBeVisible();
+      else await expect(list.queryByText(singleNote.content)).toBeNull();
+    } finally {
+      release.resolve();
+      signIn.mockRestore();
+    }
+  });
+}
 
 export const RevokingReadDuringDeletePreventsAuthorization: Story = {
   ...RevokingReadCancelsDeleteConfirmation,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
-  play: playRevokeReadDuringDelete('request'),
+  play: playDeleteDenial('revoked'),
 };
 
 export const RegrantDuringDeleteIgnoresStaleDenial: Story = {
   ...RevokingReadCancelsDeleteConfirmation,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
-  play: playRevokeReadDuringDelete('regrant'),
+  play: playDeleteDenial('restoredWithoutTarget'),
+};
+
+export const RestoringDeleteTargetIgnoresStaleDenial: Story = {
+  ...RevokingReadCancelsDeleteConfirmation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: playDeleteDenial('restored'),
+};
+
+export const SameTokenReauthorizationIgnoresStaleDeleteDenial: Story = {
+  ...RevokingReadCancelsDeleteConfirmation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: playDeleteDenial('renewed'),
+};
+
+export const CurrentDeleteDenialRequestsAuthorization: Story = {
+  ...RevokingReadCancelsDeleteConfirmation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: playDeleteDenial('unchanged'),
+};
+
+export const RetriesDeniedDeleteAfterTokenRefresh: Story = {
+  ...RevokingReadCancelsDeleteConfirmation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: withWritableSession(async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const { overlays, list, prompt } = await openVerseTwoDeletePrompt(root);
+    const confirm = within(prompt).getByRole('button', { name: english.notesDelete });
+    const started = deferred<void>();
+    const release = deferred<void>();
+    const deletes: string[] = [];
+    const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockRejectedValue(
+      new Error('OAuth unavailable'),
+    );
+    try {
+      getWorker().use(
+        http.post('*/auth/token', () =>
+          HttpResponse.json({
+            access_token: 'rotated-token',
+            refresh_token: 'rotated-refresh',
+            expires_in: 3600,
+            token_type: 'Bearer',
+          }),
+        ),
+        http.delete('*/v1/notes/single', async ({ request }) => {
+          deletes.push(request.headers.get('authorization') ?? '');
+          if (deletes.length === 1) {
+            started.resolve();
+            await release.promise;
+            return new HttpResponse(null, { status: 401 });
+          }
+          return new HttpResponse(null, { status: 204 });
+        }),
+      );
+      await userEvent.click(confirm);
+      await started.promise;
+      await YouVersionAPIUsers.refreshTokens();
+      release.resolve();
+      await expect(await within(prompt).findByRole('alert')).toBeVisible();
+      await expect(confirm).toBeEnabled();
+      await expect(deletes).toEqual(['Bearer notes-story-token']);
+
+      getWorker().use(http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote] })));
+      await userEvent.click(confirm);
+      await waitFor(() =>
+        expect(overlays.queryByRole('dialog', { name: english.notesDeleteTitle })).toBeNull(),
+      );
+      await waitFor(() => expect(list.queryByText(singleNote.content)).toBeNull());
+      await expect(list.getByRole('article', { name: editRangeNoteName })).toBeVisible();
+      await expect(deletes).toEqual(['Bearer notes-story-token', 'Bearer rotated-token']);
+      await expect(signIn).not.toHaveBeenCalled();
+    } finally {
+      release.resolve();
+      signIn.mockRestore();
+    }
+  }),
 };
 
 export const RevokingReadCancelsDeleteConfirmationAfterBack: Story = {
   ...RevokingReadCancelsDeleteConfirmation,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   parameters: readOnlyNotesSession(singleNote, rangeNote),
-  play: playRevokeReadDuringDelete('confirmation', 'returnedList'),
+  play: playRevokeReadAfterBack('confirmation'),
 };
 
 export const RevokingReadDuringDeletePreventsAuthorizationAfterBack: Story = {
   ...RevokingReadCancelsDeleteConfirmationAfterBack,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
-  play: playRevokeReadDuringDelete('request', 'returnedList'),
+  play: playRevokeReadAfterBack('request'),
 };
 
 export const RegrantDuringDeleteIgnoresStaleDenialAfterBack: Story = {
   ...RevokingReadCancelsDeleteConfirmationAfterBack,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
-  play: playRevokeReadDuringDelete('regrant', 'returnedList'),
+  play: playRevokeReadAfterBack('regrant'),
 };
 
 const savedRangeNoteSession = sessionWithNotes(rangeNote);
@@ -2810,13 +2954,7 @@ export const NotesDenialAcrossProviders: Story = {
     ).not.toBeNull();
 
     getWorker().use(http.get('*/v1/notes', () => HttpResponse.json({ data: [singleNote] })));
-    const regrant = () =>
-      YouVersionPlatformConfiguration.saveAuthData(
-        'notes-story-token',
-        'notes-story-refresh',
-        new Date('2100-01-01'),
-        { userId: 'notes-story-user', scope: 'profile read_notes write_notes' },
-      );
+    const regrant = () => setNotesScope('profile read_notes write_notes');
     regrant();
     await waitFor(() => expect(firstNotes).toHaveTextContent(singleNote.content));
     await waitFor(() => expect(secondNotes).toHaveTextContent(singleNote.content));
