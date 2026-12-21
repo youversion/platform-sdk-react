@@ -556,6 +556,95 @@ describe('scanKeyReferences', () => {
   it('returns an empty list when given no sources', () => {
     assert.deepEqual(scanKeyReferences([]), []);
   });
+
+  it('rejects statically visible non-numeric counts while keeping numeric zero', () => {
+    const refs = scan(`
+      <Trans i18nKey="versionsCount" count={2} values={{ count: '2' }} />;
+      t('versionsCount', { count: '2' });
+      <Trans i18nKey="versionsCount" count={0} />;
+      t('versionsCount', { count: 0 });
+    `);
+    assert.deepEqual(
+      refs.map(({ key, hasCount }) => [key, hasCount]),
+      [
+        ['versionsCount', false],
+        ['versionsCount', false],
+        ['versionsCount', true],
+        ['versionsCount', true],
+      ],
+    );
+  });
+
+  it('follows Trans default fallback: defaults, tOptions.defaultValue, children', () => {
+    const refs = scan(`
+      <Trans i18nKey="versionsCount" defaults="" />;
+      <Trans i18nKey="versionsCount" defaults={""} />;
+      <Trans i18nKey="versionsCount" tOptions={{ defaultValue: 'Versions' }} />;
+      <Trans i18nKey="versionsCount" tOptions={{ defaultValue: '' }} />;
+      <Trans i18nKey="versionsCount" tOptions={{ count: 2 }} />;
+    `);
+    assert.deepEqual(
+      refs.map(({ key, hasCount, hasDefault }) => [key, hasCount, hasDefault]),
+      [
+        ['versionsCount', false, false],
+        ['versionsCount', false, false],
+        ['versionsCount', false, true],
+        ['versionsCount', false, false],
+        ['versionsCount', false, false],
+      ],
+    );
+  });
+
+  it('treats empty second-arg string as non-default and reads third-arg options', () => {
+    const refs = scan(`
+      t('versionsCount', '');
+      t('versionsCount', '', { count: 2 });
+      t('versionsCount', '', { defaultValue: 'Versions' });
+    `);
+    assert.deepEqual(
+      refs.map(({ key, hasCount, hasDefault }) => [key, hasCount, hasDefault]),
+      [
+        ['versionsCount', false, false],
+        ['versionsCount', true, false],
+        ['versionsCount', false, true],
+      ],
+    );
+  });
+
+  it('count={undefined} falls through to child {{ count }}; string count prop does not', () => {
+    const refs = scan(`
+      <Trans i18nKey="versionsCount" count={undefined}>{{ count: 2 }}</Trans>;
+      <Trans i18nKey="versionsCount" count={'2'}>{{ count: 2 }}</Trans>;
+    `);
+    assert.deepEqual(
+      refs.map(({ key, hasCount }) => [key, hasCount]),
+      [
+        ['versionsCount', true],
+        ['versionsCount', false],
+      ],
+    );
+  });
+
+  it('does not treat {0} or {true} as Trans fallback children', () => {
+    const refs = scan(`
+      <Trans i18nKey="versionsCount">{0}</Trans>;
+      <Trans i18nKey="versionsCount">{true}</Trans>;
+    `);
+    assert.deepEqual(
+      refs.map(({ key, hasDefault }) => [key, hasDefault]),
+      [
+        ['versionsCount', false],
+        ['versionsCount', false],
+      ],
+    );
+  });
+
+  it('reads count inside a JSX element nested in a child expression', () => {
+    const refs = scan(`<Trans i18nKey="versionsCount">{<strong>{{ count: 2 }}</strong>}</Trans>;`);
+    assert.deepEqual(refs, [
+      { file: 'Example.tsx', key: 'versionsCount', hasCount: true, hasDefault: false },
+    ]);
+  });
 });
 
 describe('plural-family references in scanned sources', () => {
@@ -576,6 +665,7 @@ describe('plural-family references in scanned sources', () => {
     `t('versionsCount', ({ count: 2 }));`,
     `t('versionsCount', { count: 2 } as const);`,
     `t('versionsCount', { count: 2 });`,
+    `t('versionsCount', '', { count: 2 });`,
     `t('versionsCount', { 'count': 2 });`,
     `t('versionsCount', { ['count']: 2 });`,
     `t('versionsCount', { count });`,
@@ -594,6 +684,8 @@ describe('plural-family references in scanned sources', () => {
     `t('versionsCount' as const, { count: 2 });`,
     `<Trans i18nKey={('versionsCount')} count={0} />;`,
     `<Trans i18nKey={'versionsCount' as const} count={2} />;`,
+    `<Trans i18nKey="versionsCount" count={undefined}>{{ count: 2 }}</Trans>;`,
+    `<Trans i18nKey="versionsCount">{<strong>{{ count: 2 }}</strong>}</Trans>;`,
   ]) {
     it(`passes: ${source}`, async () => {
       const { errors, warnings } = await parityForSource(source);
@@ -634,6 +726,16 @@ describe('plural-family references in scanned sources', () => {
     `<Trans i18nKey="versionsCount" x={count === 1} />;`,
     `<Trans i18nKey="versionsCount" values={{ total: count }} />;`,
     `<Trans i18nKey="versionsCount" components={{ b: <Badge count={n} /> }} />;`,
+    `<Trans i18nKey="versionsCount" count={2} values={{ count: '2' }} />;`,
+    `t('versionsCount', { count: '2' });`,
+    `<Trans i18nKey="versionsCount" defaults="" />;`,
+    `<Trans i18nKey="versionsCount" defaults={""} />;`,
+    `<Trans i18nKey="versionsCount" tOptions={{ defaultValue: '' }} />;`,
+    `<Trans i18nKey="versionsCount">{0}</Trans>;`,
+    `<Trans i18nKey="versionsCount">{true}</Trans>;`,
+    `t('versionsCount', '');`,
+    `<Trans i18nKey="versionsCount" tOptions={{ count: 2 }} />;`,
+    `<Trans i18nKey="versionsCount" count={'2'}>{{ count: 2 }}</Trans>;`,
   ]) {
     it(`fails as missing count: ${source}`, async () => {
       const { errors, warnings } = await parityForSource(source);
@@ -652,6 +754,8 @@ describe('plural-family references in scanned sources', () => {
     `<Trans i18nKey="versionsCount" defaults="Versions" />;`,
     `<Trans i18nKey="versionsCount">Versions</Trans>;`,
     `<Trans i18nKey="versionsCount"><>Versions</></Trans>;`,
+    `<Trans i18nKey="versionsCount" tOptions={{ defaultValue: 'Versions' }} />;`,
+    `t('versionsCount', '', { defaultValue: 'Versions' });`,
   ]) {
     it(`warns about missing count, not a missing base key: ${source}`, async () => {
       const { errors, warnings } = await parityForSource(source);

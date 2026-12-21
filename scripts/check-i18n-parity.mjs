@@ -44,6 +44,7 @@ import {
   isComputedPropertyName,
   isJsxAttribute,
   isFalseLiteral,
+  isNumericLiteral,
   isJsxElement,
   isJsxExpression,
   isJsxFragment,
@@ -60,6 +61,8 @@ import {
   isSatisfiesExpression,
   isShorthandPropertyAssignment,
   isStringLiteral,
+  isTemplateExpression,
+  isTrueLiteral,
   isTypeAssertion,
   isVoidExpression,
 } from 'typescript/unstable/ast/is';
@@ -247,47 +250,71 @@ function readPropertyName(name) {
 }
 
 /**
- * When `values` is an object literal with its own `count`, react-i18next uses it instead of the
- * `count` prop.
+ * i18next only pluralizes when `count` is numeric; string/boolean/null/undefined literals do not count.
  *
- * @param {Node | undefined} valuesNode
- * @returns {boolean | null} resolved `hasCount`, or null when `values` does not define `count`
+ * @param {Node | undefined} node
+ * @returns {boolean}
  */
-function valuesCountOverride(valuesNode) {
-  const unwrapped = unwrapExpression(valuesNode);
-  if (unwrapped === undefined || !isObjectLiteralExpression(unwrapped)) {
-    return null;
+function staticCountIsValid(node) {
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped === undefined) {
+    return false;
   }
-  /** @type {boolean | null} */
-  let resolved = null;
-  for (const property of unwrapped.properties) {
-    if (!isPropertyAssignment(property) && !isShorthandPropertyAssignment(property)) {
-      continue;
-    }
-    if (readPropertyName(property.name) !== 'count') {
-      continue;
-    }
-    if (isShorthandPropertyAssignment(property)) {
-      resolved = true;
-    } else {
-      resolved = !isExplicitUndefinedExpression(property.initializer);
-    }
+  if (isExplicitUndefinedExpression(unwrapped)) {
+    return false;
   }
-  return resolved;
+  if (
+    isNullLiteral(unwrapped) ||
+    isTrueLiteral(unwrapped) ||
+    isFalseLiteral(unwrapped) ||
+    isTemplateExpression(unwrapped) ||
+    readStaticString(unwrapped) !== null
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * @param {Node | undefined} node
+ * @returns {boolean}
+ */
+function staticDefaultIsValid(node) {
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped === undefined) {
+    return false;
+  }
+  if (isExplicitUndefinedExpression(unwrapped)) {
+    return false;
+  }
+  const staticText = readStaticString(unwrapped);
+  if (staticText !== null) {
+    return staticText.length > 0;
+  }
+  if (
+    isNullLiteral(unwrapped) ||
+    isFalseLiteral(unwrapped) ||
+    isTrueLiteral(unwrapped) ||
+    isNumericLiteral(unwrapped)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 /**
  * @param {Node | undefined} node
  * @param {string} name
- * @returns {boolean} whether `node` is an object literal with its own `name` property
+ * @param {(initializer: Node) => boolean} validator
+ * @returns {boolean | null} null when the property is absent
  */
-function hasProperty(node, name) {
+function objectLiteralProperty(node, name, validator) {
   const unwrapped = unwrapExpression(node);
   if (unwrapped === undefined || !isObjectLiteralExpression(unwrapped)) {
-    return false;
+    return null;
   }
-  /** @type {boolean | undefined} */
-  let resolved;
+  /** @type {boolean | null} */
+  let resolved = null;
   for (const property of unwrapped.properties) {
     if (!isPropertyAssignment(property) && !isShorthandPropertyAssignment(property)) {
       continue;
@@ -298,18 +325,40 @@ function hasProperty(node, name) {
     if (isShorthandPropertyAssignment(property)) {
       resolved = true;
     } else {
-      resolved = !isExplicitUndefinedExpression(property.initializer);
+      resolved = validator(property.initializer);
     }
   }
-  return resolved === true;
+  return resolved;
 }
 
 /**
- * @param {Node | undefined} expression
- * @returns {boolean}
+ * When `values` is an object literal with its own `count`, react-i18next uses it instead of the
+ * `count` prop (spread after the `count` prop in combined t options).
+ *
+ * @param {Node | undefined} valuesNode
+ * @returns {boolean | null} resolved `hasCount`, or null when `values` does not define `count`
  */
-function jsxAttributeProvidesValue(expression) {
-  return expression !== undefined && !isExplicitUndefinedExpression(expression);
+function valuesCountOverride(valuesNode) {
+  return objectLiteralProperty(valuesNode, 'count', staticCountIsValid);
+}
+
+/**
+ * @param {Node | undefined} node
+ * @param {string} name
+ * @returns {boolean} whether `node` is an object literal with its own `name` property
+ */
+function hasProperty(node, name) {
+  if (name === 'count') {
+    return objectLiteralProperty(node, name, staticCountIsValid) === true;
+  }
+  if (name === 'defaultValue') {
+    return objectLiteralProperty(node, name, staticDefaultIsValid) === true;
+  }
+  return (
+    objectLiteralProperty(node, name, (initializer) => {
+      return !isExplicitUndefinedExpression(initializer);
+    }) === true
+  );
 }
 
 /**
@@ -317,21 +366,53 @@ function jsxAttributeProvidesValue(expression) {
  * @returns {boolean}
  */
 function jsxChildExpressionProvidesDefault(node) {
-  const unwrapped = unwrapExpression(node);
-  if (unwrapped === undefined) {
-    return false;
+  return staticDefaultIsValid(node);
+}
+
+/**
+ * react-i18next Trans: `values.count` > defined `count` prop > child `{{ count }}`.
+ * An omitted `count` prop and `count={undefined}` do not supply count (i18next overwrites with undefined).
+ *
+ * @param {Map<string, Node | undefined>} attributes
+ * @param {boolean | null} childValuesCount
+ * @returns {boolean}
+ */
+function resolveTransHasCount(attributes, childValuesCount) {
+  const valuesCount = valuesCountOverride(attributes.get('values'));
+  if (valuesCount !== null) {
+    return valuesCount;
   }
-  if (isExplicitUndefinedExpression(unwrapped)) {
-    return false;
+  const countExpression = attributes.get('count');
+  if (countExpression !== undefined && !isExplicitUndefinedExpression(countExpression)) {
+    return staticCountIsValid(countExpression);
   }
-  if (isNullLiteral(unwrapped) || isFalseLiteral(unwrapped)) {
-    return false;
+  if (childValuesCount !== null) {
+    return childValuesCount;
   }
-  const staticText = readStaticString(unwrapped);
-  if (staticText !== null && staticText === '') {
-    return false;
+  return false;
+}
+
+/**
+ * react-i18next Trans: nonempty `defaults`, then `tOptions.defaultValue`, then child content.
+ *
+ * @param {Map<string, Node | undefined>} attributes
+ * @param {boolean} hasChildDefault
+ * @returns {boolean}
+ */
+function resolveTransHasDefault(attributes, hasChildDefault) {
+  const defaultsExpression = attributes.get('defaults');
+  if (defaultsExpression !== undefined && staticDefaultIsValid(defaultsExpression)) {
+    return true;
   }
-  return true;
+  const tOptionsDefault = objectLiteralProperty(
+    attributes.get('tOptions'),
+    'defaultValue',
+    staticDefaultIsValid,
+  );
+  if (tOptionsDefault === true) {
+    return true;
+  }
+  return hasChildDefault;
 }
 
 /**
@@ -352,8 +433,9 @@ function readTCall(node) {
   if (!isIdentifier(callee) || callee.text !== 't' || keyText === null) {
     return null;
   }
-  const secondIsDefault = readStaticString(second) !== null;
-  const options = secondIsDefault ? third : second;
+  const secondDefaultText = readStaticString(second);
+  const secondIsDefault = secondDefaultText !== null && secondDefaultText.length > 0;
+  const options = secondDefaultText !== null ? third : second;
   return {
     key: keyText,
     hasCount: hasProperty(options, 'count'),
@@ -406,6 +488,16 @@ function readTransJsxChildren(children) {
     if (isJsxExpression(child)) {
       const unwrapped = unwrapExpression(child.expression);
       if (unwrapped === undefined) {
+        continue;
+      }
+      if (isJsxElement(unwrapped) || isJsxFragment(unwrapped)) {
+        const nested = readTransJsxChildren(unwrapped.children);
+        if (nested.childValuesCount !== null) {
+          childValuesCount = nested.childValuesCount;
+        }
+        if (nested.hasChildDefault) {
+          hasChildDefault = true;
+        }
         continue;
       }
       const valuesCount = valuesCountOverride(unwrapped);
@@ -472,17 +564,12 @@ function readI18nKeyReference(node) {
     return null;
   }
   const { key, attributes } = parsed;
-  const attributeValuesCount = valuesCountOverride(attributes.get('values'));
   const { childValuesCount, hasChildDefault } = readTransJsxChildren(children);
-  const hasCount =
-    attributeValuesCount !== null
-      ? attributeValuesCount
-      : jsxAttributeProvidesValue(attributes.get('count')) || childValuesCount === true;
 
   return {
     key,
-    hasCount,
-    hasDefault: jsxAttributeProvidesValue(attributes.get('defaults')) || hasChildDefault,
+    hasCount: resolveTransHasCount(attributes, childValuesCount),
+    hasDefault: resolveTransHasDefault(attributes, hasChildDefault),
   };
 }
 
