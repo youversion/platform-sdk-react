@@ -669,12 +669,12 @@ async function openVerseTwoNotes(root: ShadowRoot) {
   return { marker, overlays, list: within(dialog) };
 }
 
-function setNotesScope(scope: string) {
+function setNotesScope(scope: string, authorizationId?: string) {
   YouVersionPlatformConfiguration.saveAuthData(
     'notes-story-token',
     'notes-story-refresh',
     new Date('2100-01-01'),
-    { userId: 'notes-story-user', scope },
+    { userId: 'notes-story-user', scope, ...(authorizationId != null && { authorizationId }) },
   );
 }
 
@@ -862,7 +862,7 @@ export const RevokingReadCancelsDeleteConfirmation: Story = {
 };
 
 function playDeleteDenial(
-  grant: 'revoked' | 'restored' | 'renewed' | 'unchanged' | 'restoredWithoutTarget',
+  grant: 'earlier' | 'revoked' | 'restored' | 'renewed' | 'unchanged' | 'restoredWithoutTarget',
 ): Play {
   return withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
@@ -885,18 +885,38 @@ function playDeleteDenial(
       if (grant === 'restoredWithoutTarget') {
         getWorker().use(http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote] })));
       }
+      if (grant === 'earlier') {
+        // A queued event from another tab arrives while the current grant is still in storage.
+        const earlier = {
+          userId: 'notes-story-user',
+          authorizationId: 'earlier-grant',
+          accessToken: 'notes-story-token',
+          refreshToken: 'notes-story-refresh',
+          scope: 'profile read_notes write_notes',
+        };
+        window.dispatchEvent(
+          new StorageEvent('storage', {
+            key: 'youversion-auth-scope',
+            storageArea: window.localStorage,
+            oldValue: JSON.stringify(earlier),
+            newValue: JSON.stringify({ ...earlier, scope: 'profile write_notes' }),
+          }),
+        );
+      }
+      const originalGrant = YouVersionPlatformConfiguration.oauthGrantId;
+      const retainedGrant = grant === 'restored' ? (originalGrant ?? undefined) : undefined;
+      if (grant === 'restored') await expect(retainedGrant).toBeDefined();
       const regrant = grant === 'restored' || grant === 'restoredWithoutTarget';
       if (grant === 'revoked' || regrant) {
-        setNotesScope('profile write_notes');
+        setNotesScope('profile write_notes', retainedGrant);
         await waitFor(() => expect(marker).not.toBeInTheDocument());
       }
       if (regrant || grant === 'renewed') {
-        // A new grant can reuse both the token and the denied note.
-        setNotesScope('profile read_notes write_notes');
+        setNotesScope('profile read_notes write_notes', retainedGrant);
         await within(await readerVerse(root, 2)).findByRole('button', { name: 'Notes 2' });
       }
       release.resolve();
-      if (grant === 'unchanged') {
+      if (grant === 'unchanged' || grant === 'earlier') {
         await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
         return;
       }
@@ -939,6 +959,12 @@ export const SameTokenReauthorizationIgnoresStaleDeleteDenial: Story = {
   ...RevokingReadCancelsDeleteConfirmation,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   play: playDeleteDenial('renewed'),
+};
+
+export const EarlierGrantLossDoesNotSuppressDeleteAuthorization: Story = {
+  ...RevokingReadCancelsDeleteConfirmation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: playDeleteDenial('earlier'),
 };
 
 export const CurrentDeleteDenialRequestsAuthorization: Story = {

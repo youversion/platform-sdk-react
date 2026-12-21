@@ -650,8 +650,11 @@ export function useBibleReaderNote({
     // Also remember temporary access loss, even if the same grant is restored.
     let accessLost = false;
     const unsubscribe = config.subscribeToAuthSessionChanges((change) => {
+      const lostGrantId = change?.notesAccessLostGrantId;
+      const differentGrant =
+        grantId !== null && lostGrantId !== undefined && lostGrantId !== grantId;
       if (
-        change?.notesAccessLostFor === account ||
+        (change?.notesAccessLostFor === account && !differentGrant) ||
         change?.notesAccessLostFor === null ||
         !writerToken(account)
       )
