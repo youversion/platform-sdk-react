@@ -497,6 +497,7 @@ export function useBibleReaderNote({
       !enabled ||
       !account ||
       authLoading ||
+      !config.getOAuthAccessToken(account, 'read_notes') ||
       (!writerToken(account) && !canAuthorize) ||
       (active && (active.phase !== 'compose' || active.draft.original?.id === note.id)) ||
       !globalThis.crypto?.randomUUID
@@ -614,9 +615,11 @@ export function useBibleReaderNote({
     source: NoteSelection,
   ): Promise<DeleteNoteOutcome> {
     const active = currentFlow.current;
+    const canReadNote = () => !!config.getOAuthAccessToken(account, 'read_notes');
     if (
       !enabled ||
       !account ||
+      !canReadNote() ||
       authLoading ||
       deleting.current ||
       (active && active.phase !== 'compose')
@@ -629,7 +632,8 @@ export function useBibleReaderNote({
       lastAccountRevision.current === revision && latest.current.account === account;
     const isCurrent = () => currentFlow.current === active && isSameAccount();
     function requestAuthorization(): DeleteNoteOutcome {
-      if (!latest.current.canAuthorize || !isCurrent()) return 'failed';
+      // A delayed denial can arrive after this account lost access to the saved text.
+      if (!latest.current.canAuthorize || !isCurrent() || !canReadNote()) return 'failed';
       if (!active) edit(note, selection, source);
       const pending = currentFlow.current;
       if (!pending) return 'failed';
@@ -639,6 +643,16 @@ export function useBibleReaderNote({
       return 'dismiss';
     }
     if (!token) return requestAuthorization();
+    // A regrant can reuse the same token before the denial reaches us.
+    let grantChanged = false;
+    const unsubscribe = config.subscribeToAuthSessionChanges((change) => {
+      if (
+        change?.notesAccessLostFor === account ||
+        change?.notesAccessLostFor === null ||
+        writerToken(account) !== token
+      )
+        grantChanged = true;
+    });
     deleting.current = true;
     try {
       await deleteNote(note.id, token);
@@ -665,8 +679,10 @@ export function useBibleReaderNote({
       return 'dismiss';
     } catch (error) {
       const status = getHttpStatus(error);
+      if (grantChanged || writerToken(account) !== token) return 'failed';
       return status === 401 || status === 403 ? requestAuthorization() : 'failed';
     } finally {
+      unsubscribe();
       deleting.current = false;
     }
   }

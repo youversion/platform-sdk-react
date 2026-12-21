@@ -657,6 +657,23 @@ const editableRangeNote = {
   tags: ['study'],
 };
 
+async function openVerseTwoNotes(root: ShadowRoot) {
+  const marker = await within(await readerVerse(root, 2)).findByRole('button', { name: 'Notes 2' });
+  await userEvent.click(marker);
+  const overlays = await readerOverlays(root);
+  const dialog = await overlays.findByRole('dialog', { name: 'John 1:2' });
+  return { marker, overlays, dialog, list: within(dialog) };
+}
+
+function setNotesScope(scope: string) {
+  YouVersionPlatformConfiguration.saveAuthData(
+    'notes-story-token',
+    'notes-story-refresh',
+    new Date('2100-01-01'),
+    { userId: 'notes-story-user', scope },
+  );
+}
+
 export const EditsSavedNote: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
@@ -790,6 +807,97 @@ export const EditsSavedNote: Story = {
     await waitFor(() => expect(marker).not.toBeInTheDocument());
     await expect(missingNoteEditor).toHaveValue('Keep this edit when the saved note is gone');
   }),
+};
+
+export const RevokingReadCancelsReplaceAndKeepsDraft: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: sessionWithNotes(rangeNote),
+  play: withWritableSession(async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    await selectVerses(root, [2]);
+    const { overlays, composer } = await openComposer(root, 'John 1:2');
+    const editor = composer.getByRole<HTMLTextAreaElement>('textbox');
+    await fillEditor(editor, 'Keep my draft');
+    await userEvent.click(await composer.findByRole('button', { name: editRangeNoteName }));
+    await overlays.findByRole('dialog', { name: english.notesReplaceTitle });
+
+    setNotesScope('profile write_notes');
+    await waitFor(() =>
+      expect(overlays.queryByRole('dialog', { name: english.notesReplaceTitle })).toBeNull(),
+    );
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveValue('Keep my draft');
+    await expect(composer.queryByRole('article')).toBeNull();
+    await expect(composer.getByRole('button', { name: english.notesSave })).toBeEnabled();
+  }),
+};
+
+function playRevokeReadDuringDelete(stage: 'confirmation' | 'request' | 'regrant'): Play {
+  return withWritableSession(async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const { marker, overlays, list } = await openVerseTwoNotes(root);
+    const otherNote = within(await list.findByRole('article', { name: /John 1:2$/ }));
+    await userEvent.click(otherNote.getByRole('button', { name: /^Delete\b/ }));
+    const prompt = await overlays.findByRole('dialog', { name: english.notesDeleteTitle });
+    const started = deferred<void>();
+    const release = deferred<void>();
+    const signIn =
+      stage !== 'confirmation'
+        ? spyOn(YouVersionAPIUsers, 'signIn').mockRejectedValue(new Error('OAuth unavailable'))
+        : undefined;
+    try {
+      if (stage !== 'confirmation') {
+        getWorker().use(
+          http.delete('*/v1/notes/single', async () => {
+            started.resolve();
+            await release.promise;
+            return new HttpResponse(null, { status: 403 });
+          }),
+        );
+        await userEvent.click(within(prompt).getByRole('button', { name: english.notesDelete }));
+        await started.promise;
+      }
+      setNotesScope('profile');
+      await waitFor(() => expect(marker).not.toBeInTheDocument());
+      if (stage === 'regrant') {
+        getWorker().use(http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote] })));
+        setNotesScope('profile read_notes write_notes');
+        await within(await readerVerse(root, 2)).findByRole('button', { name: 'Notes 2' });
+      }
+      release.resolve();
+      await waitFor(() =>
+        expect(overlays.queryByRole('dialog', { name: english.notesDeleteTitle })).toBeNull(),
+      );
+      if (signIn) await expect(signIn).not.toHaveBeenCalled();
+      if (stage === 'regrant')
+        await expect(list.getByRole('article', { name: editRangeNoteName })).toBeVisible();
+      await expect(list.getByRole('textbox')).toBeVisible();
+      await expect(list.queryByText(singleNote.content)).toBeNull();
+    } finally {
+      release.resolve();
+      signIn?.mockRestore();
+    }
+  });
+}
+
+export const RevokingReadCancelsDeleteConfirmation: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: sessionWithNotes(singleNote, rangeNote),
+  play: playRevokeReadDuringDelete('confirmation'),
+};
+
+export const RevokingReadDuringDeletePreventsAuthorization: Story = {
+  ...RevokingReadCancelsDeleteConfirmation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: playRevokeReadDuringDelete('request'),
+};
+
+export const RegrantDuringDeleteIgnoresStaleDenial: Story = {
+  ...RevokingReadCancelsDeleteConfirmation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: playRevokeReadDuringDelete('regrant'),
 };
 
 const savedRangeNoteSession = sessionWithNotes(rangeNote);

@@ -9,7 +9,7 @@ import { DialogDescription } from './ui/dialog';
 import type { AttachedNote } from './use-bible-note-indicators';
 import type { DeleteNoteOutcome } from './use-bible-reader-note';
 
-type Confirmation = { kind: 'discard' } | { kind: 'replace' | 'delete'; attachment: AttachedNote };
+type Confirmation = { kind: 'discard' } | { kind: 'replace' | 'delete'; noteId: string };
 type ConfirmationStatus = 'pending' | 'failed' | null;
 
 interface NoteConfirmation {
@@ -21,7 +21,7 @@ interface NoteConfirmation {
   status: ConfirmationStatus;
   request: (next: Confirmation) => void;
   cancel: () => void;
-  confirmDelete: () => Promise<void>;
+  confirmSavedNoteAction: () => Promise<void>;
 }
 
 function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind'], hasUnsavedText = false) {
@@ -48,10 +48,12 @@ function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind'], hasUnsav
 }
 
 export function useNoteConfirmation({
-  canReplace,
+  savedNotes,
+  onReplace,
   onDelete,
 }: {
-  canReplace: boolean;
+  savedNotes: readonly AttachedNote[];
+  onReplace?: (attachment: AttachedNote) => void;
   onDelete?: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>;
 }): NoteConfirmation {
   const { t } = useTranslation(undefined, { i18n });
@@ -65,9 +67,13 @@ export function useNoteConfirmation({
   } | null>(null);
   const confirmation = prompt?.confirmation ?? null;
   const status = prompt?.status ?? null;
+  const targetNote =
+    confirmation && confirmation.kind !== 'discard'
+      ? savedNotes.find(({ note }) => note.id === confirmation.noteId)
+      : undefined;
   if (
-    (confirmation?.kind === 'replace' && !canReplace) ||
-    (confirmation?.kind === 'delete' && !onDelete)
+    (confirmation?.kind === 'replace' && (!onReplace || !targetNote)) ||
+    (confirmation?.kind === 'delete' && (!onDelete || (!targetNote && status !== 'pending')))
   ) {
     setPrompt(null);
   }
@@ -103,10 +109,16 @@ export function useNoteConfirmation({
     if (status !== 'pending') setPrompt(null);
   }
 
-  async function confirmDelete() {
-    if (confirmation?.kind !== 'delete' || !onDelete || status === 'pending') return;
+  async function confirmSavedNoteAction() {
+    if (!confirmation || !targetNote || status === 'pending') return;
+    if (confirmation.kind === 'replace') {
+      onReplace?.(targetNote);
+      cancel();
+      return;
+    }
+    if (confirmation.kind !== 'delete' || !onDelete) return;
     setPrompt({ confirmation, status: 'pending' });
-    const outcome = await onDelete(confirmation.attachment);
+    const outcome = await onDelete(targetNote);
     setPrompt((current) => {
       if (current?.confirmation !== confirmation) return current;
       return outcome === 'failed' ? { confirmation, status: 'failed' } : null;
@@ -122,7 +134,7 @@ export function useNoteConfirmation({
     status,
     request,
     cancel,
-    confirmDelete,
+    confirmSavedNoteAction,
   };
 }
 

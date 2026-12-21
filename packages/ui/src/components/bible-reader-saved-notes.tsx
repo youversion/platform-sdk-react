@@ -291,7 +291,7 @@ export function BibleReaderSavedNotesDialog({
   onDelete?: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>;
 }): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
-  const prompt = useNoteConfirmation({ canReplace: false, onDelete });
+  const prompt = useNoteConfirmation({ savedNotes: savedNotes.notes, onDelete });
   const confirming = !!prompt.confirmation;
   function dismiss() {
     if (confirming) prompt.cancel();
@@ -331,14 +331,17 @@ export function BibleReaderSavedNotesDialog({
         <div hidden={confirming}>
           <BibleReaderSavedNotes
             {...savedNotes}
-            onDelete={onDelete && ((attachment) => prompt.request({ kind: 'delete', attachment }))}
+            onDelete={
+              onDelete &&
+              ((attachment) => prompt.request({ kind: 'delete', noteId: attachment.note.id }))
+            }
           />
         </div>
         {confirming && (
           <div className="yv:[padding-inline:1rem] yv:[padding-block-end:1rem] yv:sm:[padding-inline:1.5rem]">
             <NoteConfirmationActions
               prompt={prompt}
-              onConfirm={() => void prompt.confirmDelete()}
+              onConfirm={() => void prompt.confirmSavedNoteAction()}
             />
           </div>
         )}
