@@ -856,7 +856,7 @@ export const RevokingReadCancelsDeleteConfirmation: Story = {
     await waitFor(() =>
       expect(overlays.queryByRole('dialog', { name: english.notesDeleteTitle })).toBeNull(),
     );
-    await expect(list.getByRole('textbox')).toBeVisible();
+    await waitFor(() => expect(list.getByRole('textbox')).toBeVisible());
     await expect(list.queryByText(singleNote.content)).toBeNull();
   }),
 };
@@ -904,7 +904,7 @@ function playDeleteDenial(
         expect(overlays.queryByRole('dialog', { name: english.notesDeleteTitle })).toBeNull(),
       );
       await expect(signIn).not.toHaveBeenCalled();
-      await expect(list.getByRole('textbox')).toBeVisible();
+      await waitFor(() => expect(list.getByRole('textbox')).toBeVisible());
       if (grant !== 'revoked')
         await expect(list.getByRole('article', { name: editRangeNoteName })).toBeVisible();
       if (grant === 'restored' || grant === 'renewed')
