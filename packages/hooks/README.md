@@ -52,6 +52,24 @@ function App() {
 }
 ```
 
+## Browse licensed videos
+
+Under `YouVersionProvider`, call `useVideos()` for the full licensed catalog or
+pass any combination of `organizationIds`, `playlistIds`, `languageRanges`, and
+`runtimeRanges`. For example, to find short videos in Spanish:
+
+```tsx
+const { videos, loading, error, refetch } = useVideos({
+  acceptLanguage: 'es',
+  runtimeRanges: ['0-300'],
+});
+```
+
+The hook follows every continuation token before returning the list. Changing
+filters or language starts a new list. `videos` is `null` before the first
+successful read and `[]` for an empty catalog. For one page at a time, use
+`VideosClient.getVideos()` from Core.
+
 ## Unified search
 
 Inside `YouVersionProvider`, use `useUnifiedSearch` for an unpaginated snapshot

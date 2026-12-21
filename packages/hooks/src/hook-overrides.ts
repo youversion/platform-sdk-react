@@ -17,6 +17,7 @@ import type { UseBibleSearchProps, UseBibleSearchResult } from './useBibleSearch
 import type { UseUnifiedSearchProps, UseUnifiedSearchResult } from './useUnifiedSearch';
 import type { UseVersionResult } from './useVersion';
 import type { UseVersionsOptions, UseVersionsResult } from './useVersions';
+import type { useVideos } from './useVideos';
 import type { UseVerseOfTheDayResult } from './useVOTD';
 
 /**
@@ -57,6 +58,7 @@ export type HookOverrides = {
     apiOptions?: UseApiDataOptions,
   ): UseUnifiedSearchResult;
   useTheme?: () => 'light' | 'dark';
+  useVideos?: typeof useVideos;
   useVersion?: (versionId: number, options?: SharedReadOptions) => UseVersionResult;
   useVersions?: (
     languageRanges?: string | string[],

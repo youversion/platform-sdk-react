@@ -238,8 +238,10 @@ responses omitted images, which the SDK returns as `images: []`.
 
 ### Video details, playlists, and search
 
-There are two ways to find videos:
+There are three ways to find videos:
 
+- Browse the licensed catalog. `VideosClient.getVideos()` returns one page of
+  full videos with playback sources. No search term or publisher is required.
 - Search by text. Unified search returns video IDs; pass each ID unchanged to
   `VideosClient.getVideo`. Dedicated `SearchClient.searchVideos` returns full
   video resources, including playback sources, so a second detail request is
@@ -253,6 +255,17 @@ Video details, playlist collection/detail, and dedicated video search use
 `/v1`. Unified search always uses `/v1/search-unified`, including when `fields`
 explicitly includes `videos`.
 Unified search returns one unpaginated set of top results.
+
+`getVideos` accepts `organizationIds`, `playlistIds`, `languageRanges`, and
+`runtimeRanges` separately or together. Each video must match every filter you
+send. For example, `runtimeRanges: ['0-300', '900-']` includes videos under five
+minutes or at least fifteen minutes long. `acceptLanguage` defaults to English.
+`languageRanges` selects from those preferences in order.
+
+Pass `next_page_token` back as `pageToken` with the same filters and language.
+Only `pageSize` (1–99) may change. Continue through short and empty pages until
+`next_page_token` is `null`. An HTTP 204 returns an empty page with a null cursor.
+Without filters, `total_size` is an upper bound and can include unavailable videos.
 
 Dedicated video search supports `pageSize` from 1 to 99. Repeat the query,
 organization filters, and language when passing `nextPageToken` as `pageToken`;

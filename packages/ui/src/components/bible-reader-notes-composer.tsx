@@ -66,7 +66,7 @@ export function BibleReaderNotesComposer({
   const visibilityId = `${referenceId}-visibility`;
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const activeRequestId = useRef(draft.requestId);
-  const prompt = useNoteConfirmation({ canReplace: !!onEdit, onDelete });
+  const prompt = useNoteConfirmation({ savedNotes, onReplace: onEdit, onDelete });
   const { confirmation, contentRef } = prompt;
   const hasChanges = hasNoteDraftChanges(draft) || draft.uncertainUpdate !== undefined;
   const canSave = canSaveNoteDraft(draft);
@@ -109,17 +109,13 @@ export function BibleReaderNotesComposer({
     if (attachment.note.id === draft.original?.id) {
       editorRef.current?.focus();
     } else if (hasChanges || draft.recovery) {
-      prompt.request({ kind: 'replace', attachment });
+      prompt.request({ kind: 'replace', noteId: attachment.note.id });
     } else onEdit?.(attachment);
   }
 
   function confirm() {
     if (confirmation?.kind === 'discard') onDismiss('discard');
-    if (confirmation?.kind === 'replace') {
-      onEdit?.(confirmation.attachment);
-      prompt.cancel();
-    }
-    if (confirmation?.kind === 'delete') void prompt.confirmDelete();
+    else void prompt.confirmSavedNoteAction();
   }
 
   return (
@@ -298,7 +294,8 @@ export function BibleReaderNotesComposer({
               chapter={draft.selection.chapter}
               onEdit={onEdit && requestEdit}
               onDelete={
-                onDelete && ((attachment) => prompt.request({ kind: 'delete', attachment }))
+                onDelete &&
+                ((attachment) => prompt.request({ kind: 'delete', noteId: attachment.note.id }))
               }
               busy={saving}
             />
