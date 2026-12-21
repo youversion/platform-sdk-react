@@ -30,8 +30,8 @@ export default [
   {
     name: 'hooks / full barrel',
     path: 'packages/hooks/dist/index.js',
-    // Measured brotlied size 36734 B with useAudioBibleClip; set to measured + ~10% per CONTRIBUTING.
-    limit: '40.4 KB',
+    // Measured brotlied size 40458 B with OAuth grant tracking; set to measured + ~10% per CONTRIBUTING.
+    limit: '44.5 KB',
     ignore: ['react', 'react-dom', '@tanstack/react-query'],
   },
   {
