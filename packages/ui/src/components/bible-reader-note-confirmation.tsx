@@ -67,15 +67,13 @@ export function useNoteConfirmation({
   } | null>(null);
   const confirmation = prompt?.confirmation ?? null;
   const status = prompt?.status ?? null;
-  const targetNote =
-    confirmation && confirmation.kind !== 'discard'
-      ? savedNotes.find(({ note }) => note.id === confirmation.noteId)
-      : undefined;
-  if (
-    (confirmation?.kind === 'replace' && (!onReplace || !targetNote)) ||
-    (confirmation?.kind === 'delete' && (!onDelete || (!targetNote && status !== 'pending')))
-  ) {
-    setPrompt(null);
+  const savedAction = confirmation?.kind === 'discard' ? null : confirmation;
+  const targetNote = savedAction
+    ? savedNotes.find(({ note }) => note.id === savedAction.noteId)
+    : undefined;
+  if (savedAction) {
+    const handler = savedAction.kind === 'replace' ? onReplace : onDelete;
+    if (!handler || (!targetNote && status !== 'pending')) setPrompt(null);
   }
 
   useLayoutEffect(() => {
@@ -110,19 +108,22 @@ export function useNoteConfirmation({
   }
 
   async function confirmSavedNoteAction() {
-    if (!confirmation || !targetNote || status === 'pending') return;
-    if (confirmation.kind === 'replace') {
-      onReplace?.(targetNote);
-      cancel();
-      return;
+    if (!savedAction || !targetNote || status === 'pending') return;
+    switch (savedAction.kind) {
+      case 'replace':
+        onReplace?.(targetNote);
+        cancel();
+        return;
+      case 'delete': {
+        if (!onDelete) return;
+        setPrompt({ confirmation: savedAction, status: 'pending' });
+        const outcome = await onDelete(targetNote);
+        setPrompt((current) => {
+          if (current?.confirmation !== savedAction) return current;
+          return outcome === 'failed' ? { confirmation: savedAction, status: 'failed' } : null;
+        });
+      }
     }
-    if (confirmation.kind !== 'delete' || !onDelete) return;
-    setPrompt({ confirmation, status: 'pending' });
-    const outcome = await onDelete(targetNote);
-    setPrompt((current) => {
-      if (current?.confirmation !== confirmation) return current;
-      return outcome === 'failed' ? { confirmation, status: 'failed' } : null;
-    });
   }
 
   return {
