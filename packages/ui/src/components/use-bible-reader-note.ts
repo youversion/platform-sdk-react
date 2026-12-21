@@ -648,14 +648,14 @@ export function useBibleReaderNote({
     if (!token) return requestAuthorization();
     const grantId = config.oauthGrantId;
     // Also remember temporary access loss, even if the same grant is restored.
-    let grantChanged = false;
+    let accessLost = false;
     const unsubscribe = config.subscribeToAuthSessionChanges((change) => {
       if (
         change?.notesAccessLostFor === account ||
         change?.notesAccessLostFor === null ||
-        writerToken(account) !== token
+        !writerToken(account)
       )
-        grantChanged = true;
+        accessLost = true;
     });
     deleting.current = true;
     try {
@@ -684,8 +684,10 @@ export function useBibleReaderNote({
     } catch (error) {
       const status = getHttpStatus(error);
       if (status !== 401 && status !== 403) return 'failed';
-      if (grantChanged || config.oauthGrantId !== grantId || writerToken(account) !== token)
-        return 'dismiss';
+      const currentToken = writerToken(account);
+      if (accessLost || config.oauthGrantId !== grantId || !currentToken) return 'dismiss';
+      // A routine refresh keeps the grant. Let the reader retry with the new token.
+      if (currentToken !== token) return 'failed';
       return requestAuthorization();
     } finally {
       unsubscribe();

@@ -947,6 +947,63 @@ export const CurrentDeleteDenialRequestsAuthorization: Story = {
   play: playDeleteDenial('unchanged'),
 };
 
+export const RetriesDeniedDeleteAfterTokenRefresh: Story = {
+  ...RevokingReadCancelsDeleteConfirmation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: withWritableSession(async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const { overlays, list, prompt } = await openVerseTwoDeletePrompt(root);
+    const confirm = within(prompt).getByRole('button', { name: english.notesDelete });
+    const started = deferred<void>();
+    const release = deferred<void>();
+    const deletes: string[] = [];
+    const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockRejectedValue(
+      new Error('OAuth unavailable'),
+    );
+    try {
+      getWorker().use(
+        http.post('*/auth/token', () =>
+          HttpResponse.json({
+            access_token: 'rotated-token',
+            refresh_token: 'rotated-refresh',
+            expires_in: 3600,
+            token_type: 'Bearer',
+          }),
+        ),
+        http.delete('*/v1/notes/single', async ({ request }) => {
+          deletes.push(request.headers.get('authorization') ?? '');
+          if (deletes.length === 1) {
+            started.resolve();
+            await release.promise;
+            return new HttpResponse(null, { status: 401 });
+          }
+          return new HttpResponse(null, { status: 204 });
+        }),
+      );
+      await userEvent.click(confirm);
+      await started.promise;
+      await YouVersionAPIUsers.refreshTokens();
+      release.resolve();
+      await expect(await within(prompt).findByRole('alert')).toBeVisible();
+      await expect(confirm).toBeEnabled();
+      await expect(deletes).toEqual(['Bearer notes-story-token']);
+
+      getWorker().use(http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote] })));
+      await userEvent.click(confirm);
+      await waitFor(() =>
+        expect(overlays.queryByRole('dialog', { name: english.notesDeleteTitle })).toBeNull(),
+      );
+      await waitFor(() => expect(list.queryByText(singleNote.content)).toBeNull());
+      await expect(list.getByRole('article', { name: editRangeNoteName })).toBeVisible();
+      await expect(deletes).toEqual(['Bearer notes-story-token', 'Bearer rotated-token']);
+      await expect(signIn).not.toHaveBeenCalled();
+    } finally {
+      release.resolve();
+      signIn.mockRestore();
+    }
+  }),
+};
+
 const savedRangeNoteSession = sessionWithNotes(rangeNote);
 
 async function editRangeNoteFromVerseTwo(root: ShadowRoot) {
