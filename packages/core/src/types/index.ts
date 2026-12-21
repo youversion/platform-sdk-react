@@ -59,6 +59,8 @@ export type { Organization, OrganizationAddress } from '../schemas/organization'
 export type { VerseImage, GetImagesOptions } from '../schemas/image';
 export type {
   GetVideoOptions,
+  GetVideosOptions,
+  VideoCollection,
   GetPlaylistOptions,
   GetPlaylistsOptions,
   ContentLibraryVideo,
