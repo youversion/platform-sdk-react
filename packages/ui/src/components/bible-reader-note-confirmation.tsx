@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { cn } from '@/lib/utils';
 import { getOwnShadowRoot } from '@/lib/shadow-root-host';
+import { buildVerseReference } from '@/lib/verse-share';
 import { LoaderIcon } from './icons/loader';
 import { Button } from './ui/button';
 import { DialogDescription } from './ui/dialog';
@@ -28,6 +29,7 @@ type ConfirmationStatus = 'pending' | 'failed' | null;
 interface NoteConfirmation {
   confirmation: Confirmation | null;
   copy: ReturnType<typeof confirmationCopy> | null;
+  deleteTarget?: AttachedNote;
   descriptionId: string;
 
   status: ConfirmationStatus;
@@ -117,6 +119,7 @@ export function useNoteConfirmation({
   return {
     confirmation,
     copy: confirmation ? confirmationCopy(t, confirmation.kind, keepsDraftText) : null,
+    deleteTarget: confirmation?.kind === 'delete' ? targetNote : undefined,
     descriptionId,
 
     status,
@@ -189,14 +192,24 @@ export function NoteRequestButton({
 export function NoteConfirmationActions({
   prompt,
   cancelRef,
+  bookName,
+  chapter,
   onConfirm,
 }: {
   prompt: NoteConfirmation;
   cancelRef: RefObject<HTMLButtonElement | null>;
+  bookName: string;
+  chapter: string | number;
   onConfirm: () => void;
 }): ReactElement | null {
   const { t } = useTranslation(undefined, { i18n });
-  const { copy, descriptionId, status, cancel } = prompt;
+  const { copy, descriptionId, status, cancel, deleteTarget } = prompt;
+  const previewId = useId();
+  // Keep the accessible description short too. CSS clamping only limits visible text.
+  const preview = deleteTarget?.note.content
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .replace(/^(.{120}).+$/u, '$1…');
   if (!copy) return null;
   return (
     <div className="yv:flex yv:flex-col yv:gap-4" aria-busy={status === 'pending'}>
@@ -207,6 +220,26 @@ export function NoteConfirmationActions({
       >
         {copy.message}
       </DialogDescription>
+      {deleteTarget && (
+        <div
+          id={previewId}
+          className="yv:rounded-[12px] yv:bg-muted yv:p-3 yv:text-sm yv:[overflow-wrap:anywhere]"
+        >
+          <p dir="auto" className="yv:font-semibold">
+            {buildVerseReference({
+              bookName,
+              chapter,
+              verses: deleteTarget.verses,
+              versionAbbreviation: '',
+            })}
+          </p>
+          {preview && (
+            <p dir="auto" className="yv:mt-1 yv:line-clamp-2">
+              {preview}
+            </p>
+          )}
+        </div>
+      )}
       {prompt.confirmation?.kind === 'delete' && <NoteRequestError failed={status === 'failed'} />}
       <div className="yv:flex yv:flex-wrap yv:justify-end yv:gap-2">
         <Button
@@ -221,6 +254,7 @@ export function NoteConfirmationActions({
         <NoteRequestButton
           type="button"
           variant="destructive"
+          aria-describedby={deleteTarget ? previewId : undefined}
           pending={status === 'pending'}
           failed={status === 'failed'}
           onClick={onConfirm}

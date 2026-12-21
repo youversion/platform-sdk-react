@@ -87,7 +87,7 @@ export function NoteVisibility({ draft, saving, onChange }: FieldProps): ReactEl
       onClick={() =>
         onChange({ visibility: draft.visibility === 'private' ? 'public' : 'private' })
       }
-      className="yv:inline-flex yv:h-7 yv:shrink-0 yv:cursor-pointer yv:items-center yv:gap-1.5 yv:rounded-full yv:border yv:border-input yv:bg-card yv:px-2 yv:text-xs yv:font-medium yv:transition-colors yv:hover:bg-secondary yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring yv:disabled:cursor-default yv:disabled:opacity-50"
+      className="yv:inline-flex yv:h-7 yv:shrink-0 yv:cursor-pointer yv:items-center yv:gap-1.5 yv:rounded-full yv:border yv:border-input yv:bg-card yv:px-2 yv:text-xs yv:font-medium yv:transition-colors yv:pointer-fine:hover:bg-secondary yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring yv:disabled:cursor-default yv:disabled:opacity-50"
     >
       {draft.visibility === 'private' ? (
         <svg
