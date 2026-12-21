@@ -14,34 +14,24 @@ import {
   type NoteDismissAction,
 } from './bible-reader-note-confirmation';
 import {
-  CreateNoteView,
-  EditNoteView,
+  NoteForm,
   NoteVisibility,
   type NoteFormProps,
+  type NoteFormState,
 } from './bible-reader-notes-form';
 import { useNoteDialogFocus, type NoteDialogFocus } from './use-note-dialog-focus';
 import { BibleReaderSavedNotes } from './bible-reader-saved-notes';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
-import {
-  hasNoteDraftChanges,
-  type DeleteNoteOutcome,
-  type NoteDraft,
-  type NoteDraftFields,
-} from './use-bible-reader-note';
+import { hasNoteDraftChanges, type DeleteNoteOutcome } from './use-bible-reader-note';
 import type { AttachedNote, SavedNotesStatus } from './use-bible-note-indicators';
 
 export type NotesDialogState =
   | { view: 'savedNotes'; reference: string; chapter: string; focusNoteId?: string }
-  | { view: 'create'; draft: NoteDraft; focusNoteId?: string }
-  | { view: 'edit'; draft: NoteDraft; focusNoteId?: string };
+  | (NoteFormState & { focusNoteId?: string });
 
 type NotesDialogProps = {
   dialog: NotesDialogState;
-  saving: boolean;
-  failed: boolean;
-  onChange: (fields: Partial<NoteDraftFields>) => void;
-  onSave: () => void;
   onBack: () => void;
   onDismiss: (intent: 'cancel' | 'discard') => void;
   onEdit?: (attachment: AttachedNote) => void;
@@ -93,20 +83,18 @@ function SavedNotesView({
 function NotesDialogHeader({
   dialog,
   referenceId,
-  saving,
-  onChange,
   requestDismiss,
   confirmationTitle,
-  focus,
-}: Pick<NotesDialogProps, 'dialog' | 'saving' | 'onChange'> & {
+  closeRef,
+}: Pick<NotesDialogProps, 'dialog'> & {
   referenceId: string;
   requestDismiss: (action: NoteDismissAction) => void;
   confirmationTitle?: string;
-  focus: Pick<NoteDialogFocus, 'closeRef' | 'cancelPendingFocus'>;
+  closeRef: NoteDialogFocus['closeRef'];
 }) {
   const { t } = useTranslation(undefined, { i18n });
   const { view } = dialog;
-  const { closeRef, cancelPendingFocus } = focus;
+  const saving = view !== 'savedNotes' && dialog.saving;
   const title =
     view === 'savedNotes' ? (
       <bdi dir="auto">{dialog.reference}</bdi>
@@ -157,7 +145,6 @@ function NotesDialogHeader({
         {view !== 'create' ? (
           <Button
             ref={closeRef}
-            onBlur={cancelPendingFocus}
             type="button"
             variant="ghost"
             size="icon"
@@ -169,7 +156,7 @@ function NotesDialogHeader({
             <XIcon aria-hidden="true" className="yv:size-4" />
           </Button>
         ) : (
-          <NoteVisibility draft={dialog.draft} saving={saving} onChange={onChange} />
+          <NoteVisibility draft={dialog.draft} saving={saving} onChange={dialog.onChange} />
         )}
       </div>
     </div>
@@ -178,10 +165,6 @@ function NotesDialogHeader({
 
 export function BibleReaderNotesDialog({
   dialog,
-  saving,
-  failed,
-  onChange,
-  onSave,
   onBack,
   onDismiss,
   onEdit,
@@ -198,6 +181,7 @@ export function BibleReaderNotesDialog({
   const [animateEdit, setAnimateEdit] = useState(false);
   const [listHeight, setListHeight] = useState<number>();
   const { view, focusNoteId } = dialog;
+  const saving = view !== 'savedNotes' && dialog.saving;
   const draft = view === 'savedNotes' ? undefined : dialog.draft;
   const chapter = view === 'savedNotes' ? dialog.chapter : dialog.draft.selection.chapter;
   const hasDraftChanges = !!draft && hasNoteDraftChanges(draft);
@@ -248,25 +232,13 @@ export function BibleReaderNotesDialog({
         onBack();
         prompt.cancel();
       } else onDismiss('discard');
-    } else
+    } else {
       void prompt.confirmSavedNoteAction(view === 'savedNotes' ? focus.afterListDelete : undefined);
+    }
   }
 
-  const form = {
-    saving,
-    failed,
-    onChange,
-    onSave,
-    controlledColors,
-    theme,
-    editorRef: focus.editorRef,
-    cancelPendingFocus,
-    hidden: !!confirmation,
-  };
-  const editedNote =
-    onDelete && view === 'edit'
-      ? savedNotes.find(({ note }) => note.id === dialog.draft.original?.id)
-      : undefined;
+  const originalId = draft?.original?.id;
+  const canDelete = onDelete && originalId && savedNotes.some(({ note }) => note.id === originalId);
   return (
     <Dialog
       open
@@ -295,6 +267,8 @@ export function BibleReaderNotesDialog({
           confirmation ? prompt.descriptionId : view === 'edit' ? referenceId : undefined
         }
         onOpenAutoFocus={focus.onOpenAutoFocus}
+        onBlurCapture={cancelPendingFocus}
+        onInputCapture={cancelPendingFocus}
         className={cn(
           'yv:reader-notes yv:box-border yv:any-pointer-coarse:[&_button]:touch-hitbox yv:rounded-[24px] yv:overflow-y-auto',
           view === 'edit' && !confirmation && 'yv:@container yv:bg-muted',
@@ -303,46 +277,44 @@ export function BibleReaderNotesDialog({
         <NotesDialogHeader
           dialog={dialog}
           referenceId={referenceId}
-          saving={saving}
-          onChange={onChange}
           requestDismiss={requestDismiss}
           confirmationTitle={prompt.copy?.title}
-          focus={focus}
+          closeRef={focus.closeRef}
         />
-        {view === 'edit' ? (
-          <EditNoteView
-            {...form}
-            draft={dialog.draft}
-            referenceId={referenceId}
-            animate={animateEdit}
-            onDelete={
-              editedNote ? () => request({ kind: 'delete', noteId: editedNote.note.id }) : undefined
-            }
-            loadingDelete={!!onDelete && savedNotesStatus === 'loading'}
-          />
-        ) : (
-          <>
-            {view === 'create' && (
-              <CreateNoteView
-                {...form}
-                draft={dialog.draft}
-                onCancel={() => requestDismiss('close')}
-              />
-            )}
-            <SavedNotesView
-              notes={savedNotes}
-              status={view === 'savedNotes' ? savedNotesStatus : 'ready'}
+        {view !== 'savedNotes' && (
+          <div
+            key={view}
+            className={view === 'edit' && animateEdit ? 'yv:note-edit-transition' : undefined}
+          >
+            <NoteForm
+              state={dialog}
+              theme={theme}
+              editorRef={focus.editorRef}
               hidden={!!confirmation}
-              bookName={bookName}
-              chapter={chapter}
-              onEdit={onEdit && requestEdit}
-              onDelete={onDelete && (({ note }) => request({ kind: 'delete', noteId: note.id }))}
-              busy={saving}
-              editButtonFocusTarget={
-                focusNoteId ? { id: focusNoteId, ref: focus.editButtonRef } : undefined
+              controlledColors={controlledColors}
+              referenceId={referenceId}
+              onCancel={() => requestDismiss('close')}
+              onDelete={
+                canDelete ? () => request({ kind: 'delete', noteId: originalId }) : undefined
               }
+              loadingDelete={!!onDelete && savedNotesStatus === 'loading'}
             />
-          </>
+          </div>
+        )}
+        {view !== 'edit' && (
+          <SavedNotesView
+            notes={savedNotes}
+            status={view === 'savedNotes' ? savedNotesStatus : 'ready'}
+            hidden={!!confirmation}
+            bookName={bookName}
+            chapter={chapter}
+            onEdit={onEdit && requestEdit}
+            onDelete={onDelete && (({ note }) => request({ kind: 'delete', noteId: note.id }))}
+            busy={saving}
+            editButtonFocusTarget={
+              focusNoteId ? { id: focusNoteId, ref: focus.editButtonRef } : undefined
+            }
+          />
         )}
         <NoteConfirmationActions
           bookName={bookName}

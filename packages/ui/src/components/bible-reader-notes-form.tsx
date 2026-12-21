@@ -1,12 +1,5 @@
 'use client';
-import {
-  Fragment,
-  useId,
-  useLayoutEffect,
-  type RefObject,
-  type ReactElement,
-  type ReactNode,
-} from 'react';
+import { Fragment, useId, useLayoutEffect, type RefObject, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { GlobeIcon } from './icons/globe';
@@ -18,7 +11,7 @@ import {
   isPaletteHighlightColor,
 } from '@/lib/highlight-colors';
 import { HighlightColorCircle } from './highlight-color-circle';
-import { NoteRequestButton, NoteRequestError } from './bible-reader-note-confirmation';
+import { NoteRequestButton, NoteRequestError } from './bible-reader-note-request';
 import { Button } from './ui/button';
 import { Textarea } from './ui/textarea';
 import { canSaveNoteDraft, type NoteDraft, type NoteDraftFields } from './use-bible-reader-note';
@@ -29,13 +22,21 @@ type FieldProps = {
   onChange: (fields: Partial<NoteDraftFields>) => void;
 };
 
-export type NoteFormProps = FieldProps & {
+export type NoteFormState = FieldProps & {
+  view: 'create' | 'edit';
   failed: boolean;
   onSave: () => void;
+};
+
+export type NoteFormProps = {
+  state: NoteFormState;
   theme: 'light' | 'dark';
   editorRef: RefObject<HTMLTextAreaElement | null>;
-  cancelPendingFocus: () => void;
   hidden: boolean;
+  referenceId: string;
+  onCancel: () => void;
+  onDelete?: () => void;
+  loadingDelete: boolean;
   controlledColors?: {
     colors: string[];
     uniformColor: string | null;
@@ -117,13 +118,12 @@ export function NoteVisibility({ draft, saving, onChange }: FieldProps): ReactEl
 }
 
 function NoteColors({
-  draft,
-  controlledColors,
-  saving,
-  onChange,
+  state,
   theme,
+  controlledColors,
   editorRef,
-}: NoteFormProps) {
+}: Pick<NoteFormProps, 'state' | 'theme' | 'controlledColors' | 'editorRef'>) {
+  const { draft, saving, onChange, view } = state;
   const { t } = useTranslation(undefined, { i18n });
   const showInheritedColors =
     !!controlledColors || (!draft.colorChanged && draft.color === (draft.initialColor ?? null));
@@ -138,7 +138,7 @@ function NoteColors({
       disabled={saving || controlledColors?.disabled}
       className={cn(
         'yv:flex yv:flex-wrap yv:gap-2',
-        draft.original &&
+        view === 'edit' &&
           'yv:@max-[14rem]:gap-[8px] yv:@max-[14rem]:[&>button]:size-[44px] yv:@max-[14rem]:[&_svg]:size-[28px]',
       )}
     >
@@ -193,8 +193,21 @@ function NoteColors({
   );
 }
 
-function NoteEditor({ draft, editorRef, cancelPendingFocus, saving, onChange }: NoteFormProps) {
+export function NoteForm({
+  state,
+  theme,
+  editorRef,
+  hidden,
+  controlledColors,
+  referenceId,
+  onCancel,
+  onDelete,
+  loadingDelete,
+}: NoteFormProps): ReactElement {
+  const { draft, saving, failed, onChange, onSave, view } = state;
+  const editing = view === 'edit';
   const { t } = useTranslation(undefined, { i18n });
+  const canSave = canSaveNoteDraft(draft);
   useLayoutEffect(() => {
     const editor = editorRef.current;
     if (!editor || globalThis.CSS?.supports?.('field-sizing', 'content')) {
@@ -206,54 +219,91 @@ function NoteEditor({ draft, editorRef, cancelPendingFocus, saving, onChange }: 
     editor.scrollTop = scrollTop;
   }, [draft.text, editorRef]);
 
-  return (
+  const editor = (
     <Textarea
       ref={editorRef}
       rows={1}
       aria-label={t('notesPlaceholder')}
       placeholder={t('notesPlaceholder')}
       value={draft.text}
-      onBlur={cancelPendingFocus}
-      onInput={(event) => {
-        cancelPendingFocus();
-        onChange({ text: event.currentTarget.value });
-      }}
+      onInput={(event) => onChange({ text: event.currentTarget.value })}
       readOnly={saving}
       dir="auto"
       className={cn(
         'yv:[min-block-size:3rem] yv:overflow-y-auto yv:resize-none yv:rounded-[8px] yv:border-0 yv:bg-secondary yv:p-3 yv:font-medium yv:leading-snug yv:shadow-none yv:focus-visible:ring-1',
-        draft.original
+        editing
           ? 'yv:[max-block-size:calc(6lh+1.5rem)] yv:md:text-base'
           : 'yv:[max-block-size:calc(3lh+1.5rem)] yv:text-[13px] yv:md:text-[13px]',
       )}
     />
   );
-}
-
-function NoteForm({
-  draft,
-  saving,
-  failed,
-  onSave,
-  hidden,
-  children,
-  action,
-}: NoteFormProps & { children: ReactNode; action: ReactNode }) {
-  const { t } = useTranslation(undefined, { i18n });
-  const canSave = canSaveNoteDraft(draft);
+  const colors = (
+    <NoteColors
+      state={state}
+      theme={theme}
+      controlledColors={controlledColors}
+      editorRef={editorRef}
+    />
+  );
+  const cancel = (
+    <Button
+      type="button"
+      variant="ghost"
+      disabled={saving}
+      onClick={onCancel}
+      className="yv:[block-size:48px] yv:rounded-full yv:text-base"
+    >
+      {t('cancel')}
+    </Button>
+  );
+  const remove = (onDelete || loadingDelete) && (
+    <Button
+      type="button"
+      variant="ghost"
+      disabled={saving || !onDelete}
+      onClick={onDelete}
+      className="yv:[block-size:48px] yv:rounded-full yv:text-base yv:text-destructive-label yv:hover:text-destructive-label yv:dark:hover:bg-card"
+    >
+      {t('notesDelete')}
+    </Button>
+  );
   return (
     <form
       aria-busy={saving}
-      className={hidden ? 'yv:hidden' : 'yv:flex yv:flex-col yv:gap-4'}
+      className={cn(
+        hidden ? 'yv:hidden' : 'yv:flex yv:flex-col yv:gap-4',
+        editing && 'yv:@max-[14rem]:-mx-4',
+      )}
       onSubmit={(event) => {
         event.preventDefault();
         if (canSave && !saving) onSave();
       }}
     >
-      {children}
+      {editing ? (
+        <div className="yv:flex yv:flex-col yv:gap-4 yv:rounded-2xl yv:bg-card yv:p-3 yv:sm:p-4 yv:@max-[14rem]:px-2">
+          <div className="yv:flex yv:flex-wrap yv:items-center yv:justify-between yv:gap-3">
+            <p
+              id={referenceId}
+              dir="auto"
+              className="yv:min-w-0 yv:flex-[1_1_10rem] yv:text-base yv:font-semibold yv:[overflow-wrap:anywhere]"
+            >
+              <EditReference selection={draft.selection} />
+            </p>
+
+            <NoteVisibility draft={draft} saving={saving} onChange={onChange} />
+          </div>
+          {editor}
+          {colors}
+        </div>
+      ) : (
+        <>
+          {colors}
+          {editor}
+        </>
+      )}
       <NoteRequestError failed={failed} />
       <div className="yv:flex yv:flex-wrap yv:items-center yv:justify-between yv:gap-2">
-        {action}
+        {editing ? remove : cancel}
         <NoteRequestButton
           type="submit"
           pending={saving}
@@ -265,76 +315,5 @@ function NoteForm({
         </NoteRequestButton>
       </div>
     </form>
-  );
-}
-
-export function CreateNoteView({
-  onCancel,
-  ...props
-}: NoteFormProps & { onCancel: () => void }): ReactElement {
-  const { t } = useTranslation(undefined, { i18n });
-  const cancel = (
-    <Button
-      type="button"
-      variant="ghost"
-      disabled={props.saving}
-      onClick={onCancel}
-      className="yv:[block-size:48px] yv:rounded-full yv:text-base"
-    >
-      {t('cancel')}
-    </Button>
-  );
-  return (
-    <NoteForm {...props} action={cancel}>
-      <NoteColors {...props} />
-      <NoteEditor {...props} />
-    </NoteForm>
-  );
-}
-
-export function EditNoteView({
-  referenceId,
-  onDelete,
-  loadingDelete,
-  animate,
-  ...props
-}: NoteFormProps & {
-  referenceId: string;
-  onDelete?: () => void;
-  loadingDelete: boolean;
-  animate: boolean;
-}): ReactElement {
-  const { t } = useTranslation(undefined, { i18n });
-  const remove = (onDelete || loadingDelete) && (
-    <Button
-      type="button"
-      variant="ghost"
-      disabled={props.saving || !onDelete}
-      onClick={onDelete}
-      className="yv:[block-size:48px] yv:rounded-full yv:text-base yv:text-destructive-label yv:hover:text-destructive-label yv:dark:hover:bg-card"
-    >
-      {t('notesDelete')}
-    </Button>
-  );
-  return (
-    <div className={cn('yv:@max-[14rem]:-mx-4', animate && 'yv:note-edit-transition')}>
-      <NoteForm {...props} action={remove}>
-        <div className="yv:flex yv:flex-col yv:gap-4 yv:rounded-2xl yv:bg-card yv:p-3 yv:sm:p-4 yv:@max-[14rem]:px-2">
-          <div className="yv:flex yv:flex-wrap yv:items-center yv:justify-between yv:gap-3">
-            <p
-              id={referenceId}
-              dir="auto"
-              className="yv:min-w-0 yv:flex-[1_1_10rem] yv:text-base yv:font-semibold yv:[overflow-wrap:anywhere]"
-            >
-              <EditReference selection={props.draft.selection} />
-            </p>
-
-            <NoteVisibility {...props} />
-          </div>
-          <NoteEditor {...props} />
-          <NoteColors {...props} />
-        </div>
-      </NoteForm>
-    </div>
   );
 }

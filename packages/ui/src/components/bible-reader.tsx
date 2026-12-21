@@ -1207,6 +1207,10 @@ function Content() {
           view: notes.flow.draft.original ? 'edit' : 'create',
           draft: notes.flow.draft,
           focusNoteId: notes.flow.focusNoteId,
+          saving: notes.flow.phase === 'save',
+          failed: notes.flow.failed ?? false,
+          onChange: notes.change,
+          onSave: () => void notes.save(),
         }
       : showList
         ? {
@@ -1397,9 +1401,6 @@ function Content() {
           {noteDialog && (
             <BibleReaderNotesDialog
               dialog={noteDialog}
-              saving={notes.flow?.phase === 'save'}
-              failed={notes.flow?.failed ?? false}
-              onChange={notes.change}
               controlledColors={
                 isHighlightsControlled && draft
                   ? {
@@ -1413,7 +1414,6 @@ function Content() {
                     }
                   : undefined
               }
-              onSave={() => void notes.save()}
               onBack={handleBackFromEdit}
               onDismiss={showList ? () => setNoteList(null) : notes.dismiss}
               onEdit={notes.available ? handleEditNote : undefined}

@@ -1,19 +1,9 @@
 'use client';
-import {
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactElement,
-  type RefObject,
-} from 'react';
+import { useId, useState, type ReactElement, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
-import { cn } from '@/lib/utils';
-import { getOwnShadowRoot } from '@/lib/shadow-root-host';
+import { NoteRequestButton, NoteRequestError } from './bible-reader-note-request';
 import { buildVerseReference } from '@/lib/verse-share';
-import { LoaderIcon } from './icons/loader';
 import { Button } from './ui/button';
 import { DialogDescription } from './ui/dialog';
 import type { AttachedNote } from './use-bible-note-indicators';
@@ -31,7 +21,6 @@ interface NoteConfirmation {
   copy: ReturnType<typeof confirmationCopy> | null;
   deleteTarget?: AttachedNote;
   descriptionId: string;
-
   status: ConfirmationStatus;
   request: (next: Confirmation) => void;
   cancel: () => void;
@@ -121,72 +110,11 @@ export function useNoteConfirmation({
     copy: confirmation ? confirmationCopy(t, confirmation.kind, keepsDraftText) : null,
     deleteTarget: confirmation?.kind === 'delete' ? targetNote : undefined,
     descriptionId,
-
     status,
     request,
     cancel,
     confirmSavedNoteAction,
   };
-}
-
-// Reserve the translated message's actual line count before a request fails.
-export function NoteRequestError({ failed }: { failed: boolean }): ReactElement {
-  const { t } = useTranslation(undefined, { i18n });
-  return (
-    <p
-      dir="auto"
-      role={failed ? 'alert' : undefined}
-      aria-hidden={!failed}
-      className={cn('yv:-my-2 yv:text-sm yv:text-destructive-label', !failed && 'yv:invisible')}
-    >
-      {t('generic.requestErrorBody')}
-    </p>
-  );
-}
-
-export function NoteRequestButton({
-  pending,
-  failed,
-  disabled,
-  children,
-  ...props
-}: ComponentProps<typeof Button> & { pending: boolean; failed: boolean }): ReactElement {
-  const ref = useRef<HTMLButtonElement>(null);
-  const wasPending = useRef(false);
-  useLayoutEffect(() => {
-    const button = ref.current;
-    // Disabled actions can leave focus on the page or the dialog's focus trap.
-    if (wasPending.current && !pending && failed && button) {
-      const active = getOwnShadowRoot(button)?.activeElement ?? button.ownerDocument.activeElement;
-      if (active === button.ownerDocument.body || active === button.closest('[role="dialog"]')) {
-        button.focus();
-      }
-    }
-    wasPending.current = pending;
-  }, [pending, failed]);
-
-  return (
-    <Button {...props} ref={ref} disabled={disabled || pending} aria-busy={pending}>
-      <span className="yv:relative yv:inline-grid yv:place-items-center">
-        <span
-          className={
-            pending ? 'yv:opacity-0 yv:transition-opacity yv:delay-150 yv:duration-0' : undefined
-          }
-        >
-          {children}
-        </span>
-        <LoaderIcon
-          aria-hidden="true"
-          className={cn(
-            'yv:absolute yv:size-4',
-            pending
-              ? 'yv:motion-safe:animate-spin yv:transition-opacity yv:delay-150 yv:duration-0'
-              : 'yv:opacity-0',
-          )}
-        />
-      </span>
-    </Button>
-  );
 }
 
 export function NoteConfirmationActions({

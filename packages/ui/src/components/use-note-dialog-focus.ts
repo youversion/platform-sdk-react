@@ -22,7 +22,7 @@ export function useNoteDialogFocus({
   savedNotesStatus,
   confirming,
 }: {
-  view: string;
+  view: 'create' | 'edit' | 'savedNotes';
   requestId?: string;
   focusNoteId?: string;
   savedNotesStatus: SavedNotesStatus;
@@ -76,8 +76,9 @@ export function useNoteDialogFocus({
       content.scrollTop = 0;
       if (editorRef.current) editorRef.current.scrollTop = 0;
       const fallback = editorRef.current ?? closeRef.current;
-      pending.current = focusNoteId && !target && savedNotesStatus !== 'ready' ? fallback : null;
       (target ?? fallback)?.focus({ preventScroll: !focusNoteId });
+      // Focusing the fallback can itself blur the previous control.
+      pending.current = focusNoteId && !target && savedNotesStatus !== 'ready' ? fallback : null;
     } else if (restore) {
       content.scrollTop = restore.scrollTop;
       (restore.focus?.isConnected ? restore.focus : content).focus({ preventScroll: true });
