@@ -24,7 +24,7 @@ type SavedNotesProps = {
   notes: AttachedNote[];
   bookName: string;
   chapter: string;
-  onEdit?: (attachment: AttachedNote) => void;
+  onEdit?: (attachment: AttachedNote, pointer: boolean) => void;
   onDelete?: (attachment: AttachedNote) => void;
   busy?: boolean;
   editButtonFocusTarget?: { id: string; ref: RefObject<HTMLButtonElement | null> };
@@ -129,7 +129,7 @@ function SavedNoteCard({
   attachment: AttachedNote;
   bookName: string;
   chapter: string;
-  onEdit?: () => void;
+  onEdit?: (pointer: boolean) => void;
   onDelete?: () => void;
   busy?: boolean;
   editButtonRef?: RefObject<HTMLButtonElement | null>;
@@ -165,15 +165,14 @@ function SavedNoteCard({
     ) {
       return;
     }
-    onEdit?.();
+    onEdit?.(event.detail > 0);
   }
   return (
     <article
       aria-labelledby={titleId}
-      data-yv-editable-note={onEdit && !busy ? '' : undefined}
       className={cn(
         'yv:flex yv:flex-col yv:gap-3.5 yv:rounded-[12px] yv:bg-background yv:px-3 yv:py-2.5 yv:dark:bg-card',
-        onEdit && !busy && 'yv:cursor-pointer yv:touch-manipulation',
+        onEdit && !busy && 'yv:cursor-pointer',
       )}
       onClick={onEdit ? selectCard : undefined}
     >
@@ -188,7 +187,7 @@ function SavedNoteCard({
               ref={editButtonRef}
               type="button"
               disabled={busy}
-              onClick={onEdit}
+              onClick={(event) => onEdit(event.detail > 0)}
               className="yv:cursor-pointer yv:text-start yv:disabled:cursor-default"
             >
               {heading}
@@ -270,7 +269,7 @@ export function BibleReaderSavedNotes({
           attachment={attachment}
           bookName={bookName}
           chapter={chapter}
-          onEdit={onEdit && (() => onEdit(attachment))}
+          onEdit={onEdit && ((pointer) => onEdit(attachment, pointer))}
           onDelete={onDelete && (() => onDelete(attachment))}
           busy={busy}
           editButtonRef={

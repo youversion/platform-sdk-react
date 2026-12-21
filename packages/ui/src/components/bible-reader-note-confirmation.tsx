@@ -1,5 +1,4 @@
 'use client';
-
 import {
   useId,
   useLayoutEffect,
@@ -12,8 +11,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { cn } from '@/lib/utils';
-import { getOwnShadowRoot, isElementFromOwnerDocument } from '@/lib/shadow-root-host';
-import { buildVerseReference } from '@/lib/verse-share';
+import { getOwnShadowRoot } from '@/lib/shadow-root-host';
 import { LoaderIcon } from './icons/loader';
 import { Button } from './ui/button';
 import { DialogDescription } from './ui/dialog';
@@ -22,7 +20,7 @@ import type { DeleteNoteOutcome } from './use-bible-reader-note';
 
 export type NoteDismissAction = 'back' | 'close';
 
-type Confirmation =
+export type Confirmation =
   | { kind: 'discard'; action: NoteDismissAction }
   | { kind: 'replace' | 'delete'; noteId: string };
 type ConfirmationStatus = 'pending' | 'failed' | null;
@@ -30,14 +28,12 @@ type ConfirmationStatus = 'pending' | 'failed' | null;
 interface NoteConfirmation {
   confirmation: Confirmation | null;
   copy: ReturnType<typeof confirmationCopy> | null;
-  deleteTarget?: AttachedNote;
   descriptionId: string;
-  contentRef: RefObject<HTMLDivElement | null>;
-  cancelRef: RefObject<HTMLButtonElement | null>;
+
   status: ConfirmationStatus;
   request: (next: Confirmation) => void;
   cancel: () => void;
-  confirmSavedNoteAction: () => Promise<void>;
+  confirmSavedNoteAction: (onDeleted?: () => void) => Promise<void>;
 }
 
 function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind'], keepsDraftText: boolean) {
@@ -68,19 +64,14 @@ export function useNoteConfirmation({
   onReplace,
   savedNotes,
   onDelete,
-  postDeleteFocusRef,
 }: {
   keepsDraftText: boolean;
   onReplace?: (attachment: AttachedNote) => void;
   savedNotes: readonly AttachedNote[];
   onDelete?: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>;
-  postDeleteFocusRef?: RefObject<HTMLButtonElement | null>;
 }): NoteConfirmation {
   const { t } = useTranslation(undefined, { i18n });
   const descriptionId = useId();
-  const contentRef = useRef<HTMLDivElement>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const before = useRef<{ focus: HTMLElement | null; scrollTop: number } | null>(null);
   const [prompt, setPrompt] = useState<{
     confirmation: Confirmation;
     status: ConfirmationStatus;
@@ -98,30 +89,7 @@ export function useNoteConfirmation({
     setPrompt(null);
   }
 
-  useLayoutEffect(() => {
-    const content = contentRef.current;
-    if (confirmation) {
-      if (content) content.scrollTop = 0;
-      cancelRef.current?.focus({ preventScroll: true });
-    } else if (content && before.current) {
-      content.scrollTop = before.current.scrollTop;
-      const focus = before.current.focus;
-      (focus?.isConnected ? focus : content).focus({ preventScroll: true });
-      before.current = null;
-    }
-  }, [confirmation]);
-
   function request(next: Confirmation) {
-    const content = contentRef.current;
-    if (content) {
-      const active =
-        getOwnShadowRoot(content)?.activeElement ?? content.ownerDocument.activeElement;
-      const focus =
-        isElementFromOwnerDocument(active, content, 'HTMLElement') && content.contains(active)
-          ? active
-          : null;
-      before.current = { focus, scrollTop: content.scrollTop };
-    }
     setPrompt({ confirmation: next, status: null });
   }
 
@@ -129,7 +97,7 @@ export function useNoteConfirmation({
     if (status !== 'pending') setPrompt(null);
   }
 
-  async function confirmSavedNoteAction() {
+  async function confirmSavedNoteAction(onDeleted?: () => void) {
     if (!confirmation || !targetNote || status === 'pending') return;
     if (confirmation.kind === 'replace') {
       onReplace?.(targetNote);
@@ -139,9 +107,7 @@ export function useNoteConfirmation({
     if (confirmation.kind !== 'delete' || !onDelete) return;
     setPrompt({ confirmation, status: 'pending' });
     const outcome = await onDelete(targetNote);
-    if (outcome === 'dismiss' && before.current && postDeleteFocusRef?.current) {
-      before.current = { focus: postDeleteFocusRef.current, scrollTop: 0 };
-    }
+    if (outcome === 'dismiss') onDeleted?.();
     setPrompt((current) => {
       if (current?.confirmation !== confirmation) return current;
       return outcome === 'failed' ? { confirmation, status: 'failed' } : null;
@@ -151,10 +117,8 @@ export function useNoteConfirmation({
   return {
     confirmation,
     copy: confirmation ? confirmationCopy(t, confirmation.kind, keepsDraftText) : null,
-    deleteTarget: confirmation?.kind === 'delete' ? targetNote : undefined,
     descriptionId,
-    contentRef,
-    cancelRef,
+
     status,
     request,
     cancel,
@@ -224,23 +188,15 @@ export function NoteRequestButton({
 
 export function NoteConfirmationActions({
   prompt,
-  bookName,
-  chapter,
+  cancelRef,
   onConfirm,
 }: {
   prompt: NoteConfirmation;
-  bookName: string;
-  chapter: string | number;
+  cancelRef: RefObject<HTMLButtonElement | null>;
   onConfirm: () => void;
 }): ReactElement | null {
   const { t } = useTranslation(undefined, { i18n });
-  const { copy, descriptionId, cancelRef, status, cancel, deleteTarget } = prompt;
-  const previewId = useId();
-  // Keep the accessible description short too. CSS clamping only limits visible text.
-  const preview = deleteTarget?.note.content
-    .trim()
-    .replace(/\s+/gu, ' ')
-    .replace(/^(.{120}).+$/u, '$1…');
+  const { copy, descriptionId, status, cancel } = prompt;
   if (!copy) return null;
   return (
     <div className="yv:flex yv:flex-col yv:gap-4" aria-busy={status === 'pending'}>
@@ -251,26 +207,6 @@ export function NoteConfirmationActions({
       >
         {copy.message}
       </DialogDescription>
-      {deleteTarget && (
-        <div
-          id={previewId}
-          className="yv:rounded-[12px] yv:bg-muted yv:p-3 yv:text-sm yv:[overflow-wrap:anywhere]"
-        >
-          <p dir="auto" className="yv:font-semibold">
-            {buildVerseReference({
-              bookName,
-              chapter,
-              verses: deleteTarget.verses,
-              versionAbbreviation: '',
-            })}
-          </p>
-          {preview && (
-            <p dir="auto" className="yv:mt-1 yv:line-clamp-2">
-              {preview}
-            </p>
-          )}
-        </div>
-      )}
       {prompt.confirmation?.kind === 'delete' && <NoteRequestError failed={status === 'failed'} />}
       <div className="yv:flex yv:flex-wrap yv:justify-end yv:gap-2">
         <Button
@@ -285,7 +221,6 @@ export function NoteConfirmationActions({
         <NoteRequestButton
           type="button"
           variant="destructive"
-          aria-describedby={deleteTarget ? previewId : undefined}
           pending={status === 'pending'}
           failed={status === 'failed'}
           onClick={onConfirm}

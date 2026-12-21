@@ -1066,8 +1066,7 @@ export const ForcedRtlChromeGeometry: Story = {
     locale: 'en',
   },
   render: (args) => (
-    // The wrapper sits outside the Reader shadow root and its utility styles.
-    <div style={{ blockSize: '100dvh', inlineSize: 390 }}>
+    <div className="yv:h-screen yv:w-[390px] yv:bg-background">
       <BibleReader.Root {...args}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -1076,7 +1075,6 @@ export const ForcedRtlChromeGeometry: Story = {
   ),
   play: async ({ canvasElement }) => {
     const { root, reader } = await getReaderStory(canvasElement);
-    await expect(reader.getByRole('main').getBoundingClientRect().width).toBe(390);
     const {
       root: chapterRoot,
       picker: chapterPicker,

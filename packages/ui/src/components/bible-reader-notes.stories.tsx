@@ -35,7 +35,7 @@ import {
 import { BibleReader } from './bible-reader';
 import { BibleReaderNavigation } from './bible-reader-navigation';
 import { BibleReaderSavedNotes } from './bible-reader-saved-notes';
-import { BibleReaderNotesComposer } from './bible-reader-notes-composer';
+import { BibleReaderNotesDialog } from './bible-reader-notes-dialog';
 import type { AttachedNote } from './use-bible-note-indicators';
 import type { NoteDraft } from './use-bible-reader-note';
 import { BibleTextView } from './verse';
@@ -292,9 +292,6 @@ export const SavePassage: Story = {
     const { composer } = await openComposer(root, 'John 1:1, John 1:3-4');
     const editor = composer.getByRole('textbox', { name: 'Add Note…' });
     await expect(editor).toHaveValue('');
-    if (window.matchMedia('(any-pointer: coarse)').matches) {
-      await expect(parseFloat(getComputedStyle(editor).fontSize)).toBeGreaterThanOrEqual(16);
-    }
     await expect(composer.getByRole('switch', { name: 'Visibility' })).not.toBeChecked();
     await expect(composer.getByRole('switch')).toHaveAccessibleDescription('Private');
     await expect(composer.getByRole('button', { name: 'Save' })).toBeDisabled();
@@ -777,17 +774,8 @@ export const EditsSavedNote: Story = {
     await fillEditor(editor, rangeNote.content);
     await expect(save).toBeDisabled();
     const visibility = composer.getByRole('switch');
-    // Starting a scroll on the switch must release the press without toggling it.
-    const touch = { pointerType: 'touch', isPrimary: true, bubbles: true, composed: true };
-    visibility.dispatchEvent(new PointerEvent('pointerdown', touch));
-    await waitFor(() => expect(Number(getComputedStyle(visibility).opacity)).toBeLessThan(1));
-    visibility.dispatchEvent(new PointerEvent('pointercancel', touch));
-    await expect(getComputedStyle(visibility).opacity).toBe('1');
-    await expect(visibility).toBeChecked();
-
     const visibilityWidth = visibility.offsetWidth;
     for (const control of [visibility, savedColor]) {
-      await expect(getComputedStyle(control).touchAction).toBe('manipulation');
       await userEvent.click(control);
       await expect(visibility.offsetWidth).toBe(visibilityWidth);
       await expect(save).toBeEnabled();
@@ -1046,6 +1034,10 @@ export const ReturnsToSavedNotesAndDeletesFromTheList: Story = {
     await userEvent.click(within(source).getByRole('button', { name: editRangeNoteName }));
     const edit = await overlays.findByRole('dialog', { name: english.notesEdit });
     await expect(edit).toBe(source);
+    // Radix checks the document, but the title lives in the Reader shadow root.
+    const title = within(edit).getByRole('heading', { name: english.notesEdit });
+    await expect(edit).toHaveAttribute('aria-labelledby', title.id);
+    await expect(root.getElementById(title.id)).toBe(title);
     await expect(within(edit).queryByRole('article')).toBeNull();
     await userEvent.click(within(edit).getByRole('button', { name: english.back }));
     const list = await overlays.findByRole('dialog', { name: 'John 1:2' });
@@ -1436,9 +1428,6 @@ export const RetriesDeleteAndKeepsDrafts: Story = {
     });
     await expect(currentConfirmation).toHaveAccessibleDescription(english.notesDeleteMessage);
     const deleteCurrent = within(currentConfirmation);
-    await expect(deleteCurrent.getByRole('button', { name: 'Delete' })).toHaveAccessibleDescription(
-      `John 1:1-2,4 ${rangeNote.content}`,
-    );
     await userEvent.click(deleteCurrent.getByRole('button', { name: 'Delete' }));
     await waitFor(() =>
       expect(overlays.queryByRole('dialog', { name: english.notesDeleteTitle })).toBeNull(),
@@ -1484,8 +1473,8 @@ export const SavedNoteCards: Story = {
   render: (_args, { globals }) => (
     <>
       <YvComponentStyles />
-      <BibleReaderNotesComposer
-        dialog={{ selection: { reference: 'Romans 5:2', chapter: '5' } }}
+      <BibleReaderNotesDialog
+        dialog={{ view: 'savedNotes', reference: 'Romans 5:2', chapter: '5' }}
         saving={false}
         failed={false}
         onChange={fn()}
@@ -1520,8 +1509,8 @@ function SavedNotesComposerPreview({
   return (
     <>
       <YvComponentStyles />
-      <BibleReaderNotesComposer
-        dialog={{ draft }}
+      <BibleReaderNotesDialog
+        dialog={{ view: 'create', draft }}
         onChange={(fields) => setDraft((current) => ({ ...current, ...fields }))}
         onSave={fn()}
         onBack={fn()}

@@ -44,7 +44,7 @@ import { VerseActionPopover } from './verse-action-popover';
 import { useBibleReaderHighlights } from './use-bible-reader-highlights';
 import { scopesEqual } from './bible-reader-highlights-machine';
 import { noteSourceSelection, useBibleReaderNote, type NoteDraft } from './use-bible-reader-note';
-import { BibleReaderNotesComposer } from './bible-reader-notes-composer';
+import { BibleReaderNotesDialog, type NotesDialogState } from './bible-reader-notes-dialog';
 import {
   getIndicatorVerse,
   useBibleNoteIndicators,
@@ -1201,13 +1201,19 @@ function Content() {
     confirm();
   }
 
-  const noteDialog =
+  const noteDialog: NotesDialogState | null =
     notes.flow?.phase === 'compose' || notes.flow?.phase === 'save'
-      ? notes.flow
+      ? {
+          view: notes.flow.draft.original ? 'edit' : 'create',
+          draft: notes.flow.draft,
+          focusNoteId: notes.flow.focusNoteId,
+        }
       : showList
         ? {
             focusNoteId: noteList.focusNoteId,
-            selection: { chapter, reference: selectionReference(noteList.selection.verses) },
+            view: 'savedNotes',
+            chapter,
+            reference: selectionReference(noteList.selection.verses),
           }
         : null;
 
@@ -1389,7 +1395,7 @@ function Content() {
           />
 
           {noteDialog && (
-            <BibleReaderNotesComposer
+            <BibleReaderNotesDialog
               dialog={noteDialog}
               saving={notes.flow?.phase === 'save'}
               failed={notes.flow?.failed ?? false}
