@@ -1,5 +1,12 @@
 # @youversion/platform-core
 
+## 3.6.0
+
+### Minor Changes
+
+- 388ab02: Browse licensed videos without a search term or publisher. `VideosClient.getVideos()` returns one page. `useVideos()` in React Hooks and React UI follows continuation tokens and returns all matching videos. Filter by organization, playlist, language or runtime, alone or in combination.
+- 67469e9: Use `parseUsfmReferenceWithIntro` to parse book introductions such as `ACT.INTRO` alongside numbered chapters, verses, and verse ranges.
+
 ## 3.5.0
 
 ## 3.4.0
