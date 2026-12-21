@@ -1,6 +1,5 @@
 'use client';
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { getOwnShadowRoot, isElementFromOwnerDocument } from '@/lib/shadow-root-host';
 import type { SavedNotesStatus } from './use-bible-note-indicators';
 
 export type NoteDialogFocus = {
@@ -40,12 +39,8 @@ export function useNoteDialogFocus({
   function rememberFocus() {
     const content = contentRef.current;
     if (!content) return;
-    const active = getOwnShadowRoot(content)?.activeElement ?? content.ownerDocument.activeElement;
     returnTarget.current = {
-      focus:
-        isElementFromOwnerDocument(active, content, 'HTMLElement') && content.contains(active)
-          ? active
-          : null,
+      focus: content.querySelector<HTMLElement>(':focus'),
       scrollTop: content.scrollTop,
     };
   }

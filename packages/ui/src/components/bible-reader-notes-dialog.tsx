@@ -1,5 +1,5 @@
 'use client';
-import { useId, useState, type ReactElement, type ComponentProps } from 'react';
+import { useId, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { BookmarkIcon } from './icons/bookmark';
@@ -25,9 +25,10 @@ import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
 import { hasNoteDraftChanges, type DeleteNoteOutcome } from './use-bible-reader-note';
 import type { AttachedNote, SavedNotesStatus } from './use-bible-note-indicators';
 
-export type NotesDialogState =
-  | { view: 'savedNotes'; reference: string; chapter: string; focusNoteId?: string }
-  | (NoteFormState & { focusNoteId?: string });
+export type NotesDialogState = (
+  | { view: 'savedNotes'; reference: string; chapter: string }
+  | NoteFormState
+) & { focusNoteId?: string };
 
 type NotesDialogProps = {
   dialog: NotesDialogState;
@@ -43,30 +44,16 @@ type NotesDialogProps = {
   controlledColors?: NoteFormProps['controlledColors'];
 };
 
-function SavedNotesView({
-  status,
-  hidden,
-  ...props
-}: ComponentProps<typeof BibleReaderSavedNotes> & { status: SavedNotesStatus; hidden: boolean }) {
+function EmptySavedNotes({ status }: { status: 'loading' | 'unavailable' }) {
   const { t } = useTranslation(undefined, { i18n });
-  if (!props.notes.length) {
-    if (hidden || status === 'ready') return null;
-    return (
-      <p
-        role={status === 'loading' ? 'status' : 'alert'}
-        className={cn('yv:text-sm', status === 'unavailable' && 'yv:text-destructive-label')}
-      >
-        {status === 'loading' ? t('loadingEllipsis') : t('generic.requestErrorBody')}
-      </p>
-    );
-  }
-  return (
-    <div
-      hidden={hidden}
-      className="yv:[margin-inline:-1.5rem] yv:[margin-block-end:-1.5rem] yv:[margin-block-start:1.5rem]"
-    >
-      <BibleReaderSavedNotes {...props} />
-    </div>
+  return status === 'loading' ? (
+    <p role="status" className="yv:text-sm">
+      {t('loadingEllipsis')}
+    </p>
+  ) : (
+    <p role="alert" className="yv:text-sm yv:text-destructive-label">
+      {t('generic.requestErrorBody')}
+    </p>
   );
 }
 
@@ -183,6 +170,10 @@ export function BibleReaderNotesDialog({
     onDelete,
   });
   const { confirmation } = prompt;
+  const emptyListStatus =
+    view === 'savedNotes' && !confirmation && !savedNotes.length && savedNotesStatus !== 'ready'
+      ? savedNotesStatus
+      : null;
   const focus = useNoteDialogFocus({
     view,
     requestId: draft?.requestId,
@@ -197,12 +188,18 @@ export function BibleReaderNotesDialog({
     prompt.request(next);
   }
 
+  function dismiss(action: NoteDismissAction, intent: 'cancel' | 'discard') {
+    if (action === 'back') {
+      onBack();
+      if (confirmation) prompt.cancel();
+    } else onDismiss(intent);
+  }
+
   function requestDismiss(action: NoteDismissAction) {
     if (saving) return;
     if (confirmation) prompt.cancel();
     else if (shouldConfirmDiscard) request({ kind: 'discard', action });
-    else if (action === 'back') onBack();
-    else onDismiss('cancel');
+    else dismiss(action, 'cancel');
   }
 
   function requestEdit(attachment: AttachedNote, pointer: boolean) {
@@ -218,10 +215,7 @@ export function BibleReaderNotesDialog({
 
   function confirm() {
     if (confirmation?.kind === 'discard') {
-      if (confirmation.action === 'back') {
-        onBack();
-        prompt.cancel();
-      } else onDismiss('discard');
+      dismiss(confirmation.action, 'discard');
     } else {
       void prompt.confirmSavedNoteAction(view === 'savedNotes' ? focus.afterListDelete : undefined);
     }
@@ -239,14 +233,7 @@ export function BibleReaderNotesDialog({
       <DialogContent
         ref={contentRef}
         scrollable
-        style={
-          view === 'savedNotes' &&
-          !confirmation &&
-          !savedNotes.length &&
-          savedNotesStatus === 'loading'
-            ? { blockSize: listHeight }
-            : undefined
-        }
+        style={emptyListStatus === 'loading' ? { blockSize: listHeight } : undefined}
         theme={theme}
         restoreFocusTarget={restoreFocusTarget}
         {...(!confirmation && view === 'create' ? { 'aria-labelledby': referenceId } : {})}
@@ -288,20 +275,24 @@ export function BibleReaderNotesDialog({
             />
           </div>
         )}
-        {view !== 'edit' && (
-          <SavedNotesView
-            notes={savedNotes}
-            status={view === 'savedNotes' ? savedNotesStatus : 'ready'}
+        {emptyListStatus && <EmptySavedNotes status={emptyListStatus} />}
+        {view !== 'edit' && savedNotes.length > 0 && (
+          <div
             hidden={!!confirmation}
-            bookName={bookName}
-            chapter={chapter}
-            onEdit={onEdit && requestEdit}
-            onDelete={onDelete && (({ note }) => request({ kind: 'delete', noteId: note.id }))}
-            busy={saving}
-            editButtonFocusTarget={
-              focusNoteId ? { id: focusNoteId, ref: focus.editButtonRef } : undefined
-            }
-          />
+            className="yv:[margin-inline:-1.5rem] yv:[margin-block-end:-1.5rem] yv:[margin-block-start:1.5rem]"
+          >
+            <BibleReaderSavedNotes
+              notes={savedNotes}
+              bookName={bookName}
+              chapter={chapter}
+              onEdit={onEdit && requestEdit}
+              onDelete={onDelete && (({ note }) => request({ kind: 'delete', noteId: note.id }))}
+              busy={saving}
+              editButtonFocusTarget={
+                focusNoteId ? { id: focusNoteId, ref: focus.editButtonRef } : undefined
+              }
+            />
+          </div>
         )}
         <NoteConfirmationActions cancelRef={focus.cancelRef} prompt={prompt} onConfirm={confirm} />
       </DialogContent>
