@@ -756,7 +756,11 @@ export const EditsSavedNote: Story = {
     if (!openedWithEnter) savedNoteButton.click();
     await overlays.findByRole('dialog', { name: english.notesEdit });
     const editor = composer.getByRole<HTMLTextAreaElement>('textbox');
-    await expect(editor.checkVisibility({ checkOpacity: true })).toBe(true);
+    // Keyboard focus must be visible immediately, even during the first frame.
+    await expect(editor.form?.parentElement).toHaveStyle({
+      opacity: '1',
+      transitionDuration: '0s',
+    });
     const save = composer.getByRole('button', { name: 'Save' });
     const savedColor = composer.getByRole('button', { name: 'yellow' });
     await expect(editor).toHaveValue(rangeNote.content);
@@ -1376,6 +1380,7 @@ export const KeepsComposerPassageAfterDeletingAndEditingAgain: Story = {
     const dialog = await overlays.findByRole('dialog', { name: 'John 1:1-2,4' });
     const composer = within(dialog);
     await waitFor(() => expect(composer.queryByText(rangeNote.content)).toBeNull());
+    await expect(root.activeElement).toBe(composer.getByRole('textbox'));
     await userEvent.click(composer.getByRole('button', { name: /^You added a note on John 1:2$/ }));
     await userEvent.click(composer.getByRole('button', { name: english.back }));
     await expect(dialog).toHaveAccessibleName('John 1:1-2,4');
@@ -3592,6 +3597,7 @@ function playChapterChange(view: 'edit' | 'list'): Play {
   return withWritableSession(async ({ canvasElement, loaded }) => {
     const root = await waitForShadowRoot(canvasElement);
     const { overlays, list } = await openVerseTwoNotes(root);
+    if (view === 'edit') await expect(list.getByRole('textbox')).toBeVisible();
     await userEvent.click(list.getByRole('button', { name: editRangeNoteName }));
     const edit = within(await overlays.findByRole('dialog', { name: english.notesEdit }));
     if (view === 'list') {
@@ -3613,13 +3619,14 @@ function playChapterChange(view: 'edit' | 'list'): Play {
 export const BackDismissesEditOutsideOriginalChapter: Story = {
   ...RefreshDisplayedChapterAfterNavigation,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
-  parameters: readOnlyNotesSession(rangeNote),
+  parameters: sessionWithNotes(rangeNote),
   play: playChapterChange('edit'),
 };
 
 export const ChapterChangeClosesReturnedList: Story = {
   ...BackDismissesEditOutsideOriginalChapter,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
+  parameters: readOnlyNotesSession(rangeNote),
   play: playChapterChange('list'),
 };
 

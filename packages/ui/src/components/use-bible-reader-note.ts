@@ -629,7 +629,7 @@ export function useBibleReaderNote({
     if (active?.phase === 'compose') {
       const draft = { ...active.draft, ...fields };
       if (fields.color !== undefined) draft.colorChanged = true;
-      show({ ...active, draft });
+      show({ ...active, draft, focusNoteId: undefined });
     }
   }
 
