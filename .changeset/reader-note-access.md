@@ -1,5 +1,5 @@
 ---
-"@youversion/platform-core": patch
+"@youversion/platform-core": minor
 "@youversion/platform-react-ui": patch
 ---
 
