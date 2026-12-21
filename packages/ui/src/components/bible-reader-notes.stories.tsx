@@ -1017,8 +1017,12 @@ export const ReturnsToSavedNotesAndDeletesFromTheList: Story = {
   parameters: readOnlyNotesSession(singleNote, rangeNote),
   play: withWritableSession(async ({ canvasElement }) => {
     let remaining = [singleNote, rangeNote];
+    const releaseRefresh = deferred<void>();
     getWorker().use(
-      http.get('*/v1/notes', () => HttpResponse.json({ data: remaining })),
+      http.get('*/v1/notes', async () => {
+        if (remaining.length === 1) await releaseRefresh.promise;
+        return HttpResponse.json({ data: remaining });
+      }),
       http.delete('*/v1/notes/:id', ({ params }) => {
         remaining = remaining.filter((note) => note.id !== params.id);
         return new HttpResponse(null, { status: 204 });
@@ -1063,16 +1067,32 @@ export const ReturnsToSavedNotesAndDeletesFromTheList: Story = {
     const confirmation = within(
       await overlays.findByRole('dialog', { name: english.notesDeleteTitle }),
     );
-    await userEvent.click(confirmation.getByRole('button', { name: english.notesDelete }));
-    await waitFor(() => expect(history.queryByText(rangeNote.content)).toBeNull());
-    await waitFor(() =>
-      expect(root.activeElement).toBe(history.getByRole('button', { name: english.close })),
-    );
+    try {
+      await userEvent.click(confirmation.getByRole('button', { name: english.notesDelete }));
+      await waitFor(() =>
+        expect(root.activeElement).toBe(history.getByRole('button', { name: english.close })),
+      );
+      await expect(list.scrollTop).toBe(0);
 
-    await expect(list.scrollTop).toBe(0);
-    const lastCard = within(await history.findByRole('article', { name: /John 1:2$/ }));
-    await userEvent.click(lastCard.getByRole('button', { name: /^Delete\b/ }));
-    await userEvent.click(confirmation.getByRole('button', { name: english.notesDelete }));
+      // Start the next delete while the first delete's refresh is still pending.
+      const lastCard = within(await history.findByRole('article', { name: /John 1:2$/ }));
+      await userEvent.click(lastCard.getByRole('button', { name: /^Delete\b/ }));
+      const confirm = confirmation.getByRole('button', { name: english.notesDelete });
+      await expect(root.activeElement).toBe(
+        confirmation.getByRole('button', { name: english.cancel }),
+      );
+      const tabbed = await verifyNativeBrowserKey('{Tab}', async () =>
+        expect(root.activeElement).toBe(confirm),
+      );
+      if (!tabbed) confirm.focus();
+      releaseRefresh.resolve();
+      await waitFor(() => expect(history.queryByText(rangeNote.content)).toBeNull());
+      await expect(root.activeElement).toBe(confirm);
+      if (tabbed) await verifyNativeBrowserKey('{Enter}', () => Promise.resolve());
+      else await userEvent.click(confirm);
+    } finally {
+      releaseRefresh.resolve();
+    }
     await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
     await expect(marker).not.toBeInTheDocument();
   }),

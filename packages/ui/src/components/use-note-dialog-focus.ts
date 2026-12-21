@@ -61,12 +61,14 @@ export function useNoteDialogFocus({
 
   useLayoutEffect(() => {
     const content = contentRef.current;
-    if (!content) return;
-    if (confirming) {
-      content.scrollTop = 0;
-      cancelRef.current?.focus({ preventScroll: true });
-      return;
-    }
+    if (!confirming || !content) return;
+    content.scrollTop = 0;
+    cancelRef.current?.focus({ preventScroll: true });
+  }, [confirming]);
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (confirming || !content) return;
     const restore = returnTarget.current;
     returnTarget.current = null;
     const target = editButtonRef.current;
