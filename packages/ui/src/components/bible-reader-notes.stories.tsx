@@ -3597,7 +3597,7 @@ function playChapterChange(view: 'edit' | 'list'): Play {
   return withWritableSession(async ({ canvasElement, loaded }) => {
     const root = await waitForShadowRoot(canvasElement);
     const { overlays, list } = await openVerseTwoNotes(root);
-    if (view === 'edit') await expect(list.getByRole('textbox')).toBeVisible();
+    if (view === 'edit') await waitFor(() => expect(list.getByRole('textbox')).toBeVisible());
     await userEvent.click(list.getByRole('button', { name: editRangeNoteName }));
     const edit = within(await overlays.findByRole('dialog', { name: english.notesEdit }));
     if (view === 'list') {
