@@ -3,21 +3,26 @@
  * i18n parity checker for @youversion/platform-react-ui locale bundles.
  *
  * Hard-fail (exit 1): invalid JSON, t()/i18nKey references missing from en.json
- * (unless every t() call for that key passes an inline English defaultValue),
- * extra translation locale keys not in en.json, interpolation token mismatches,
- * stale resources.generated.ts (run pnpm generate:i18n).
+ * (unless every reference to that key ships an inline English default), any plural-family
+ * reference with neither `count` nor an inline English default, extra translation locale keys
+ * not in en.json, interpolation token mismatches, stale resources.generated.ts
+ * (run pnpm generate:i18n).
  *
  * i18next v4 CLDR plural keys: when en.json defines both `${base}_one` and `${base}_other`,
  * `${base}` is an English plural family. Translation locales may include other CLDR plural
  * suffixes (`_zero`, `_two`, `_few`, `_many`) for that base without counting as extra keys;
- * interpolation is checked against en’s `_other` or `_one` form. UI code should call
- * t('base', …) with count — the checker treats `base` as present when it is a plural family
- * and does not warn that `${base}_one` / `${base}_other` are orphan keys when `base` is used.
+ * interpolation is checked against en’s `_other` or `_one` form. i18next only resolves `${base}`
+ * to a plural form when it receives `count`, so every reference to `${base}` is checked on its
+ * own: one counted call does not excuse a bare call elsewhere. `${base}_one` / `${base}_other`
+ * are not orphans once at least one reference to `${base}` passes `count`.
+ *
+ * References come from the TypeScript AST, so only statically visible keys and options count:
+ * `count` hidden behind a variable or spread (`t('base', options)`) reads as missing.
  *
  * Warn-only (exit 0): en.json keys missing from translation locales (upstream Crowdin sync),
  * orphan en.json keys unused in UI source (static scan misses dynamic t() patterns;
- * add intentional dynamic keys to ORPHAN_KEY_ALLOWLIST), t() keys that ship an
- * English defaultValue ahead of a platform-localization sync.
+ * add intentional dynamic keys to ORPHAN_KEY_ALLOWLIST), references that ship an
+ * English default ahead of a platform-localization sync or without a required `count`.
  */
 import {
   existsSync,
@@ -27,9 +32,39 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, extname, join, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+// TypeScript 7 (the native compiler) no longer exports ts.createSourceFile; its parser is only
+// reachable through these entry points. They are marked unstable, but the version is pinned.
+import {
+  isAsExpression,
+  isCallExpression,
+  isIdentifier,
+  isComputedPropertyName,
+  isJsxAttribute,
+  isFalseLiteral,
+  isJsxElement,
+  isJsxExpression,
+  isJsxFragment,
+  isJsxOpeningLikeElement,
+  isNullLiteral,
+  isJsxSelfClosingElement,
+  isJsxText,
+  isNoSubstitutionTemplateLiteral,
+  isNonNullExpression,
+  isObjectLiteralExpression,
+  isParenthesizedExpression,
+  isPropertyAccessExpression,
+  isPropertyAssignment,
+  isSatisfiesExpression,
+  isShorthandPropertyAssignment,
+  isStringLiteral,
+  isTypeAssertion,
+  isVoidExpression,
+} from 'typescript/unstable/ast/is';
+import { createVirtualFileSystem } from 'typescript/unstable/fs';
+import { API } from 'typescript/unstable/sync';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptDir, '..');
@@ -39,9 +74,8 @@ const generatedResourcesPath = resolve(repoRoot, 'packages/ui/src/i18n/resources
 const generateScriptPath = resolve(repoRoot, 'packages/ui/scripts/generate-i18n-resources.mjs');
 
 /** i18next v4 CLDR plural categories (key suffix after underscore). */
-export const I18NEXT_CLDR_PLURAL_SUFFIXES = new Set(['zero', 'one', 'two', 'few', 'many', 'other']);
-
-const CLDR_PLURAL_KEY_RE = /^(.+)_(zero|one|two|few|many|other)$/;
+const I18NEXT_CLDR_PLURAL_SUFFIXES = ['zero', 'one', 'two', 'few', 'many', 'other'];
+const CLDR_PLURAL_KEY_RE = new RegExp(`^(.+)_(${I18NEXT_CLDR_PLURAL_SUFFIXES.join('|')})$`);
 
 /**
  * Bases for which en.json defines both `${base}_one` and `${base}_other`.
@@ -102,23 +136,6 @@ export function englishPluralReferenceValue(en, base) {
 }
 
 /**
- * @param {Record<string, string>} en
- * @param {string} key
- * @param {Set<string>} [englishPluralFamilies]
- * @returns {boolean}
- */
-export function isKeyPresentInEnglish(
-  en,
-  key,
-  englishPluralFamilies = buildEnglishPluralFamilies(en),
-) {
-  if (Object.hasOwn(en, key)) {
-    return true;
-  }
-  return englishPluralFamilies.has(key);
-}
-
-/**
  * @param {string} locale
  * @returns {readonly string[] | null}
  */
@@ -154,11 +171,385 @@ function discoverTranslationLocales() {
 
 // i18next allows whitespace and formatter args: {{ count }}, {{count, number}}
 const INTERPOLATION_TOKEN_RE = /\{\{\s*(\w+)[^}]*\}\}/g;
-// Matches t('key') and t('key', 'English default'). Quote style must match
-// within each string so defaults may contain the other quote (couldn't).
-// Dynamic keys (templates/vars) and non-i18n `t()` helpers can false-pos/neg.
-const T_CALL_RE = /\bt\(\s*(['"])([^'"]+)\1(?:\s*,\s*(['"])((?:(?!\3).)*)\3)?/g;
-const I18N_KEY_RE = /i18nKey\s*=\s*['"]([^'"]+)['"]/g;
+
+/** @typedef {import('typescript/unstable/ast').Node} Node */
+/** @typedef {import('typescript/unstable/ast').SourceFile} SourceFile */
+/** @typedef {{ key: string, hasCount: boolean, hasDefault: boolean }} KeyReference */
+
+/**
+ * Strips TS/paren wrappers so property names and string keys are read from the inner expression.
+ *
+ * @param {Node | undefined} node
+ * @returns {Node | undefined}
+ */
+function unwrapExpression(node) {
+  let current = node;
+  while (current !== undefined) {
+    if (isParenthesizedExpression(current)) {
+      current = current.expression;
+    } else if (
+      isAsExpression(current) ||
+      isSatisfiesExpression(current) ||
+      isTypeAssertion(current)
+    ) {
+      current = current.expression;
+    } else if (isNonNullExpression(current)) {
+      current = current.expression;
+    } else {
+      break;
+    }
+  }
+  return current;
+}
+
+/**
+ * @param {Node | undefined} node
+ * @returns {boolean}
+ */
+function isExplicitUndefinedExpression(node) {
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped === undefined) {
+    return false;
+  }
+  if (isVoidExpression(unwrapped)) {
+    return true;
+  }
+  return isIdentifier(unwrapped) && unwrapped.text === 'undefined';
+}
+
+/**
+ * @param {Node | undefined} node
+ * @returns {string | null}
+ */
+function readStaticString(node) {
+  const unwrapped = unwrapExpression(node);
+  if (
+    unwrapped !== undefined &&
+    (isStringLiteral(unwrapped) || isNoSubstitutionTemplateLiteral(unwrapped))
+  ) {
+    return unwrapped.text;
+  }
+  return null;
+}
+
+/**
+ * @param {import('typescript/unstable/ast').PropertyName} name
+ * @returns {string | null}
+ */
+function readPropertyName(name) {
+  if (isIdentifier(name) || isStringLiteral(name)) {
+    return name.text;
+  }
+  if (isComputedPropertyName(name)) {
+    return readStaticString(name.expression);
+  }
+  return null;
+}
+
+/**
+ * When `values` is an object literal with its own `count`, react-i18next uses it instead of the
+ * `count` prop.
+ *
+ * @param {Node | undefined} valuesNode
+ * @returns {boolean | null} resolved `hasCount`, or null when `values` does not define `count`
+ */
+function valuesCountOverride(valuesNode) {
+  const unwrapped = unwrapExpression(valuesNode);
+  if (unwrapped === undefined || !isObjectLiteralExpression(unwrapped)) {
+    return null;
+  }
+  /** @type {boolean | null} */
+  let resolved = null;
+  for (const property of unwrapped.properties) {
+    if (!isPropertyAssignment(property) && !isShorthandPropertyAssignment(property)) {
+      continue;
+    }
+    if (readPropertyName(property.name) !== 'count') {
+      continue;
+    }
+    if (isShorthandPropertyAssignment(property)) {
+      resolved = true;
+    } else {
+      resolved = !isExplicitUndefinedExpression(property.initializer);
+    }
+  }
+  return resolved;
+}
+
+/**
+ * @param {Node | undefined} node
+ * @param {string} name
+ * @returns {boolean} whether `node` is an object literal with its own `name` property
+ */
+function hasProperty(node, name) {
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped === undefined || !isObjectLiteralExpression(unwrapped)) {
+    return false;
+  }
+  /** @type {boolean | undefined} */
+  let resolved;
+  for (const property of unwrapped.properties) {
+    if (!isPropertyAssignment(property) && !isShorthandPropertyAssignment(property)) {
+      continue;
+    }
+    if (readPropertyName(property.name) !== name) {
+      continue;
+    }
+    if (isShorthandPropertyAssignment(property)) {
+      resolved = true;
+    } else {
+      resolved = !isExplicitUndefinedExpression(property.initializer);
+    }
+  }
+  return resolved === true;
+}
+
+/**
+ * @param {Node | undefined} expression
+ * @returns {boolean}
+ */
+function jsxAttributeProvidesValue(expression) {
+  return expression !== undefined && !isExplicitUndefinedExpression(expression);
+}
+
+/**
+ * @param {Node | undefined} node
+ * @returns {boolean}
+ */
+function jsxChildExpressionProvidesDefault(node) {
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped === undefined) {
+    return false;
+  }
+  if (isExplicitUndefinedExpression(unwrapped)) {
+    return false;
+  }
+  if (isNullLiteral(unwrapped) || isFalseLiteral(unwrapped)) {
+    return false;
+  }
+  const staticText = readStaticString(unwrapped);
+  if (staticText !== null && staticText === '') {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Reads t('key'), t('key', options) and t('key', 'English default', options), including i18n.t().
+ *
+ * @param {Node} node
+ * @returns {KeyReference | null}
+ */
+function readTCall(node) {
+  if (!isCallExpression(node)) {
+    return null;
+  }
+  const callee = isPropertyAccessExpression(node.expression)
+    ? node.expression.name
+    : node.expression;
+  const [key, second, third] = node.arguments;
+  const keyText = readStaticString(key);
+  if (!isIdentifier(callee) || callee.text !== 't' || keyText === null) {
+    return null;
+  }
+  const secondIsDefault = readStaticString(second) !== null;
+  const options = secondIsDefault ? third : second;
+  return {
+    key: keyText,
+    hasCount: hasProperty(options, 'count'),
+    hasDefault: secondIsDefault || hasProperty(options, 'defaultValue'),
+  };
+}
+
+/**
+ * @param {import('typescript/unstable/ast').JsxOpeningLikeElement} node
+ * @returns {{ key: string, attributes: Map<string, Node | undefined> } | null}
+ */
+function readTransOpeningAttributes(node) {
+  if (!isJsxOpeningLikeElement(node)) {
+    return null;
+  }
+  /** @type {Map<string, Node | undefined>} */
+  const attributes = new Map();
+  for (const attribute of node.attributes.properties) {
+    if (isJsxAttribute(attribute) && isIdentifier(attribute.name)) {
+      const { initializer } = attribute;
+      attributes.set(
+        attribute.name.text,
+        initializer && isJsxExpression(initializer) ? initializer.expression : initializer,
+      );
+    }
+  }
+  const keyText = readStaticString(attributes.get('i18nKey'));
+  if (keyText === null) {
+    return null;
+  }
+  return { key: keyText, attributes };
+}
+
+/**
+ * @param {import('typescript/unstable/ast').JsxChild[]} children
+ * @returns {{ childValuesCount: boolean | null, hasChildDefault: boolean }}
+ */
+function readTransJsxChildren(children) {
+  /** @type {boolean | null} */
+  let childValuesCount = null;
+  let hasChildDefault = false;
+
+  for (const child of children) {
+    if (isJsxText(child)) {
+      if (child.text.trim().length > 0) {
+        hasChildDefault = true;
+      }
+      continue;
+    }
+    if (isJsxExpression(child)) {
+      const unwrapped = unwrapExpression(child.expression);
+      if (unwrapped === undefined) {
+        continue;
+      }
+      const valuesCount = valuesCountOverride(unwrapped);
+      if (valuesCount !== null) {
+        childValuesCount = valuesCount;
+        continue;
+      }
+      if (jsxChildExpressionProvidesDefault(unwrapped)) {
+        hasChildDefault = true;
+      }
+      continue;
+    }
+    if (isJsxFragment(child)) {
+      const nested = readTransJsxChildren(child.children);
+      if (nested.childValuesCount !== null) {
+        childValuesCount = nested.childValuesCount;
+      }
+      if (nested.hasChildDefault) {
+        hasChildDefault = true;
+      }
+      continue;
+    }
+    if (isJsxElement(child)) {
+      const nested = readTransJsxChildren(child.children);
+      if (nested.childValuesCount !== null) {
+        childValuesCount = nested.childValuesCount;
+      }
+      if (nested.hasChildDefault) {
+        hasChildDefault = true;
+      }
+      continue;
+    }
+    if (isJsxSelfClosingElement(child)) {
+      hasChildDefault = true;
+    }
+  }
+
+  return { childValuesCount, hasChildDefault };
+}
+
+/**
+ * Reads <Trans i18nKey="..."> from a self-closing element or a full JSX element (children included).
+ *
+ * @param {Node} node
+ * @returns {KeyReference | null}
+ */
+function readI18nKeyReference(node) {
+  /** @type {import('typescript/unstable/ast').JsxOpeningLikeElement | undefined} */
+  let opening;
+  /** @type {import('typescript/unstable/ast').JsxChild[]} */
+  let children = [];
+
+  if (isJsxSelfClosingElement(node)) {
+    opening = node;
+  } else if (isJsxElement(node)) {
+    opening = node.openingElement;
+    children = node.children;
+  } else {
+    return null;
+  }
+
+  const parsed = readTransOpeningAttributes(opening);
+  if (parsed === null) {
+    return null;
+  }
+  const { key, attributes } = parsed;
+  const attributeValuesCount = valuesCountOverride(attributes.get('values'));
+  const { childValuesCount, hasChildDefault } = readTransJsxChildren(children);
+  const hasCount =
+    attributeValuesCount !== null
+      ? attributeValuesCount
+      : jsxAttributeProvidesValue(attributes.get('count')) || childValuesCount === true;
+
+  return {
+    key,
+    hasCount,
+    hasDefault: jsxAttributeProvidesValue(attributes.get('defaults')) || hasChildDefault,
+  };
+}
+
+/**
+ * Parses in one compiler session, against an in-memory project that resolves no imports or libs.
+ *
+ * @param {Array<{ file: string, content: string }>} sources
+ * @returns {SourceFile[]} one per source, in order
+ */
+function parseSources(sources) {
+  if (sources.length === 0) {
+    return [];
+  }
+  const configPath = '/scan/tsconfig.json';
+  const paths = sources.map(({ file }, index) => `/scan/${index}${extname(file)}`);
+  /** @type {Record<string, string>} */
+  const virtualFiles = {
+    [configPath]: JSON.stringify({
+      compilerOptions: { jsx: 'preserve', noLib: true, noResolve: true, types: [] },
+      files: paths,
+    }),
+  };
+  sources.forEach(({ content }, index) => {
+    virtualFiles[paths[index]] = content;
+  });
+
+  const api = new API({ cwd: '/scan', fs: createVirtualFileSystem(virtualFiles) });
+  try {
+    const project = api.updateSnapshot({ openProjects: [configPath] }).getProject(configPath);
+    return paths.map((path, index) => {
+      const sourceFile = project?.program.getSourceFile(path);
+      if (!sourceFile) {
+        throw new Error(`TypeScript did not return a syntax tree for ${sources[index].file}`);
+      }
+      return sourceFile;
+    });
+  } finally {
+    api.close();
+  }
+}
+
+/**
+ * Finds every static t() and i18nKey reference, in source order.
+ *
+ * @param {Array<{ file: string, content: string }>} sources
+ * @returns {Array<KeyReference & { file: string }>}
+ */
+export function scanKeyReferences(sources) {
+  /** @type {Array<KeyReference & { file: string }>} */
+  const references = [];
+  parseSources(sources).forEach((sourceFile, index) => {
+    /** @param {Node} node */
+    const visit = (node) => {
+      const reference = readTCall(node) ?? readI18nKeyReference(node);
+      if (reference) {
+        references.push({ file: sources[index].file, ...reference });
+      }
+      // Always descend: t() calls nest inside arguments, JSX attributes and callbacks.
+      // The braces matter, since forEachChild stops when its callback returns a truthy value.
+      node.forEachChild((child) => {
+        visit(child);
+      });
+    };
+    visit(sourceFile);
+  });
+  return references;
+}
 
 /** Keys referenced only via dynamic t(`prefix_${x}`) patterns; static scan cannot detect them. */
 export const ORPHAN_KEY_ALLOWLIST = new Set([
@@ -270,7 +661,7 @@ function shouldScanSourceFile(filePath) {
 }
 
 function walkSourceFiles(dir, files = []) {
-  for (const entry of readdirSync(dir)) {
+  for (const entry of readdirSync(dir).sort()) {
     const fullPath = join(dir, entry);
     const stat = statSync(fullPath);
     if (stat.isDirectory()) {
@@ -284,37 +675,62 @@ function walkSourceFiles(dir, files = []) {
   return files;
 }
 
+/**
+ * @typedef {{ file: string, hasDefault: boolean, hasCount: boolean }} UsedKeyReference
+ */
+
+/**
+ * @param {Map<string, UsedKeyReference[]> | undefined} usedKeyReferences
+ * @param {Map<string, string[]> | undefined} usedKeys
+ * @param {Set<string> | undefined} keysWithoutDefault
+ * @returns {Map<string, UsedKeyReference[]>}
+ */
+export function resolveUsedKeyReferences(usedKeyReferences, usedKeys, keysWithoutDefault) {
+  if (usedKeyReferences) {
+    return usedKeyReferences;
+  }
+  /** @type {Map<string, UsedKeyReference[]>} */
+  const map = new Map();
+  if (!usedKeys) {
+    return map;
+  }
+  for (const [key, locations] of usedKeys) {
+    const withoutDefault = keysWithoutDefault?.has(key) ?? false;
+    map.set(
+      key,
+      locations.map((file) => ({
+        file,
+        hasDefault: !withoutDefault,
+        hasCount: false,
+      })),
+    );
+  }
+  return map;
+}
+
 export function collectUsedKeys(sourceRoot = uiSrcDir) {
-  const usedKeys = new Map();
-  const keysWithoutDefault = new Set();
+  /** @type {Map<string, UsedKeyReference[]>} */
+  const usedKeyReferences = new Map();
 
-  for (const filePath of walkSourceFiles(sourceRoot)) {
-    const content = readFileSync(filePath, 'utf8');
-    const relPath = relative(repoRoot, filePath);
-
-    for (const match of content.matchAll(T_CALL_RE)) {
-      const key = match[2];
-      const hasDefault = match[4] !== undefined;
-      if (!usedKeys.has(key)) {
-        usedKeys.set(key, []);
-      }
-      usedKeys.get(key).push(relPath);
-      if (!hasDefault) {
-        keysWithoutDefault.add(key);
-      }
-    }
-
-    for (const match of content.matchAll(I18N_KEY_RE)) {
-      const key = match[1];
-      if (!usedKeys.has(key)) {
-        usedKeys.set(key, []);
-      }
-      usedKeys.get(key).push(relPath);
-      keysWithoutDefault.add(key);
-    }
+  const sources = walkSourceFiles(sourceRoot).map((filePath) => ({
+    file: relative(repoRoot, filePath),
+    content: readFileSync(filePath, 'utf8'),
+  }));
+  for (const { key, ...reference } of scanKeyReferences(sources)) {
+    const references = usedKeyReferences.get(key) ?? [];
+    references.push(reference);
+    usedKeyReferences.set(key, references);
   }
 
-  return { usedKeys, keysWithoutDefault };
+  return { usedKeyReferences };
+}
+
+/**
+ * @param {UsedKeyReference[]} references
+ * @returns {string}
+ */
+function listReferenceFiles(references) {
+  return [...new Set(references.map((ref) => ref.file))].join(', ');
 }
 
 /**
@@ -324,8 +740,9 @@ export function collectUsedKeys(sourceRoot = uiSrcDir) {
  *   en: Record<string, string>,
  *   translationLocales: string[],
  *   localeBundles: Record<string, Record<string, string> | null>,
- *   usedKeys: Map<string, string[]>,
- *   keysWithoutDefault: Set<string>,
+ *   usedKeyReferences?: Map<string, UsedKeyReference[]>,
+ *   usedKeys?: Map<string, string[]>,
+ *   keysWithoutDefault?: Set<string>,
  * }} input
  * @returns {{ errors: string[], warnings: string[] }}
  */
@@ -333,6 +750,7 @@ export function runTranslationParityChecks({
   en,
   translationLocales,
   localeBundles,
+  usedKeyReferences,
   usedKeys,
   keysWithoutDefault,
 }) {
@@ -340,29 +758,64 @@ export function runTranslationParityChecks({
   const parityWarnings = [];
   const enKeys = Object.keys(en);
   const englishPluralFamilies = buildEnglishPluralFamilies(en);
+  const referencesByKey = resolveUsedKeyReferences(usedKeyReferences, usedKeys, keysWithoutDefault);
 
-  for (const [key, locations] of usedKeys) {
-    if (!isKeyPresentInEnglish(en, key, englishPluralFamilies)) {
-      const locList = [...new Set(locations)].join(', ');
-      if (keysWithoutDefault.has(key)) {
-        parityErrors.push(`Key "${key}" used in source but missing from en.json (${locList})`);
-      } else {
-        parityWarnings.push(
-          `Key "${key}" used with an English defaultValue but missing from en.json (${locList}). Add it in platform-localization (react.* in sources/common/en.json).`,
+  for (const [key, references] of referencesByKey) {
+    if (Object.hasOwn(en, key)) {
+      continue;
+    }
+
+    if (englishPluralFamilies.has(key)) {
+      const uncounted = references.filter((ref) => !ref.hasCount);
+      const bareRefs = uncounted.filter((ref) => !ref.hasDefault);
+      const defaultRefs = uncounted.filter((ref) => ref.hasDefault);
+      const family = `Key "${key}" is a plural family in en.json (${key}_one/${key}_other)`;
+      if (bareRefs.length > 0) {
+        parityErrors.push(
+          `${family} and requires a \`count\` option (${listReferenceFiles(bareRefs)})`,
         );
       }
+      if (defaultRefs.length > 0) {
+        parityWarnings.push(
+          `${family} but is used with an English default and no \`count\` option (${listReferenceFiles(defaultRefs)}). Pass \`count\` so i18next can select a plural form.`,
+        );
+      }
+      continue;
+    }
+
+    const bareRefs = references.filter((ref) => !ref.hasDefault);
+    if (bareRefs.length > 0) {
+      parityErrors.push(
+        `Key "${key}" used in source but missing from en.json (${listReferenceFiles(bareRefs)})`,
+      );
+    } else {
+      parityWarnings.push(
+        `Key "${key}" used with an English defaultValue but missing from en.json (${listReferenceFiles(references)}). Add it in platform-localization (react.* in sources/common/en.json).`,
+      );
     }
   }
 
+  /**
+   * @param {string} base
+   * @returns {boolean}
+   */
+  function pluralBaseHasCountedUse(base) {
+    const refs = referencesByKey.get(base);
+    if (!refs) {
+      return false;
+    }
+    return refs.some((ref) => ref.hasCount);
+  }
+
   for (const key of enKeys) {
-    if (usedKeys.has(key) || ORPHAN_KEY_ALLOWLIST.has(key)) {
+    if (referencesByKey.has(key) || ORPHAN_KEY_ALLOWLIST.has(key)) {
       continue;
     }
     const plural = parseCldrPluralKey(key);
     if (
       plural &&
       englishPluralFamilies.has(plural.base) &&
-      (usedKeys.has(plural.base) || ORPHAN_KEY_ALLOWLIST.has(plural.base))
+      (pluralBaseHasCountedUse(plural.base) || ORPHAN_KEY_ALLOWLIST.has(plural.base))
     ) {
       continue;
     }
@@ -436,13 +889,12 @@ if (isMain) {
   );
 
   if (en) {
-    const { usedKeys, keysWithoutDefault } = collectUsedKeys();
+    const { usedKeyReferences } = collectUsedKeys();
     const parity = runTranslationParityChecks({
       en,
       translationLocales,
       localeBundles,
-      usedKeys,
-      keysWithoutDefault,
+      usedKeyReferences,
     });
     errors.push(...parity.errors);
     warnings.push(...parity.warnings);
