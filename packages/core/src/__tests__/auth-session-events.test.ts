@@ -250,8 +250,12 @@ it('preserves a new same-token grant when an earlier initialization refresh fail
     vi.unstubAllGlobals();
     dom.window.close();
   });
+  const firstGrant = config.oauthGrantId;
+  expect(firstGrant).not.toBeNull();
   const refresh = YouVersionAPIUsers.refreshTokenIfNeeded();
   authorize();
+  expect(config.oauthGrantId).not.toBeNull();
+  expect(config.oauthGrantId).not.toBe(firstGrant);
   pending.resolve();
   expect(await refresh).toBe(false);
   expect(config.getOAuthAccessToken('reader', 'read_notes')).toBe('access-token');

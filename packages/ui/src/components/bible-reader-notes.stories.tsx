@@ -29,6 +29,7 @@ import {
   getColorChannels,
   verifyNativeBrowserKey,
   waitFor,
+  waitForShadowContent,
   waitForShadowRoot,
 } from '@/test/storybook-dom';
 import { BibleReader } from './bible-reader';
@@ -658,6 +659,9 @@ const editableRangeNote = {
 };
 
 async function openVerseTwoNotes(root: ShadowRoot) {
+  // Wait for the book title so the composer does not capture the fallback “JHN 1:2”.
+  const reader = within(await waitForShadowContent(root));
+  await waitFor(() => reader.getByRole('heading', { name: 'John 1' }));
   const marker = await within(await readerVerse(root, 2)).findByRole('button', { name: 'Notes 2' });
   await userEvent.click(marker);
   const overlays = await readerOverlays(root);
@@ -815,8 +819,7 @@ export const RevokingReadCancelsReplaceAndKeepsDraft: Story = {
   parameters: sessionWithNotes(rangeNote),
   play: withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
-    await selectVerses(root, [2]);
-    const { overlays, composer } = await openComposer(root, 'John 1:2');
+    const { overlays, list: composer } = await openVerseTwoNotes(root);
     const editor = composer.getByRole<HTMLTextAreaElement>('textbox');
     await fillEditor(editor, 'Keep my draft');
     await userEvent.click(await composer.findByRole('button', { name: editRangeNoteName }));
@@ -858,7 +861,9 @@ export const RevokingReadCancelsDeleteConfirmation: Story = {
   }),
 };
 
-function playRevokeReadDuringDelete(regrant: boolean): Play {
+function playDeleteDenial(
+  grant: 'revoked' | 'restored' | 'renewed' | 'unchanged' | 'restoredWithoutTarget',
+): Play {
   return withWritableSession(async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
     const { marker, overlays, list, prompt } = await openVerseTwoDeletePrompt(root);
@@ -877,23 +882,34 @@ function playRevokeReadDuringDelete(regrant: boolean): Play {
       );
       await userEvent.click(within(prompt).getByRole('button', { name: english.notesDelete }));
       await started.promise;
-      // Keep the write token stable so only the read revocation invalidates the denial.
-      setNotesScope('profile write_notes');
-      await waitFor(() => expect(marker).not.toBeInTheDocument());
-      if (regrant) {
+      if (grant === 'restoredWithoutTarget') {
         getWorker().use(http.get('*/v1/notes', () => HttpResponse.json({ data: [rangeNote] })));
+      }
+      const regrant = grant === 'restored' || grant === 'restoredWithoutTarget';
+      if (grant === 'revoked' || regrant) {
+        setNotesScope('profile write_notes');
+        await waitFor(() => expect(marker).not.toBeInTheDocument());
+      }
+      if (regrant || grant === 'renewed') {
+        // A new grant can reuse both the token and the denied note.
         setNotesScope('profile read_notes write_notes');
         await within(await readerVerse(root, 2)).findByRole('button', { name: 'Notes 2' });
       }
       release.resolve();
+      if (grant === 'unchanged') {
+        await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
+        return;
+      }
       await waitFor(() =>
         expect(overlays.queryByRole('dialog', { name: english.notesDeleteTitle })).toBeNull(),
       );
       await expect(signIn).not.toHaveBeenCalled();
-      if (regrant)
-        await expect(list.getByRole('article', { name: editRangeNoteName })).toBeVisible();
       await expect(list.getByRole('textbox')).toBeVisible();
-      await expect(list.queryByText(singleNote.content)).toBeNull();
+      if (grant !== 'revoked')
+        await expect(list.getByRole('article', { name: editRangeNoteName })).toBeVisible();
+      if (grant === 'restored' || grant === 'renewed')
+        await expect(list.getByText(singleNote.content)).toBeVisible();
+      else await expect(list.queryByText(singleNote.content)).toBeNull();
     } finally {
       release.resolve();
       signIn.mockRestore();
@@ -904,13 +920,31 @@ function playRevokeReadDuringDelete(regrant: boolean): Play {
 export const RevokingReadDuringDeletePreventsAuthorization: Story = {
   ...RevokingReadCancelsDeleteConfirmation,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
-  play: playRevokeReadDuringDelete(false),
+  play: playDeleteDenial('revoked'),
 };
 
 export const RegrantDuringDeleteIgnoresStaleDenial: Story = {
   ...RevokingReadCancelsDeleteConfirmation,
   tags: ['integration', 'shadow-dom', 'cross-browser'],
-  play: playRevokeReadDuringDelete(true),
+  play: playDeleteDenial('restoredWithoutTarget'),
+};
+
+export const RestoringDeleteTargetIgnoresStaleDenial: Story = {
+  ...RevokingReadCancelsDeleteConfirmation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: playDeleteDenial('restored'),
+};
+
+export const SameTokenReauthorizationIgnoresStaleDeleteDenial: Story = {
+  ...RevokingReadCancelsDeleteConfirmation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: playDeleteDenial('renewed'),
+};
+
+export const CurrentDeleteDenialRequestsAuthorization: Story = {
+  ...RevokingReadCancelsDeleteConfirmation,
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  play: playDeleteDenial('unchanged'),
 };
 
 const savedRangeNoteSession = sessionWithNotes(rangeNote);

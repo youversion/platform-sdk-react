@@ -646,7 +646,8 @@ export function useBibleReaderNote({
       return 'dismiss';
     }
     if (!token) return requestAuthorization();
-    // A regrant can reuse the same token before the denial reaches us.
+    const grantId = config.oauthGrantId;
+    // Also remember temporary access loss, even if the same grant is restored.
     let grantChanged = false;
     const unsubscribe = config.subscribeToAuthSessionChanges((change) => {
       if (
@@ -682,8 +683,10 @@ export function useBibleReaderNote({
       return 'dismiss';
     } catch (error) {
       const status = getHttpStatus(error);
-      if (grantChanged || writerToken(account) !== token) return 'failed';
-      return status === 401 || status === 403 ? requestAuthorization() : 'failed';
+      if (status !== 401 && status !== 403) return 'failed';
+      if (grantChanged || config.oauthGrantId !== grantId || writerToken(account) !== token)
+        return 'dismiss';
+      return requestAuthorization();
     } finally {
       unsubscribe();
       deleting.current = false;
