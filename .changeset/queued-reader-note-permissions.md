@@ -3,4 +3,4 @@
 "@youversion/platform-react-ui": patch
 ---
 
-Report historical Notes write-access loss separately from read-access loss and identify legacy grants in auth session notifications. When Delete is denied, the Reader now ignores delayed access changes from older legacy sessions and avoids restarting sign-in after temporary write-access loss on the active grant.
+Report Notes read and write permission losses separately and flag legacy sessions without grant IDs. When the current grant has an ID, delayed losses from earlier legacy sessions no longer suppress sign-in. If write access returns on the same grant, a denied Delete shows an error and lets the reader retry without restarting sign-in.

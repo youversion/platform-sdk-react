@@ -52,26 +52,7 @@ it('keeps auth writes and notifications working in a grafted DOM window', () => 
   }
 });
 
-it.each([
-  {
-    name: 'read loss on a replaced grant',
-    previous: { authorizationId: 'first', scope: 'read_notes' },
-    next: { authorizationId: 'second', scope: 'profile' },
-    expected: { notesAccessLostFor: 'reader', notesAccessLostGrantId: 'first' },
-  },
-  {
-    name: 'read loss on a legacy grant',
-    previous: { scope: 'read_notes' },
-    next: { scope: 'profile' },
-    expected: { notesAccessLostFor: 'reader', notesAccessLostGrantId: null },
-  },
-  {
-    name: 'write loss without read loss',
-    previous: { authorizationId: 'first', scope: 'read_notes write_notes' },
-    next: { authorizationId: 'first', scope: 'read_notes' },
-    expected: { notesWriteAccessLostFor: 'reader', notesAccessLostGrantId: 'first' },
-  },
-])('reports $name from queued storage events', ({ previous, next, expected }) => {
+function observeStorageChanges() {
   const dom = new JSDOM('', { url: 'https://sdk.example' });
   vi.stubGlobal('window', dom.window);
   const config = YouVersionPlatformConfiguration;
@@ -83,6 +64,52 @@ it.each([
     dom.window.close();
   });
 
+  return { dom, listener };
+}
+
+it.each([
+  {
+    name: 'no loss when a replacement grant preserves permissions',
+    previous: { authorizationId: 'first', scope: 'read_notes write_notes' },
+    next: { authorizationId: 'second', scope: 'read_notes write_notes' },
+    expected: {},
+  },
+  {
+    name: 'both losses when switching accounts',
+    previous: { authorizationId: 'first', scope: 'read_notes write_notes' },
+    next: { userId: 'other', authorizationId: 'second', scope: 'read_notes write_notes' },
+    expected: {
+      notesAccessLostFor: 'reader',
+      notesWriteAccessLostFor: 'reader',
+      notesAccessLostGrantId: 'first',
+    },
+  },
+  {
+    name: 'write loss on a replaced grant',
+    previous: { authorizationId: 'first', scope: 'read_notes write_notes' },
+    next: { authorizationId: 'second', scope: 'read_notes' },
+    expected: { notesWriteAccessLostFor: 'reader', notesAccessLostGrantId: 'first' },
+  },
+  {
+    name: 'read loss on a replaced grant',
+    previous: { authorizationId: 'first', scope: 'read_notes' },
+    next: { authorizationId: 'second', scope: 'profile' },
+    expected: { notesAccessLostFor: 'reader', notesAccessLostGrantId: 'first' },
+  },
+  {
+    name: 'read loss on a legacy grant',
+    previous: { scope: 'read_notes' },
+    next: { scope: 'profile' },
+    expected: { notesAccessLostFor: 'reader', notesAccessLostLegacyGrant: true },
+  },
+  {
+    name: 'write loss without read loss',
+    previous: { authorizationId: 'first', scope: 'read_notes write_notes' },
+    next: { authorizationId: 'first', scope: 'read_notes' },
+    expected: { notesWriteAccessLostFor: 'reader', notesAccessLostGrantId: 'first' },
+  },
+])('reports $name from queued storage events', ({ previous, next, expected }) => {
+  const { dom, listener } = observeStorageChanges();
   const session = { userId: 'reader', accessToken: 'token', refreshToken: null };
   dom.window.dispatchEvent(
     new dom.window.StorageEvent('storage', {
@@ -92,11 +119,15 @@ it.each([
       newValue: JSON.stringify({ ...session, ...next }),
     }),
   );
-  expect(listener).toHaveBeenCalledWith(expected);
+  expect(listener).toHaveBeenCalledExactlyOnceWith(expected);
+});
+
+it('reports a storage clear for all accounts', () => {
+  const { dom, listener } = observeStorageChanges();
   dom.window.dispatchEvent(
     new dom.window.StorageEvent('storage', { storageArea: dom.window.localStorage }),
   );
-  expect(listener).toHaveBeenLastCalledWith({ notesAccessLostFor: null });
+  expect(listener).toHaveBeenCalledExactlyOnceWith({ notesAccessLostFor: null });
 });
 
 it('preserves credentials and newer grants across stale denials, expiry, and failed revocation', async () => {

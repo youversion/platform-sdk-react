@@ -21,16 +21,25 @@ import {
 
 const AUTH_SESSION_CHANGED_EVENT = 'youversion:auth-session-changed';
 
-/** Historical Notes access loss; a null account means storage was cleared for all accounts. */
+/** Historical Notes permission losses. Read and write loss can occur together. */
 export type AuthSessionChange = {
+  /** Account that lost read access. Null means storage was cleared for all accounts. */
   notesAccessLostFor?: string | null;
-  /** Write-only loss must not invalidate readable Notes. */
+  /** Account that lost write access. Write loss alone leaves readable Notes cached. */
   notesWriteAccessLostFor?: string;
-  /** Previous grant for either loss. Null identifies a legacy session, omission an unknown origin. */
-  notesAccessLostGrantId?: string | null;
+  /** Previous grant for either loss. Without an ID or legacy flag, the origin is unknown. */
+  notesAccessLostGrantId?: string;
+  /** The previous session had no grant ID. Legacy sessions for one account are indistinguishable. */
+  notesAccessLostLegacyGrant?: true;
   /** The Notes grant downgrade could not be persisted; do not immediately retry the denied read. */
   notesRevocationFailed?: boolean;
 };
+
+function lostGrant(session: StoredOAuthSession) {
+  return session.authorizationId === undefined
+    ? { notesAccessLostLegacyGrant: true as const }
+    : { notesAccessLostGrantId: session.authorizationId };
+}
 
 function lostNotesAccess(
   previous: StoredOAuthSession | null | undefined,
@@ -45,7 +54,7 @@ function lostNotesAccess(
   if (before.includes('write_notes') && !after.includes('write_notes'))
     change.notesWriteAccessLostFor = previous.userId;
   if (change.notesAccessLostFor !== undefined || change.notesWriteAccessLostFor !== undefined)
-    change.notesAccessLostGrantId = previous.authorizationId ?? null;
+    return { ...change, ...lostGrant(previous) };
   return change;
 }
 
@@ -318,7 +327,7 @@ export class YouVersionPlatformConfiguration {
     );
     notifyAuthSessionChanged({
       notesAccessLostFor: current.userId,
-      notesAccessLostGrantId: current.authorizationId ?? null,
+      ...lostGrant(current),
       notesRevocationFailed: !persisted,
     });
   }

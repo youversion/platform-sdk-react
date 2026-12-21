@@ -648,17 +648,21 @@ export function useBibleReaderNote({
     if (!token) return requestAuthorization();
     const grantId = config.oauthGrantId;
     // Also remember temporary access loss, even if the same grant is restored.
-    let accessLost = false;
+    let readLost = false;
+    let writeLost = false;
     const unsubscribe = config.subscribeToAuthSessionChanges((change) => {
-      const lostGrantId = change?.notesAccessLostGrantId;
-      const lostAccessForAccount =
-        change?.notesAccessLostFor === account || change?.notesWriteAccessLostFor === account;
+      const lostGrantId = change?.notesAccessLostLegacyGrant
+        ? null
+        : change?.notesAccessLostGrantId;
+      const matchesGrant = lostGrantId === undefined || lostGrantId === grantId;
       if (
-        (lostAccessForAccount && (lostGrantId === undefined || lostGrantId === grantId)) ||
         change?.notesAccessLostFor === null ||
-        !writerToken(account)
+        (matchesGrant && change?.notesAccessLostFor === account) ||
+        !readerToken(account)
       )
-        accessLost = true;
+        readLost = true;
+      if ((matchesGrant && change?.notesWriteAccessLostFor === account) || !writerToken(account))
+        writeLost = true;
     });
     deleting.current = true;
     try {
@@ -688,7 +692,10 @@ export function useBibleReaderNote({
       const status = getHttpStatus(error);
       if (status !== 401 && status !== 403) return 'failed';
       const currentToken = writerToken(account);
-      if (accessLost || config.oauthGrantId !== grantId || !currentToken) return 'dismiss';
+      if (readLost || config.oauthGrantId !== grantId || !currentToken || !readerToken(account))
+        return 'dismiss';
+      // A queued write loss can predate Delete. Offer a retry without restarting sign-in.
+      if (writeLost) return isCurrent() ? 'failed' : 'dismiss';
       // A routine refresh keeps the grant. Let the reader retry with the new token.
       if (currentToken !== token) return 'failed';
       return requestAuthorization();
