@@ -243,6 +243,10 @@ function consumeNoteHandoff(
   }
 }
 
+function readerToken(account: string | null) {
+  return account ? config.getOAuthAccessToken(account, 'read_notes') : null;
+}
+
 function writerToken(account: string | null) {
   return account ? config.getOAuthAccessToken(account, 'write_notes') : null;
 }
@@ -514,7 +518,7 @@ export function useBibleReaderNote({
       !enabled ||
       !account ||
       authLoading ||
-      !config.getOAuthAccessToken(account, 'read_notes') ||
+      !readerToken(account) ||
       (!writerToken(account) && !canAuthorize) ||
       (active && (active.phase !== 'compose' || active.draft.original?.id === note.id)) ||
       !globalThis.crypto?.randomUUID
@@ -625,7 +629,7 @@ export function useBibleReaderNote({
     if (active?.phase === 'compose') {
       const draft = { ...active.draft, ...fields };
       if (fields.color !== undefined) draft.colorChanged = true;
-      show({ ...active, draft });
+      show({ ...active, draft, focusNoteId: undefined });
     }
   }
 
@@ -635,11 +639,10 @@ export function useBibleReaderNote({
     source: NoteSelection,
   ): Promise<DeleteNoteOutcome> {
     const active = currentFlow.current;
-    const canReadNote = () => !!config.getOAuthAccessToken(account, 'read_notes');
     if (
       !enabled ||
       !account ||
-      !canReadNote() ||
+      !readerToken(account) ||
       authLoading ||
       deleting.current ||
       (active && active.phase !== 'compose')
@@ -657,10 +660,14 @@ export function useBibleReaderNote({
       isSameAccount();
     function requestAuthorization(): DeleteNoteOutcome {
       // A delayed denial can arrive after this account lost access to the saved text.
-      if (!latest.current.canAuthorize || !isCurrent() || !canReadNote()) return 'failed';
-      const currentNote = latest.current.getSavedNote(note.id);
-      if (!currentNote) return 'failed';
-      if (!active) edit(currentNote, selection, source);
+      if (!latest.current.canAuthorize || !isCurrent() || !readerToken(account)) return 'failed';
+      // Only a list delete needs to build a draft. A delayed storage event
+      // can clear the notes cache while the current draft is still valid.
+      if (!active) {
+        const currentNote = latest.current.getSavedNote(note.id);
+        if (!currentNote) return 'failed';
+        edit(currentNote, selection, source);
+      }
       const pending = currentFlow.current;
       if (!pending) return 'failed';
       // OAuth can remount the Reader. Restore the composer, then require a fresh confirmation.
@@ -669,15 +676,19 @@ export function useBibleReaderNote({
       return 'dismiss';
     }
     if (!token) return requestAuthorization();
-    // A regrant can reuse the same token before the denial reaches us.
-    let grantChanged = false;
+    const grantId = config.oauthGrantId;
+    // Also remember temporary access loss, even if the same grant is restored.
+    let accessLost = false;
     const unsubscribe = config.subscribeToAuthSessionChanges((change) => {
+      const lostGrantId = change?.notesAccessLostGrantId;
+      const differentGrant =
+        grantId !== null && lostGrantId !== undefined && lostGrantId !== grantId;
       if (
-        change?.notesAccessLostFor === account ||
+        (change?.notesAccessLostFor === account && !differentGrant) ||
         change?.notesAccessLostFor === null ||
-        writerToken(account) !== token
+        !writerToken(account)
       )
-        grantChanged = true;
+        accessLost = true;
     });
     deleting.current = true;
     try {
@@ -705,8 +716,12 @@ export function useBibleReaderNote({
       return 'dismiss';
     } catch (error) {
       const status = getHttpStatus(error);
-      if (grantChanged || writerToken(account) !== token) return 'failed';
-      return status === 401 || status === 403 ? requestAuthorization() : 'failed';
+      if (status !== 401 && status !== 403) return 'failed';
+      const currentToken = writerToken(account);
+      if (accessLost || config.oauthGrantId !== grantId || !currentToken) return 'dismiss';
+      // A routine refresh keeps the grant. Let the reader retry with the new token.
+      if (currentToken !== token) return 'failed';
+      return requestAuthorization();
     } finally {
       unsubscribe();
       deleting.current = false;
@@ -732,9 +747,7 @@ export function useBibleReaderNote({
     const active = currentFlow.current;
     if (active?.phase !== 'compose') return;
     // A pristine create still ties its verse selection to the signed-in account.
-    if (intent === 'cancel' && !active.draft.original) {
-      retainDraft(active.draft);
-    }
+    if (intent === 'cancel' && !active.draft.original) retainDraft(active.draft);
     if (!retainedDraft.current) draftAuthorizationState.current = null;
     show(null);
   }
