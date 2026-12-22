@@ -21,6 +21,7 @@ export type { AudioCatalogEntry } from './internal/useAudioCatalog';
 export * from './useSearchClient';
 export * from './useBibleSearch';
 export * from './useUnifiedSearch';
+export * from './useVideos';
 export * from './usePassage';
 export * from './useVOTD';
 export * from './useHighlights';

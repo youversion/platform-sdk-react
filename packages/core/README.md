@@ -224,11 +224,9 @@ objects, so JSON output, exact snapshots, and `keyof SearchUnifiedResponse` incl
 it. The public type keeps the property optional for existing fixtures and hook
 overrides.
 
-Explicit video selection is available through core `SearchClient.searchUnified`
-with `ContentLibrarySearchOptions`. The existing React `useUnifiedSearch` hook
-continues to accept only `verses`, `topics`, and `images`. For options shared with
-the hook, use `SearchUnifiedOptions` or `UseUnifiedSearchProps` rather than deriving
-the wider core selection from `Parameters<SearchClient['searchUnified']>`.
+Use `ContentLibrarySearchOptions` to share selections between `SearchClient.searchUnified`
+and React's `useUnifiedSearch`, including `fields: ['videos']`. The legacy
+`SearchUnifiedOptions` type covers only `verses`, `topics`, and `images`.
 
 `SearchClient.searchVideos` accepts `organizationIds` as UUID filters combined with
 OR. Omit the option or pass `[]` to search all organizations accessible to the app.
@@ -240,8 +238,10 @@ responses omitted images, which the SDK returns as `images: []`.
 
 ### Video details, playlists, and search
 
-There are two ways to find videos:
+There are three ways to find videos:
 
+- Browse the licensed catalog. `VideosClient.getVideos()` returns one page of
+  full videos with playback sources. No search term or publisher is required.
 - Search by text. Unified search returns video IDs; pass each ID unchanged to
   `VideosClient.getVideo`. Dedicated `SearchClient.searchVideos` returns full
   video resources, including playback sources, so a second detail request is
@@ -255,6 +255,17 @@ Video details, playlist collection/detail, and dedicated video search use
 `/v1`. Unified search always uses `/v1/search-unified`, including when `fields`
 explicitly includes `videos`.
 Unified search returns one unpaginated set of top results.
+
+`getVideos` accepts `organizationIds`, `playlistIds`, `languageRanges`, and
+`runtimeRanges` separately or together. Each video must match every filter you
+send. For example, `runtimeRanges: ['0-300', '900-']` includes videos under five
+minutes or at least fifteen minutes long. `acceptLanguage` defaults to English.
+`languageRanges` selects from those preferences in order.
+
+Pass `next_page_token` back as `pageToken` with the same filters and language.
+Only `pageSize` (1–99) may change. Continue through short and empty pages until
+`next_page_token` is `null`. An HTTP 204 returns an empty page with a null cursor.
+Without filters, `total_size` is an upper bound and can include unavailable videos.
 
 Dedicated video search supports `pageSize` from 1 to 99. Repeat the query,
 organization filters, and language when passing `nextPageToken` as `pageToken`;

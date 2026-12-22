@@ -23,11 +23,10 @@ export function useRefreshAfterNoteMutation(): (accessToken: string) => (() => v
         return undefined;
       }
       return () => {
-        for (const resource of ['chapterNotes', 'highlights']) {
-          const queryKey =
-            resource === 'chapterNotes'
-              ? chapterNotesKey(keyBase, account)
-              : [...keyBase, resource, account];
+        for (const queryKey of [
+          chapterNotesKey(keyBase, account),
+          [...keyBase, 'highlights', account],
+        ]) {
           void refreshQueries(queryClient, { queryKey }, true);
         }
       };

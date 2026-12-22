@@ -52,10 +52,28 @@ function App() {
 }
 ```
 
+## Browse licensed videos
+
+Under `YouVersionProvider`, call `useVideos()` for the full licensed catalog or
+pass any combination of `organizationIds`, `playlistIds`, `languageRanges`, and
+`runtimeRanges`. For example, to find short videos in Spanish:
+
+```tsx
+const { videos, loading, error, refetch } = useVideos({
+  acceptLanguage: 'es',
+  runtimeRanges: ['0-300'],
+});
+```
+
+The hook follows every continuation token before returning the list. Changing
+filters or language starts a new list. `videos` is `null` before the first
+successful read and `[]` for an empty catalog. For one page at a time, use
+`VideosClient.getVideos()` from Core.
+
 ## Unified search
 
 Inside `YouVersionProvider`, use `useUnifiedSearch` for an unpaginated snapshot
-of top verse references, related topics, and image hits. Search requires an app
+of top verse references, related topics, image hits, and video IDs. Search requires an app
 key authorized for Search.
 
 ```tsx
@@ -73,18 +91,14 @@ function SearchResults({ query }: { query: string }) {
 }
 ```
 
-The props also accept `userIntent` and `fields` (`verses`, `topics`, and/or
-`images`). Omit `fields` for all kinds, or provide a nonempty selection such as
-`fields: ['images']`. An empty array is invalid. Image hits contain `id` and
+The props also accept `userIntent` and `fields` (`verses`, `topics`, `images`,
+and `videos`). Omit `fields` for all kinds, or provide a nonempty selection such as
+`fields: ['videos']` or `fields: ['verses', 'videos']`. Image hits contain `id` and
 `passageId`, not image URLs. Verse hits contain passage IDs, not passage text.
 
-Video field selection is currently available through core `SearchClient`, not
-this hook. Core's `ContentLibrarySearchOptions` accepts `videos`, while
-`UseUnifiedSearchProps` and the legacy `SearchUnifiedOptions` keep the hook's
-selection types. Use those narrower types when sharing options with this hook.
-Unified responses now include a `videos` array (empty when no videos are returned),
-which adds an enumerable property to serialized results and exact snapshots.
-Existing hook overrides may continue to omit it.
+Video hits contain only an `id`. Pass it to `VideosClient.getVideo` for metadata
+and playback sources. Core returns `videos: []` when there are no matches.
+Existing hook overrides may omit `videos`.
 
 Image selection requires backend support. A production check on 2026-10-20
 returned HTTP 400 for `fields: ['images']`; the SDK supports mapping image hits,

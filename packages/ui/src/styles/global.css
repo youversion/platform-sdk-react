@@ -223,6 +223,12 @@
       --color-accent: var(--yv-accent);
       --color-accent-foreground: var(--yv-accent-foreground);
       --color-destructive: var(--yv-destructive);
+      /* Keep destructive text legible on muted surfaces in both themes. */
+      --color-destructive-label: color-mix(
+        in srgb,
+        var(--yv-destructive) 65%,
+        var(--yv-foreground)
+      );
       --color-destructive-foreground: var(--yv-destructive-foreground);
       --color-border: var(--yv-border);
       --color-input: var(--yv-input);
@@ -263,6 +269,22 @@
     min-height: 44px;
     min-width: 44px;
     z-index: 9999;
+  }
+}
+
+@utility note-edit-transition {
+  transition:
+    opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-property: opacity;
+    transform: none;
   }
 }
 
