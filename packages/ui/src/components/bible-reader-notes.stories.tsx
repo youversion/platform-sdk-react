@@ -4340,7 +4340,9 @@ export const DisabledAuthenticationKeepsHostHighlights: Story = {
     await waitFor(() => expect(getBackgroundColorChannels(verse)).toEqual(initialColor));
     await selectVerses(root, [1]);
     const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
-    await expect(actions.getAllByRole('button', { name: applyHighlightName })[0]).toBeVisible();
+    await waitFor(() =>
+      expect(actions.getAllByRole('button', { name: applyHighlightName })[0]).toBeVisible(),
+    );
     await expect(actions.queryByRole('button', { name: removeHighlightName })).toBeNull();
     await expect(within(canvasElement).queryByRole('status')).toBeNull();
   },
