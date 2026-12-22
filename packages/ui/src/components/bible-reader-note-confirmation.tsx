@@ -3,7 +3,7 @@ import { useId, useState, type ReactElement, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { NoteRequestButton, NoteRequestError } from './bible-reader-note-request';
-import { buildVerseReference } from '@/lib/verse-share';
+import { formatVerseNumbers } from '@/lib/verse-share';
 import { Button } from './ui/button';
 import { DialogDescription } from './ui/dialog';
 import type { AttachedNote } from './use-bible-note-indicators';
@@ -155,12 +155,10 @@ export function NoteConfirmationActions({
           className="yv:rounded-[12px] yv:bg-muted yv:p-3 yv:text-sm yv:[overflow-wrap:anywhere]"
         >
           <p dir="auto" className="yv:font-semibold">
-            {buildVerseReference({
-              bookName,
-              chapter,
-              verses: deleteTarget.verses,
-              versionAbbreviation: '',
-            })}
+            {bookName}{' '}
+            <bdi dir="ltr">
+              {chapter}:{formatVerseNumbers(deleteTarget.verses)}
+            </bdi>
           </p>
           {preview && (
             <p dir="auto" className="yv:mt-1 yv:line-clamp-2">

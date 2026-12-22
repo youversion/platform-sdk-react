@@ -623,6 +623,7 @@ export const SavesDraftAfterCreateReplayReturnsNotFound: Story = {
     stored = undefined;
 
     await fillEditor(editor, 'Latest thought');
+    save.focus();
     await userEvent.click(save);
     await waitFor(() => expect(creates).toEqual([creates[0], creates[0]]));
     const resumed = await waitFor(async () => {
@@ -631,6 +632,7 @@ export const SavesDraftAfterCreateReplayReturnsNotFound: Story = {
       return dialog;
     });
     await expect(resumed.getByRole('textbox')).toHaveValue('Latest thought');
+    await expect(root.activeElement).toBe(save);
 
     await userEvent.click(resumed.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(creates).toHaveLength(3));
@@ -911,13 +913,17 @@ export const UpdatesOpenListWhenBooksLoad: Story = {
       getWorker().use(
         http.get('*/v1/bibles/111/books', async () => {
           await books.promise;
-          return HttpResponse.json(mockBooks);
+          return HttpResponse.json({
+            data: mockBooks.data.map((book) =>
+              book.id === 'JHN' ? { ...book, title: 'يوحنا' } : book,
+            ),
+          });
         }),
       );
       return { releaseBooks: books.resolve };
     },
   ],
-  parameters: readOnlyNotesSession(singleNote),
+  parameters: readOnlyNotesSession(rangeNote),
   play: withWritableSession(async ({ canvasElement, loaded }) => {
     let dialog: HTMLElement;
     try {
@@ -929,7 +935,12 @@ export const UpdatesOpenListWhenBooksLoad: Story = {
     } finally {
       loaded.releaseBooks();
     }
-    await waitFor(() => expect(dialog).toHaveAccessibleName('John 1:2'));
+    await waitFor(() => expect(dialog).toHaveAccessibleName('يوحنا 1:2'));
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Delete\b/ }));
+    const remove = await within(dialog).findByRole('button', { name: english.notesDelete });
+    await expect(remove).toHaveAccessibleDescription(`يوحنا 1:1-2,4 ${rangeNote.content}`);
+    // The logical description alone cannot detect visually reversed Arabic ranges.
+    await expect(within(dialog).getByText('1:1-2,4')).toHaveAttribute('dir', 'ltr');
   }),
 };
 
@@ -1084,6 +1095,11 @@ export const ReturnsToSavedNotesAndDeletesFromTheList: Story = {
       await overlays.findByRole('dialog', { name: english.notesDeleteTitle }),
     );
     try {
+      const cancel = confirmation.getByRole('button', { name: english.cancel });
+      await expect(root.activeElement).toBe(cancel);
+      await expect(cancel.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        list.getBoundingClientRect().bottom,
+      );
       await userEvent.click(confirmation.getByRole('button', { name: english.notesDelete }));
       await waitFor(() =>
         expect(root.activeElement).toBe(history.getByRole('button', { name: english.close })),

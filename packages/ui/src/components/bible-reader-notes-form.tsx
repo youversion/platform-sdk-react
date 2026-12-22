@@ -137,7 +137,7 @@ function NoteColors({
     <fieldset
       disabled={saving || controlledColors?.disabled}
       className={cn(
-        'yv:flex yv:flex-wrap yv:gap-2',
+        'yv:flex yv:flex-wrap yv:gap-2 yv:any-pointer-coarse:[&_button]:touch-hitbox',
         view === 'edit' &&
           'yv:@max-[14rem]:gap-[8px] yv:@max-[14rem]:[&>button]:size-[44px] yv:@max-[14rem]:[&_svg]:size-[28px]',
       )}

@@ -187,6 +187,7 @@ export function BibleReaderNotesDialog({
   const focus = useNoteDialogFocus({
     view,
     requestId: draft?.requestId,
+    saveFailed: view !== 'savedNotes' && dialog.failed,
     focusNoteId,
     savedNotesStatus,
     confirming: !!confirmation,
@@ -257,7 +258,7 @@ export function BibleReaderNotesDialog({
         onBlurCapture={cancelPendingFocus}
         onInputCapture={cancelPendingFocus}
         className={cn(
-          'yv:reader-notes yv:box-border yv:any-pointer-coarse:[&_button]:touch-hitbox yv:rounded-[24px] yv:overflow-y-auto',
+          'yv:reader-notes yv:box-border yv:rounded-[24px] yv:overflow-y-auto',
           view === 'edit' && !confirmation && 'yv:@container yv:bg-muted',
         )}
       >

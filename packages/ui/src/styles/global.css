@@ -337,8 +337,27 @@
     transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
   }
 
-  /* Avoid iOS focus zoom, including on tablets with a trackpad. */
   @media (any-pointer: coarse) {
+    /* Reserve touch targets in the layout so the switch cannot cover the editor. */
+    & button {
+      min-block-size: 44px;
+    }
+
+    & :where(button) {
+      min-inline-size: 44px;
+    }
+
+    /* Only swatches extend into the gap. Keep their centers at least 44px apart. */
+    & fieldset {
+      gap: max(8px, 0.5rem);
+    }
+
+    & fieldset button {
+      min-inline-size: 36px;
+      min-block-size: 36px;
+    }
+
+    /* Avoid iOS focus zoom, including on tablets with a trackpad. */
     & textarea {
       font-size: max(16px, 1rem);
     }
