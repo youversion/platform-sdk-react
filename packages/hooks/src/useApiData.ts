@@ -55,6 +55,7 @@ export function useApiData<TData>(
   queryKey: readonly unknown[],
   fetchFn: (context: { signal: AbortSignal }, discardCachedData: () => void) => Promise<TData>,
   options: SharedReadOptions & {
+    loadingDuringRefresh?: boolean;
     restartInitialFetchOnRefetch?: boolean;
     structuralSharing?: boolean;
     refetchOnReconnect?: false;
@@ -148,8 +149,8 @@ export function useApiData<TData>(
   //   success; `error` keeps the failure until the retry settles. TanStack
   //   Query resets an errored read without data to pending, which the first
   //   clause covers.
-  // A background revalidation of already-settled data keeps `loading` `false`,
-  // so the current data stays on screen through a `refetch`.
+  // Background refreshes keep settled data visible. Only callers that need
+  // confirmation before acting on cached data opt into a loading signal.
   //
   // If `enabled` is false, `loading` is `false`.
   // TanStack Query keeps `isPending` true.
@@ -159,7 +160,7 @@ export function useApiData<TData>(
       enabled &&
       (query.isPending ||
         (query.isPlaceholderData && query.isFetching) ||
-        (query.isError && query.isFetching)),
+        ((query.isError || options.loadingDuringRefresh === true) && query.isFetching)),
     error: enabled ? (query.error ?? null) : null,
     refetch,
   };

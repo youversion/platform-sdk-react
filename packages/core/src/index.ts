@@ -58,6 +58,8 @@ export {
   type GetPlaylistOptions,
   type GetPlaylistsOptions,
   type GetVideoOptions,
+  type GetVideosOptions,
+  type VideoCollection,
 } from './videos';
 export {
   HighlightsClient,

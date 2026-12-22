@@ -1,7 +1,7 @@
 import * as z from 'zod/mini';
 import { object } from './object';
 import { VideoIdSchema } from './video-id';
-import { VideoFields } from './video-resource';
+import { ContentLibraryVideoSchema, VideoFields, VideoPageFields } from './video-resource';
 
 export { VideoIdSchema };
 export { ContentLibraryVideoSchema } from './video-resource';
@@ -69,19 +69,42 @@ export type VideoPlaylist = Readonly<z.infer<typeof VideoPlaylistSchema>>;
 const VideoPlaylistFieldSchema = z.keyof(VideoPlaylistSchema);
 export type VideoPlaylistField = z.infer<typeof VideoPlaylistFieldSchema>;
 
-const PlaylistNextPageTokenSchema = z.pipe(
+const NextPageTokenSchema = z.pipe(
   z.optional(z.nullable(z.string())),
   z.transform((token): string | null => token ?? null),
 );
 
+export const GetVideosOptionsSchema = object({
+  ...VideoPageFields,
+  /** Include videos from any of these playlists. */
+  playlistIds: z.optional(z.readonly(z.array(VideoPlaylistIdSchema))),
+  /** Ordered basic language ranges within the requested Accept-Language preferences. */
+  languageRanges: z.optional(
+    z.readonly(z.array(z.string().check(z.regex(/^(?:\*|[a-z0-9]{1,8}(?:[-_][a-z0-9]{1,8})*)$/i)))),
+  ),
+  /** Whole seconds, inclusive minimum and exclusive maximum, e.g. `0-300` or `900-`. */
+  runtimeRanges: z.optional(z.readonly(z.array(z.string().check(z.regex(/^\d+-\d*$/))))),
+});
+
+export type GetVideosOptions = z.infer<typeof GetVideosOptionsSchema>;
+
+export const VideoCollectionSchema = object({
+  data: z.array(ContentLibraryVideoSchema),
+  next_page_token: NextPageTokenSchema,
+  /** Upper bound for unfiltered requests. Use the cursor to determine whether to continue. */
+  total_size: z.int32().check(z.nonnegative()),
+});
+
+export type VideoCollection = Readonly<z.infer<typeof VideoCollectionSchema>>;
+
 export const VideoPlaylistCollectionSchema = object({
   data: z.array(VideoPlaylistSchema),
-  next_page_token: PlaylistNextPageTokenSchema,
+  next_page_token: NextPageTokenSchema,
 });
 
 export const VideoPlaylistFullCollectionSchema = object({
   data: z.array(VideoPlaylistFullSchema),
-  next_page_token: PlaylistNextPageTokenSchema,
+  next_page_token: NextPageTokenSchema,
 });
 
 const PLAYLIST_PAGE_SIZE_ERROR = 'Page size must be an integer from 1 to 99, or "*"';
