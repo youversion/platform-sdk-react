@@ -170,9 +170,10 @@ function SavedNoteCard({
   return (
     <article
       aria-labelledby={titleId}
+      data-yv-editable-note={onEdit && !busy ? '' : undefined}
       className={cn(
         'yv:flex yv:flex-col yv:gap-3.5 yv:rounded-[12px] yv:bg-background yv:px-3 yv:py-2.5 yv:dark:bg-card',
-        onEdit && !busy && 'yv:cursor-pointer',
+        onEdit && !busy && 'yv:cursor-pointer yv:touch-manipulation',
       )}
       onClick={onEdit ? selectCard : undefined}
     >

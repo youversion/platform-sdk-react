@@ -293,6 +293,9 @@ export const SavePassage: Story = {
     const { composer } = await openComposer(root, 'John 1:1, John 1:3-4');
     const editor = composer.getByRole('textbox', { name: 'Add Note…' });
     await expect(editor).toHaveValue('');
+    if (window.matchMedia('(any-pointer: coarse)').matches) {
+      await expect(parseFloat(getComputedStyle(editor).fontSize)).toBeGreaterThanOrEqual(16);
+    }
     await expect(composer.getByRole('switch', { name: 'Visibility' })).not.toBeChecked();
     await expect(composer.getByRole('switch')).toHaveAccessibleDescription('Private');
     await expect(composer.getByRole('button', { name: 'Save' })).toBeDisabled();
@@ -439,8 +442,13 @@ export const EditAndRetry: Story = {
     for (const status of [400, 422, 413]) {
       const rejectedText = `Rejected thought ${status}`;
       await fillEditor(editor, rejectedText);
-      await userEvent.click(composer.getByRole('button', { name: 'Save' }));
+      const retrySave = composer.getByRole('button', { name: 'Save' });
+      const top = retrySave.offsetTop;
+      retrySave.focus();
+      await userEvent.click(retrySave);
       await expect(await composer.findByRole('alert')).toBeVisible();
+      await expect(retrySave.offsetTop).toBe(top);
+      await expect(root.activeElement).toBe(retrySave);
       await expect(requests.at(-1)?.content).toBe(rejectedText);
       await fillEditor(editor, 'First thought ');
       await userEvent.click(composer.getByRole('button', { name: 'Save' }));
@@ -615,6 +623,7 @@ export const SavesDraftAfterCreateReplayReturnsNotFound: Story = {
     stored = undefined;
 
     await fillEditor(editor, 'Latest thought');
+    save.focus();
     await userEvent.click(save);
     await waitFor(() => expect(creates).toEqual([creates[0], creates[0]]));
     const resumed = await waitFor(async () => {
@@ -623,6 +632,7 @@ export const SavesDraftAfterCreateReplayReturnsNotFound: Story = {
       return dialog;
     });
     await expect(resumed.getByRole('textbox')).toHaveValue('Latest thought');
+    await expect(root.activeElement).toBe(save);
 
     await userEvent.click(resumed.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(creates).toHaveLength(3));
@@ -776,7 +786,17 @@ export const EditsSavedNote: Story = {
     await expect(save).toBeEnabled();
     await fillEditor(editor, rangeNote.content);
     await expect(save).toBeDisabled();
-    for (const control of [composer.getByRole('switch'), savedColor]) {
+    const visibility = composer.getByRole('switch');
+    // Starting a scroll on the switch must release the press without toggling it.
+    const touch = { pointerType: 'touch', isPrimary: true, bubbles: true, composed: true };
+    visibility.dispatchEvent(new PointerEvent('pointerdown', touch));
+    await waitFor(() => expect(Number(getComputedStyle(visibility).opacity)).toBeLessThan(1));
+    visibility.dispatchEvent(new PointerEvent('pointercancel', touch));
+    await expect(getComputedStyle(visibility).opacity).toBe('1');
+    await expect(visibility).toBeChecked();
+
+    for (const control of [visibility, savedColor]) {
+      await expect(getComputedStyle(control).touchAction).toBe('manipulation');
       await userEvent.click(control);
       await expect(save).toBeEnabled();
       await userEvent.click(composer.getByRole('button', { name: english.notesDelete }));
@@ -789,8 +809,14 @@ export const EditsSavedNote: Story = {
     }
     await fillEditor(editor, 'Updated note text');
     await userEvent.click(savedColor);
+    const saveTop = save.offsetTop;
     await userEvent.click(save);
-    await expect(await composer.findByRole('alert')).toBeVisible();
+    const saveError = await composer.findByRole('alert');
+    await expect(save.offsetTop).toBe(saveTop);
+    await expect(root.activeElement).toBe(save);
+    await expect(saveError).toBeVisible();
+    const deleteButton = composer.getByRole('button', { name: english.notesDelete });
+    await expect(getComputedStyle(saveError).color).toBe(getComputedStyle(deleteButton).color);
     await expect(editor).toHaveValue('Updated note text');
     await userEvent.click(savedColor);
     await fillEditor(editor, rangeNote.content);
@@ -887,13 +913,17 @@ export const UpdatesOpenListWhenBooksLoad: Story = {
       getWorker().use(
         http.get('*/v1/bibles/111/books', async () => {
           await books.promise;
-          return HttpResponse.json(mockBooks);
+          return HttpResponse.json({
+            data: mockBooks.data.map((book) =>
+              book.id === 'JHN' ? { ...book, title: 'يوحنا' } : book,
+            ),
+          });
         }),
       );
       return { releaseBooks: books.resolve };
     },
   ],
-  parameters: readOnlyNotesSession(singleNote),
+  parameters: readOnlyNotesSession(rangeNote),
   play: withWritableSession(async ({ canvasElement, loaded }) => {
     let dialog: HTMLElement;
     try {
@@ -905,7 +935,12 @@ export const UpdatesOpenListWhenBooksLoad: Story = {
     } finally {
       loaded.releaseBooks();
     }
-    await waitFor(() => expect(dialog).toHaveAccessibleName('John 1:2'));
+    await waitFor(() => expect(dialog).toHaveAccessibleName('يوحنا 1:2'));
+    await userEvent.click(within(dialog).getByRole('button', { name: /^Delete\b/ }));
+    const remove = await within(dialog).findByRole('button', { name: english.notesDelete });
+    await expect(remove).toHaveAccessibleDescription(`يوحنا 1:1-2,4 ${rangeNote.content}`);
+    // The logical description alone cannot detect visually reversed Arabic ranges.
+    await expect(within(dialog).getByText('1:1-2,4')).toHaveAttribute('dir', 'ltr');
   }),
 };
 
@@ -1060,6 +1095,11 @@ export const ReturnsToSavedNotesAndDeletesFromTheList: Story = {
       await overlays.findByRole('dialog', { name: english.notesDeleteTitle }),
     );
     try {
+      const cancel = confirmation.getByRole('button', { name: english.cancel });
+      await expect(root.activeElement).toBe(cancel);
+      await expect(cancel.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        list.getBoundingClientRect().bottom,
+      );
       await userEvent.click(confirmation.getByRole('button', { name: english.notesDelete }));
       await waitFor(() =>
         expect(root.activeElement).toBe(history.getByRole('button', { name: english.close })),
@@ -1503,6 +1543,7 @@ export const RetriesDeleteAndKeepsDrafts: Story = {
     let deleted = false;
     let rangeDeleted = false;
     const deletes: string[] = [];
+    const failDelete = deferred<void>();
     const created = deferred<NoteRequest>();
     const refresh = deferred<void>();
     const releaseRefresh = deferred<void>();
@@ -1512,10 +1553,11 @@ export const RetriesDeleteAndKeepsDrafts: Story = {
           data: [...(rangeDeleted ? [] : [rangeNote]), ...(deleted ? [] : [singleNote])],
         }),
       ),
-      http.delete('*/v1/notes/single', ({ request }) => {
+      http.delete('*/v1/notes/single', async ({ request }) => {
         deletes.push(request.headers.get('authorization') ?? '');
         if (deleted) return new HttpResponse(null, { status: 404 });
         deleted = true;
+        await failDelete.promise;
         return HttpResponse.error();
       }),
       http.delete('*/v1/notes/range', () => {
@@ -1562,8 +1604,21 @@ export const RetriesDeleteAndKeepsDrafts: Story = {
     await expect(editor).toHaveValue('Keep my draft');
     await expect(deletes).toEqual([]);
     await userEvent.click(deleteAction);
-    await userEvent.click(confirmDelete.getByRole('button', { name: 'Delete' }));
+    const deleteButton = confirmDelete.getByRole('button', { name: 'Delete' });
+    const deleteTop = deleteButton.offsetTop;
+    try {
+      await userEvent.click(deleteButton);
+      await expect(deleteButton).toHaveAttribute('aria-busy', 'true');
+      await expect(deleteButton).toBeDisabled();
+      await waitFor(() => expect(deleteButton.querySelector('svg')).toBeVisible());
+    } finally {
+      failDelete.resolve();
+    }
     await expect(await confirmDelete.findByRole('alert')).toBeVisible();
+    await expect(deleteButton).toBeEnabled();
+    await expect(deleteButton.querySelector('svg')).toBeNull();
+    await expect(deleteButton.offsetTop).toBe(deleteTop);
+    await expect(root.activeElement).toBe(deleteButton);
     await expect(deletes).toEqual(['Bearer notes-story-token']);
     try {
       await userEvent.click(confirmDelete.getByRole('button', { name: 'Delete' }));
@@ -1591,6 +1646,9 @@ export const RetriesDeleteAndKeepsDrafts: Story = {
     });
     await expect(currentConfirmation).toHaveAccessibleDescription(english.notesDeleteMessage);
     const deleteCurrent = within(currentConfirmation);
+    await expect(deleteCurrent.getByRole('button', { name: 'Delete' })).toHaveAccessibleDescription(
+      `John 1:1-2,4 ${rangeNote.content}`,
+    );
     await userEvent.click(deleteCurrent.getByRole('button', { name: 'Delete' }));
     await waitFor(() =>
       expect(overlays.queryByRole('dialog', { name: english.notesDeleteTitle })).toBeNull(),
