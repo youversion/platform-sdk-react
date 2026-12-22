@@ -311,7 +311,11 @@
 
   @media (hover: hover) and (pointer: fine) {
     & [data-yv-editable-note]:hover:not(:has(button:hover)) {
-      background-color: color-mix(in srgb, var(--yv-foreground) 7%, var(--yv-background));
+      --yv-note-surface: var(--yv-background);
+      @variant dark {
+        --yv-note-surface: var(--yv-card);
+      }
+      background-color: color-mix(in srgb, var(--yv-foreground) 7%, var(--yv-note-surface));
     }
 
     & [data-yv-editable-note]:active:not(:has(button:active)) {
