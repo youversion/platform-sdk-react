@@ -1,20 +1,10 @@
 {
+  "ignoreDependencies": ["tsup", "@microsoft/api-extractor", "rev-dep"],
   "workspaces": {
-    "packages/*": {
-      "project": "src/**/*.{ts,tsx}"
-    }
-  },
-  "ignoreDependencies": [
-    ".*eslint.*",
-    ".*test.*",
-    "tailwindcss",
-    "tsup",
-    "tw-animate-css",
-    "@microsoft/api-extractor",
-    "postcss",
-    "size-limit",
-    "@size-limit/preset-small-lib",
-    "esbuild"
-  ],
-  "ignoreFiles": ["packages/core/src/highlight.ts", "packages/core/src/types/highlight.ts"]
+    ".": { "entry": ["scripts/migrate-shared-i18n-keys.mjs"] },
+    "packages/ui": {
+      "entry": ["scripts/custom-property-contract.d.ts", "scripts/strip-layer-blocks.d.ts"]
+    },
+    "examples/vite-react": { "playwright": true }
+  }
 }
