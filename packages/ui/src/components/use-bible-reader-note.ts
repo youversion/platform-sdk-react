@@ -58,6 +58,7 @@ const draftSchema = z.object({
     z.object({ text: z.boolean(), visibility: z.boolean(), color: z.boolean() }),
   ),
   sourceSelection: z.optional(selectionSchema),
+  composerSelection: z.optional(selectionSchema),
   // Preserve the initial color through draft recovery so it is not an edit.
   initialColor: z.optional(z.nullable(NoteColorSchema)),
   initialColors: z.optional(z.array(NoteColorSchema)),
@@ -138,16 +139,35 @@ function restartDeletedNoteDraft(draft: NoteDraft | null, noteId: string, accoun
 type Flow = {
   draft: NoteDraft;
   phase: 'authorize' | 'redirect' | 'compose' | 'save';
+  focusNoteId?: string;
   failed?: boolean;
   editing?: boolean;
   deniedToken?: string;
 };
 
-type OpenNoteOptions = {
-  source: 'save' | 'history';
+type NoteInitialColors = {
   initialColor?: NoteDraftFields['color'];
   initialColors?: string[];
 };
+
+type OpenNoteOptions = NoteInitialColors & { source: 'save' | 'history' };
+
+function createPristineDraft(
+  selection: NoteSelection,
+  ownerId: NoteDraft['ownerId'],
+  { initialColor = null, initialColors = [] }: NoteInitialColors,
+): NoteDraft {
+  return {
+    selection: selectionSchema.parse(selection),
+    ownerId,
+    requestId: crypto.randomUUID(),
+    text: '',
+    visibility: 'private',
+    color: initialColor,
+    initialColor,
+    initialColors,
+  };
+}
 
 type UseBibleReaderNoteResult = {
   flow: Flow | null;
@@ -166,6 +186,7 @@ type UseBibleReaderNoteResult = {
   authorize: () => Promise<void>;
   cancelAuthorization: () => void;
   change: (fields: Partial<NoteDraftFields>) => void;
+  returnToComposer: (colors: NoteInitialColors) => void;
   dismiss: (intent: 'cancel' | 'discard') => void;
   save: () => Promise<void>;
 };
@@ -222,6 +243,10 @@ function consumeNoteHandoff(
   }
 }
 
+function readerToken(account: string | null) {
+  return account ? config.getOAuthAccessToken(account, 'read_notes') : null;
+}
+
 function writerToken(account: string | null) {
   return account ? config.getOAuthAccessToken(account, 'write_notes') : null;
 }
@@ -261,6 +286,8 @@ function sameSelection(left: NoteSelection, right: NoteSelection): boolean {
 
 export function useBibleReaderNote({
   reader,
+  listSelection,
+  getSavedNote,
   enabled,
   allowSignIn,
   persistHighlight = true,
@@ -269,6 +296,8 @@ export function useBibleReaderNote({
   onAuthorizationCommitted,
 }: {
   reader: RefObject<HTMLElement | null>;
+  listSelection?: NoteSelection;
+  getSavedNote: (id: string) => Note | undefined;
   enabled: boolean;
   allowSignIn: boolean;
   persistHighlight?: boolean;
@@ -305,6 +334,8 @@ export function useBibleReaderNote({
   const checkedHandoff = useRef(false);
   const latest = useRef({
     account,
+    listSelection,
+    getSavedNote,
     canAuthorize,
     oauthFailedCallbackState,
     onSaved,
@@ -314,6 +345,8 @@ export function useBibleReaderNote({
   useLayoutEffect(() => {
     latest.current = {
       account,
+      listSelection,
+      getSavedNote,
       canAuthorize,
       oauthFailedCallbackState,
       onSaved,
@@ -446,10 +479,7 @@ export function useBibleReaderNote({
     return () => globalThis.window?.removeEventListener('pageshow', onPageShow);
   }, [reader]);
 
-  function open(
-    selection: NoteSelection,
-    { source, initialColor = null, initialColors = [] }: OpenNoteOptions,
-  ) {
+  function open(selection: NoteSelection, { source, ...colors }: OpenNoteOptions) {
     if (authLoading || currentFlow.current || selection.verses.length === 0) return;
     const token = writerToken(account);
     if (!token && !canAuthorize) return;
@@ -476,16 +506,7 @@ export function useBibleReaderNote({
     setAuthorizationFailed(false);
     const draft = reusableDraft
       ? { ...retained, ownerId: retained.ownerId ?? account }
-      : {
-          selection: selectionSchema.parse(selection),
-          ownerId: account,
-          requestId: crypto.randomUUID(),
-          text: '',
-          visibility: 'private' as const,
-          color: initialColor,
-          initialColor,
-          initialColors,
-        };
+      : createPristineDraft(selection, account, colors);
     show({ phase: token ? 'compose' : 'authorize', draft });
     if (!token && account) void authorize();
   }
@@ -496,6 +517,7 @@ export function useBibleReaderNote({
       !enabled ||
       !account ||
       authLoading ||
+      !readerToken(account) ||
       (!writerToken(account) && !canAuthorize) ||
       (active && (active.phase !== 'compose' || active.draft.original?.id === note.id)) ||
       !globalThis.crypto?.randomUUID
@@ -518,6 +540,9 @@ export function useBibleReaderNote({
         ownerId: account,
         requestId: crypto.randomUUID(),
         original,
+        // After a deletion the composer can target a wider passage than the
+        // Reader selection we still need to clear on save or sign-out.
+        composerSelection: active?.draft.selection,
         text,
         visibility,
         color,
@@ -603,7 +628,7 @@ export function useBibleReaderNote({
     if (active?.phase === 'compose') {
       const draft = { ...active.draft, ...fields };
       if (fields.color !== undefined) draft.colorChanged = true;
-      show({ ...active, draft });
+      show({ ...active, draft, focusNoteId: undefined });
     }
   }
 
@@ -616,6 +641,7 @@ export function useBibleReaderNote({
     if (
       !enabled ||
       !account ||
+      !readerToken(account) ||
       authLoading ||
       deleting.current ||
       (active && active.phase !== 'compose')
@@ -626,10 +652,21 @@ export function useBibleReaderNote({
     const revision = accountRevision;
     const isSameAccount = () =>
       lastAccountRevision.current === revision && latest.current.account === account;
-    const isCurrent = () => currentFlow.current === active && isSameAccount();
+    // List deletes have no draft. A late denial must still belong to the open list.
+    const isCurrent = () =>
+      currentFlow.current === active &&
+      latest.current.listSelection === listSelection &&
+      isSameAccount();
     function requestAuthorization(): DeleteNoteOutcome {
-      if (!latest.current.canAuthorize || !isCurrent()) return 'failed';
-      if (!active) edit(note, selection, source);
+      // A delayed denial can arrive after this account lost access to the saved text.
+      if (!latest.current.canAuthorize || !isCurrent() || !readerToken(account)) return 'failed';
+      // Only a list delete needs to build a draft. A delayed storage event
+      // can clear the notes cache while the current draft is still valid.
+      if (!active) {
+        const currentNote = latest.current.getSavedNote(note.id);
+        if (!currentNote) return 'failed';
+        edit(currentNote, selection, source);
+      }
       const pending = currentFlow.current;
       if (!pending) return 'failed';
       // OAuth can remount the Reader. Restore the composer, then require a fresh confirmation.
@@ -638,6 +675,20 @@ export function useBibleReaderNote({
       return 'dismiss';
     }
     if (!token) return requestAuthorization();
+    const grantId = config.oauthGrantId;
+    // Also remember temporary access loss, even if the same grant is restored.
+    let accessLost = false;
+    const unsubscribe = config.subscribeToAuthSessionChanges((change) => {
+      const lostGrantId = change?.notesAccessLostGrantId;
+      const differentGrant =
+        grantId !== null && lostGrantId !== undefined && lostGrantId !== grantId;
+      if (
+        (change?.notesAccessLostFor === account && !differentGrant) ||
+        change?.notesAccessLostFor === null ||
+        !writerToken(account)
+      )
+        accessLost = true;
+    });
     deleting.current = true;
     try {
       await deleteNote(note.id, token);
@@ -664,10 +715,31 @@ export function useBibleReaderNote({
       return 'dismiss';
     } catch (error) {
       const status = getHttpStatus(error);
-      return status === 401 || status === 403 ? requestAuthorization() : 'failed';
+      if (status !== 401 && status !== 403) return 'failed';
+      const currentToken = writerToken(account);
+      if (accessLost || config.oauthGrantId !== grantId || !currentToken) return 'dismiss';
+      // A routine refresh keeps the grant. Let the reader retry with the new token.
+      if (currentToken !== token) return 'failed';
+      return requestAuthorization();
     } finally {
+      unsubscribe();
       deleting.current = false;
     }
+  }
+
+  function returnToComposer(colors: NoteInitialColors) {
+    const active = currentFlow.current;
+    if (active?.phase !== 'compose' || !active.draft.original) return;
+    const { original, ownerId, composerSelection, sourceSelection } = active.draft;
+    if (!composerSelection) return;
+    show({
+      phase: 'compose',
+      focusNoteId: original.id,
+      draft: {
+        ...createPristineDraft(composerSelection, ownerId, colors),
+        sourceSelection,
+      },
+    });
   }
 
   function dismiss(intent: 'cancel' | 'discard') {
@@ -858,6 +930,7 @@ export function useBibleReaderNote({
     authorize,
     cancelAuthorization,
     change,
+    returnToComposer,
     dismiss,
     save,
   };
