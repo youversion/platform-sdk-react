@@ -93,6 +93,7 @@ type QueuedWrite = WriteOp & { userId: string | null; grantId: string | null };
 
 type WriteResult = {
   op: QueuedWrite;
+  skipped?: boolean;
   failures: BibleReaderHighlightError[];
   failedVerses: number[];
   succeededVerses: number[];
@@ -304,9 +305,12 @@ function mayUseHighlights({
 const processWrite = fromPromise<WriteResult, HighlightWriteInput>(
   async ({ input: { services, op, authenticationEnabled } }) => {
     const svc = services.current;
-    // A preceding write can invalidate permission while this one waits in the queue.
-    if (!mayUseHighlights({ services, authenticationEnabled })) {
-      return { op, failures: [], failedVerses: op.verses, succeededVerses: [] };
+    // Storage may switch accounts before React delivers AUTH_CHANGED.
+    if (
+      svc.getHighlightGrant().userId !== op.userId ||
+      !mayUseHighlights({ services, authenticationEnabled })
+    ) {
+      return { op, skipped: true, failures: [], failedVerses: op.verses, succeededVerses: [] };
     }
     const failures: BibleReaderHighlightError[] = [];
     const failedVerses: number[] = [];
@@ -652,6 +656,8 @@ export const bibleReaderHighlightsMachine = setup({
       const statuses = failures.map((failure) => getHttpStatus(failure.cause));
       const forbidden = statuses.includes(403);
       const unauthorized = statuses.includes(401);
+      const stopQueue =
+        !context.authenticationEnabled && (unauthorized || forbidden) && context.queue[0] === op;
 
       // Ownership must come from the context BEFORE the assign below runs —
       // the assign releases this op's claims, so a later read would always
@@ -672,14 +678,24 @@ export const bibleReaderHighlightsMachine = setup({
             writeIntent.delete(verse);
           }
         }
-        for (const verse of failedVerses) {
-          if (current.writeIntent.get(verse) === op.token) {
-            if (verse in overlay) delete overlay[verse];
+        function rollback(verses: number[], token: WriteIntentToken) {
+          for (const verse of verses) {
+            if (writeIntent.get(verse) !== token) continue;
+            delete overlay[verse];
             writeIntent.delete(verse);
           }
         }
+        rollback(failedVerses, op.token);
+        if (stopQueue) {
+          // Drop only work already waiting behind the rejected request. A later
+          // user action can try again with the host's refreshed session.
+          for (const queued of current.queue.slice(1)) rollback(queued.verses, queued.token);
+          return { overlay, reconcile, writeIntent, queue: [] };
+        }
         return { overlay, reconcile, writeIntent };
       });
+
+      if (settled.skipped) return;
 
       // Reconcile once per settled batch. A Reader without an auth flow can
       // only refresh while it still has permission.
@@ -694,8 +710,8 @@ export const bibleReaderHighlightsMachine = setup({
 
       enqueue(() => logWriteFailures(failures, op.color));
 
-      // A 401 can mean token expiry. Preserve the grant when this Reader
-      // cannot reauthorize. A 403 still invalidates it, even in a mixed batch.
+      // Default Readers still re-prompt on a 401, including token expiry.
+      // Without Reader auth, preserve the grant unless a 403 also occurred.
       if (forbidden || (context.authenticationEnabled && unauthorized)) {
         // Storage can change before React delivers AUTH_CHANGED. Check both
         // the queue and the persisted owner, including a same-user regrant.

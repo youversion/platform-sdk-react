@@ -15,7 +15,7 @@ Swift reference PR platform-sdk-swift#179.
 The localStorage highlight store (`youversion-platform:highlights:<versionId>`)
 is deleted outright — no migration, no signed-out fallback. Highlights are
 fetched from and written to `/v1/highlights` exclusively, through the SDK's
-authenticated session. A user with no session (or whose app lacks the
+authenticated session. By default, a user with no session (or whose app lacks the
 `highlights` permission) enters the highlight auth flow when they tap a color;
 their intent is stashed as a **pending highlight** (sessionStorage, ~10-minute
 expiry), never as a persisted local highlight.
@@ -25,6 +25,21 @@ The only local traces of highlight state are:
 - the pending highlight during an auth round-trip,
 - an optimistic localStorage cache of the *permission* grant (not highlight
   data), which the server can invalidate at any time via 401/403.
+
+### YPE-6897 amendment — optional Reader authentication
+
+Child-directed apps need to let a parent manage sign-in outside the Reader.
+A Reader mounted with `authenticationEnabled={false}` uses existing grants
+and never initiates authorization. An unauthorized tap does nothing. The
+SDK-managed Reader records a valid hosted-consent return without replaying
+pending highlights. [Controlled highlights](./YPE-3705-controlled-mode.md)
+remain host-owned.
+
+In this mode a 401 can indicate token expiry, so the Reader keeps the grant.
+A 403 still invalidates the matching grant. Both responses stop queued writes
+and suppress the follow-up fetch. Default Readers retain the 401/403
+reauthorization flow. Neither mode lets a late response revoke another
+account's grant or a replacement OAuth grant.
 
 ### Why
 

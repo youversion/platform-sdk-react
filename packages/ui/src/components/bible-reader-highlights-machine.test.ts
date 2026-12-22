@@ -9,7 +9,7 @@
  * with `createActor` and controlled service promises — no React.
  */
 import { createActor } from 'xstate';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   appendPendingHighlight,
   peekPendingHighlights,
@@ -76,37 +76,38 @@ function startMachine(
       userId: 'user-a',
     },
   });
+  onTestFinished(() => {
+    actor.stop();
+    vi.restoreAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
   actor.start();
   return actor;
 }
 
-afterEach(() => {
-  vi.restoreAllMocks();
-  localStorage.clear();
-  sessionStorage.clear();
-});
-
-it('drops queued highlights without refreshing after permission denial, then writes with a new grant', async () => {
-  const firstWrite = deferred();
-  let hasPermission = true;
-  const createHighlight = vi
-    .fn<HighlightServices['createHighlight']>()
-    .mockImplementation(async (data) => data)
-    .mockImplementationOnce(async () => {
-      await firstWrite.promise;
-      throw httpError(403);
+it.each([401, 403])(
+  'stops queued writes after a %i without Reader auth and accepts a later tap',
+  async (status) => {
+    const firstWrite = deferred();
+    let hasPermission = true;
+    const createHighlight = vi
+      .fn<HighlightServices['createHighlight']>()
+      .mockImplementation(async (data) => data)
+      .mockImplementationOnce(async () => {
+        await firstWrite.promise;
+        throw httpError(status);
+      });
+    const invalidateHighlightsPermission = vi.fn(() => {
+      hasPermission = false;
     });
-  const invalidateHighlightsPermission = vi.fn(() => {
-    hasPermission = false;
-  });
-  const { ref, refetch } = makeServices({
-    createHighlight,
-    hasHighlightsPermission: () => hasPermission,
-    invalidateHighlightsPermission,
-  });
-  vi.spyOn(console, 'error').mockImplementation(vi.fn());
-  const actor = startMachine(ref, scopeJHN3, false);
-  try {
+    const { ref, refetch } = makeServices({
+      createHighlight,
+      hasHighlightsPermission: () => hasPermission,
+      invalidateHighlightsPermission,
+    });
+    vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    const actor = startMachine(ref, scopeJHN3, false);
     actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [1] });
     await vi.waitFor(() => expect(createHighlight).toHaveBeenCalledTimes(1));
     actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2] });
@@ -117,7 +118,7 @@ it('drops queued highlights without refreshing after permission denial, then wri
     await vi.waitFor(() =>
       expect(actor.getSnapshot().matches({ enabled: { writer: 'idle' } })).toBe(true),
     );
-    expect(invalidateHighlightsPermission).toHaveBeenCalledTimes(1);
+    expect(invalidateHighlightsPermission).toHaveBeenCalledTimes(status === 403 ? 1 : 0);
     expect(actor.getSnapshot().context.queue).toEqual([]);
     expect(createHighlight).toHaveBeenCalledTimes(1);
     expect(refetch).not.toHaveBeenCalled();
@@ -136,11 +137,8 @@ it('drops queued highlights without refreshing after permission denial, then wri
       passage_id: 'JHN.3.3',
       color: 'ffcff8',
     });
-  } finally {
-    firstWrite.resolve();
-    actor.stop();
-  }
-});
+  },
+);
 
 describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
   it('releases a verse writeIntent entry once its write settles', async () => {
@@ -156,7 +154,6 @@ describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
     const ctx = actor.getSnapshot().context;
     expect(ctx.writeIntent.has(16)).toBe(false);
     expect(ctx.reconcile.get(16)).toEqual({ op: 'apply', color: 'ffec5b' });
-    actor.stop();
   });
 
   it('does not let an old-scope write pollute the new scope after SCOPE_CHANGED', async () => {
@@ -183,7 +180,6 @@ describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
     expect(ctx.reconcile.size).toBe(0);
     expect(ctx.overlay).toEqual({});
     expect(ctx.writeIntent.size).toBe(0);
-    actor.stop();
   });
 
   it("preserves a newer write's claim when an older write settles on the same verse", async () => {
@@ -223,7 +219,6 @@ describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
     const afterB = actor.getSnapshot().context;
     expect(afterB.writeIntent.has(16)).toBe(false);
     expect(afterB.reconcile.get(16)).toEqual({ op: 'apply', color: 'b4ffc1' });
-    actor.stop();
   });
 });
 
@@ -248,7 +243,6 @@ describe('bibleReaderHighlightsMachine — pending stash on lost permission', ()
     // Verse-level ordering deterministic: first-queued (A) first.
     expect(stash[0]).toMatchObject({ verses: [1, 2, 3], color: 'ffec5b' });
     expect(stash[1]).toMatchObject({ verses: [4, 5, 6], color: 'b4ffc1' });
-    actor.stop();
   });
 
   it('keeps a sibling’s stashed intent when a later write fails with a network/5xx error', async () => {
@@ -273,7 +267,6 @@ describe('bibleReaderHighlightsMachine — pending stash on lost permission', ()
     expect(stash[0]).toMatchObject({ verses: [1, 2, 3], color: 'ffec5b' });
     // The 5xx write's verses were never stashed.
     expect(stash.some((entry) => entry.verses.includes(4))).toBe(false);
-    actor.stop();
   });
 
   it('re-applies every stashed entry after a restart with permission granted', async () => {
@@ -323,7 +316,6 @@ describe('bibleReaderHighlightsMachine — pending stash on lost permission', ()
     });
     // Pending consumed once resumed.
     expect(readPendingHighlights()).toEqual([]);
-    actor.stop();
   });
 });
 
@@ -359,7 +351,6 @@ describe('bibleReaderHighlightsMachine — account change', () => {
     const ctx = actor.getSnapshot().context;
     expect(ctx.overlay).toEqual({});
     expect(ctx.reconcile.size).toBe(0);
-    actor.stop();
   });
 
   it('preserves the new account’s grant and queued write when a previous write returns 401', async () => {
@@ -384,6 +375,7 @@ describe('bibleReaderHighlightsMachine — account change', () => {
       userId: 'user-b',
     });
 
+    ref.current.getHighlightGrant = () => ({ userId: 'user-b', grantId: 'grant-b' });
     actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [17] });
 
     // User A's write settles with a 401 under user B's session. The disowned
@@ -396,7 +388,6 @@ describe('bibleReaderHighlightsMachine — account change', () => {
     expect(ref.current.invalidateHighlightsPermission).not.toHaveBeenCalled();
     expect(peekPendingHighlights()).toEqual([]);
     expect(actor.getSnapshot().matches({ enabled: { flow: 'permissionDialog' } })).toBe(false);
-    actor.stop();
   });
 
   it('keeps the overlay when AUTH_CHANGED repeats the same account', async () => {
@@ -417,6 +408,5 @@ describe('bibleReaderHighlightsMachine — account change', () => {
       userId: 'user-a',
     });
     expect(actor.getSnapshot().context.overlay).toEqual({ 16: 'ffec5b' });
-    actor.stop();
   });
 });

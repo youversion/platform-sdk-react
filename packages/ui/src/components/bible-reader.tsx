@@ -155,7 +155,9 @@ export type RootProps = BibleReaderSettingsProps & {
    * Authorization already started by the previous Reader can still complete.
    */
   authenticationEnabled?: boolean;
+  /** Called by the account menu. The Reader never calls this when authentication is disabled. */
   onSignInPress?: () => void;
+  /** Called by the account menu. The Reader never calls this when authentication is disabled. */
   onSignOutPress?: () => void;
   /**
    * Called on Copy with the selection payload. When provided, suppresses the

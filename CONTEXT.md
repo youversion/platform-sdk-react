@@ -204,10 +204,15 @@ _Avoid_: app message, integrator message (informal); `signIn.appMessage`
 ## Highlight auth flow
 
 The flow (YPE-1034) that turns a color tap into an applied highlight when the
-reader is not yet authorized. A tap forks: authorized writes optimistically;
+reader is not yet authorized. By default, a tap forks: authorized writes optimistically;
 signed out opens the sign-in dialog; signed in without the **highlights
 permission** opens the just-in-time permission dialog. Consent routes through
 a full-page data-exchange redirect and resumes on return.
+
+A Reader mounted with `authenticationEnabled={false}` never starts this flow.
+It hides server highlights and their verse actions without an existing grant.
+It can record completed consent without replaying the pending highlight.
+Controlled highlights remain host-owned.
 
 ## Pending highlight
 

@@ -59,7 +59,9 @@ account menu, sign-in prompts, and permission prompts. Users can still read,
 navigate, copy, and share verses. The setting defaults to `true` and is read
 once when the Reader mounts. To change the policy, remount `BibleReader.Root`
 with a different `key`. An authorization flow started by the previous Reader
-can still complete after remounting.
+can still complete after remounting. A Reader with authentication disabled
+does not restore a pending note or replay a pending highlight. It never calls
+`onSignInPress` or `onSignOutPress`.
 
 ```tsx
 <BibleReader.Root authenticationEnabled={false} defaultVersionId={3034}>
@@ -68,13 +70,16 @@ can still complete after remounting.
 </BibleReader.Root>
 ```
 
-With authentication disabled, the Reader needs a signed-in user with a saved
-`highlights` grant to fetch and display server highlights or show the highlight
-colors in verse actions. Save requires an existing `write_notes` grant. A failed
-highlight write never opens a prompt or redirects. A 401 rolls back the failed
-change and keeps existing highlights visible. The host may need to refresh
-the session before trying again. A 403 clears the current grant and hides
-server highlights until access is restored.
+With authentication disabled, the Reader hides server highlights and their
+verse-action colors unless the signed-in user has a saved `highlights` grant.
+It hides Save without `write_notes`. If access is lost during a note or
+highlight write, the Reader does not prompt or redirect.
+
+If a highlight write returns 401 or 403, the Reader rolls back the failed
+change and discards queued writes without fetching highlights again. A 401
+keeps the grant and existing highlights visible. The host may need to refresh
+the session before the user tries again. A 403 clears the matching grant and
+hides server highlights until access is restored.
 
 If your app manages sign-in, passing `userInfo` to `YouVersionAuthProvider`
 alone does not populate the permission cache. Before mounting the Reader,

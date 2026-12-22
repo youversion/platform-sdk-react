@@ -13,7 +13,7 @@ to explore it interactively.
 ## States and events
 
 - **`booting`** → routes to `disabled` or `enabled` from the initial input.
-- **`disabled`** — the flag is off **or** no auth provider is mounted. Fully
+- **`disabled`** — host-controlled highlights, the flag is off, or no auth provider is mounted. Fully
   inert: no fetch, no writes, no dialogs. A color tap resolves to `noop`
   (including empty selection and non-palette apply colors — apply stays
   palette-only; see YPE-4494).
@@ -28,7 +28,12 @@ to explore it interactively.
     processing one queued operation at a time so a DELETE can never overtake an
     in-flight POST for the same verse.
 
-`TAP_COLOR` forks in `flow`: authorized palette color (`applied`) → optimistic
+The machine can be `enabled` even when `authenticationEnabled={false}`.
+In that case `resuming` records completed consent and goes straight to `idle`.
+A signed-in user with the grant can still write. Other taps return `noop`
+without stashing or opening a dialog.
+
+With Reader authentication enabled, `TAP_COLOR` forks in `flow`: authorized palette color (`applied`) → optimistic
 write; signed out → `signInDialog`; signed in without the permission →
 `permissionDialog`. Non-palette colors, empty verse selection, and invalid hex
 resolve to `noop` at the machine boundary (YPE-4494).
@@ -40,7 +45,21 @@ action commits its own authorization handoff. In the enabled flow it returns to
 `idle`; the global handler also clears the stash when the flow is disabled.
 The Notes handoff must be persisted successfully before this event is sent.
 
-The stash is a **list**, not a single slot: a fresh tap replaces it, but a queued
+### Write ownership and recovery
+
+The writer checks the stored account before dispatch. An account change
+clears its queue. A late response can only dequeue its own operation and
+can only invalidate the matching account and OAuth grant.
+
+With Reader authentication disabled, a 401 or 403 rolls back failed and queued
+changes without a follow-up fetch. A 401 preserves the grant, while a 403
+removes it. A later tap can start a fresh write when authorized.
+
+By default, a 401 or 403 invalidates the matching grant. Only an apply that
+still owns a verse raises `PERMISSION_LOST`. A remove never prompts.
+A 401 from token expiry still follows the default permission flow.
+
+The default flow uses a **list** of pending highlights: a fresh tap replaces it, but a queued
 optimistic write that loses permission (401/403) _appends_ its intent with
 verse-level last-wins. Two writes queued in different colors can each 401, and
 both intents must survive the re-grant — a single slot would let the second
@@ -68,17 +87,18 @@ stateDiagram-v2
     --
     state flow {
       [*] --> resuming
-      resuming --> idle: no pending
-      resuming --> awaitingAuth: pending & not authed
-      resuming --> idle: pending & authed & permission / applyPending
-      resuming --> permissionDialog: pending & authed & no permission
+      resuming --> idle: Reader auth off or no pending
+      resuming --> awaitingAuth: auth on & pending & not authed
+      resuming --> idle: auth on & pending & authed & permission / applyPending
+      resuming --> permissionDialog: auth on & pending & authed & no permission
 
       awaitingAuth --> idle: authed & permission / applyPending
       awaitingAuth --> permissionDialog: authed & no permission
 
       idle --> idle: TAP_COLOR authorized / optimistic write
-      idle --> signInDialog: TAP_COLOR signed out / stash pending
-      idle --> permissionDialog: TAP_COLOR no permission / stash pending
+      idle --> idle: TAP_COLOR unauthorized & auth off / noop
+      idle --> signInDialog: TAP_COLOR auth on & signed out / stash pending
+      idle --> permissionDialog: TAP_COLOR auth on & no permission / stash pending
 
       signInDialog --> idle: CONFIRM_SIGN_IN / start sign-in redirect
       signInDialog --> idle: DECLINE_SIGN_IN / clear pending, keep selection
@@ -86,13 +106,13 @@ stateDiagram-v2
       permissionDialog --> idle: CONFIRM_PERMISSION / start data-exchange
       permissionDialog --> idle: CANCEL_PERMISSION / clear pending, keep selection
 
-      idle --> permissionDialog: PERMISSION_LOST (401/403 on write)
+      idle --> permissionDialog: PERMISSION_LOST (auth on, owned apply, matching grant)
     }
     --
     state writer {
       [*] --> w_idle
       w_idle --> writing: queue has work
-      writing --> checkQueue: processWrite done / settle + shift
+      writing --> checkQueue: settle / shift matching head or discard blocked queue
       checkQueue --> writing: queue has work
       checkQueue --> w_idle: queue empty
     }

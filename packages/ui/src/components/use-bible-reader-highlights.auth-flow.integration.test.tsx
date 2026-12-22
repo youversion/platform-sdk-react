@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HIGHLIGHTS_LIVE, setHighlightsLive } from '@/lib/feature-flags';
 import { readPendingHighlights, stashPendingHighlight } from '@/lib/pending-highlight';
 import { TestQueryClientProvider } from '@/test/hook-overrides';
-import { collection, deferred, mockUserInfo } from '@/test/highlights-test-utils';
+import { mockUserInfo } from '@/test/highlights-test-utils';
 import { useBibleReaderHighlights } from './use-bible-reader-highlights';
 
 let signedIn = false;
@@ -356,67 +356,6 @@ describe('highlight auth flow — write failure routing', () => {
   beforeEach(() => {
     signedIn = true;
     YouVersionPlatformConfiguration.saveGrantedPermissions(['highlights']);
-  });
-
-  it('keeps existing highlights and the grant after a 401 without Reader authentication', async () => {
-    vi.spyOn(console, 'error').mockImplementation(vi.fn());
-    const getHighlights = vi
-      .spyOn(HighlightsClient.prototype, 'getHighlights')
-      .mockResolvedValue(
-        collection([{ version_id: 111, passage_id: 'JHN.3.16', color: 'ffec5b' }]),
-      );
-    vi.spyOn(HighlightsClient.prototype, 'createHighlight').mockRejectedValue(httpError(401));
-    const { result } = renderHook(
-      () => useBibleReaderHighlights({ ...options, authenticationEnabled: false }),
-      { wrapper: Providers },
-    );
-    await waitFor(() => expect(result.current.highlightedVerses).toEqual({ 16: 'ffec5b' }));
-    act(() => {
-      expect(result.current.apply('b4ffc1', [17])).toBe('applied');
-    });
-    await waitFor(() => expect(result.current.highlightedVerses[17]).toBeUndefined());
-    expect(YouVersionPlatformConfiguration.hasPermission('highlights')).toBe(true);
-    expect(result.current.highlightedVerses).toEqual({ 16: 'ffec5b' });
-    expect(result.current.highlightsInteractive).toBe(true);
-    expect(result.current.permissionDialogOpen).toBe(false);
-    expect(result.current.signInDialogOpen).toBe(false);
-    expect(readPendingHighlights()).toEqual([]);
-    expect(getHighlights).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([
-    { change: 'an account switch', sameAccount: false },
-    { change: 'a new OAuth grant for the same account', sameAccount: true },
-  ])('ignores a delayed 403 after $change before React updates', async ({ sameAccount }) => {
-    const config = YouVersionPlatformConfiguration;
-    const session = { userId: 'user-1', scope: 'profile' };
-    if (sameAccount) config.saveAuthData('token', null, null, session);
-    const pending = deferred<void>();
-    vi.spyOn(console, 'error').mockImplementation(vi.fn());
-    const write = vi
-      .spyOn(HighlightsClient.prototype, 'createHighlight')
-      .mockImplementation(async () => {
-        await pending.promise;
-        throw httpError(403);
-      });
-    const { result } = renderHook(() => useBibleReaderHighlights(options), {
-      wrapper: Providers,
-    });
-    act(() => {
-      result.current.apply('ffec5b', [16]);
-    });
-    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
-    if (!sameAccount) {
-      config.saveUserInfo({ id: 'user-2', name: 'Second User' });
-    } else {
-      config.saveAuthData('token', null, null, session);
-    }
-    config.saveGrantedPermissions(['highlights']);
-    await act(async () => pending.resolve());
-    await waitFor(() => expect(result.current.highlightedVerses[16]).toBeUndefined());
-    expect(config.hasPermission('highlights')).toBe(true);
-    expect(result.current.permissionDialogOpen).toBe(false);
-    expect(readPendingHighlights()).toEqual([]);
   });
 
   it('401 invalidates the permission cache, keeps pending, and re-prompts', async () => {
