@@ -4034,7 +4034,9 @@ export const ReaderAuthenticationIsFixedAtMount: Story = {
       await userEvent.click(await enabled.findByRole('button', { name: 'Sign in' }));
       const enabledOverlays = await readerOverlays(enabledRoot);
       const menu = await enabledOverlays.findByRole('dialog', { name: 'Sign in' });
-      await expect(within(menu).getByRole('button', { name: 'Sign in' })).toBeVisible();
+      await waitFor(() =>
+        expect(within(menu).getByRole('button', { name: 'Sign in' })).toBeVisible(),
+      );
       await userEvent.keyboard('{Escape}');
       await waitFor(() =>
         expect(enabledOverlays.queryByRole('dialog', { name: 'Sign in' })).toBeNull(),
