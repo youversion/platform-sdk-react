@@ -1,30 +1,30 @@
 'use client';
-
-import { useId, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
+import { useId, useState, type ReactElement, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
-import { getOwnShadowRoot, isElementFromOwnerDocument } from '@/lib/shadow-root-host';
 import { Button } from './ui/button';
 import { DialogDescription } from './ui/dialog';
 import type { AttachedNote } from './use-bible-note-indicators';
 import type { DeleteNoteOutcome } from './use-bible-reader-note';
 
-type Confirmation = { kind: 'discard' } | { kind: 'replace' | 'delete'; attachment: AttachedNote };
+export type NoteDismissAction = 'back' | 'close';
+
+export type Confirmation =
+  | { kind: 'discard'; action: NoteDismissAction }
+  | { kind: 'replace' | 'delete'; noteId: string };
 type ConfirmationStatus = 'pending' | 'failed' | null;
 
 interface NoteConfirmation {
   confirmation: Confirmation | null;
-  title: string | null;
+  copy: ReturnType<typeof confirmationCopy> | null;
   descriptionId: string;
-  contentRef: RefObject<HTMLDivElement | null>;
-  cancelRef: RefObject<HTMLButtonElement | null>;
   status: ConfirmationStatus;
   request: (next: Confirmation) => void;
   cancel: () => void;
-  confirmDelete: () => Promise<void>;
+  confirmSavedNoteAction: (onDeleted?: () => void) => Promise<void>;
 }
 
-function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind'], hasUnsavedText = false) {
+function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind'], keepsDraftText: boolean) {
   switch (kind) {
     case 'discard':
       return {
@@ -41,61 +41,41 @@ function confirmationCopy(t: typeof i18n.t, kind: Confirmation['kind'], hasUnsav
     case 'delete':
       return {
         title: t('notesDeleteTitle'),
-        message: hasUnsavedText ? t('notesDeleteMessage') : t('notesDeletePermanentMessage'),
+        message: keepsDraftText ? t('notesDeleteMessage') : t('notesDeletePermanentMessage'),
         action: t('notesDelete'),
       };
   }
 }
 
 export function useNoteConfirmation({
-  canReplace,
+  keepsDraftText,
+  onReplace,
+  savedNotes,
   onDelete,
 }: {
-  canReplace: boolean;
+  keepsDraftText: boolean;
+  onReplace?: (attachment: AttachedNote) => void;
+  savedNotes: readonly AttachedNote[];
   onDelete?: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>;
 }): NoteConfirmation {
   const { t } = useTranslation(undefined, { i18n });
   const descriptionId = useId();
-  const contentRef = useRef<HTMLDivElement>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const before = useRef<{ focus: HTMLElement | null; scrollTop: number } | null>(null);
   const [prompt, setPrompt] = useState<{
     confirmation: Confirmation;
     status: ConfirmationStatus;
   } | null>(null);
   const confirmation = prompt?.confirmation ?? null;
   const status = prompt?.status ?? null;
-  if (
-    (confirmation?.kind === 'replace' && !canReplace) ||
-    (confirmation?.kind === 'delete' && !onDelete)
-  ) {
-    setPrompt(null);
+  const savedAction = confirmation?.kind === 'discard' ? null : confirmation;
+  const targetNote = savedAction
+    ? savedNotes.find(({ note }) => note.id === savedAction.noteId)
+    : undefined;
+  if (savedAction) {
+    const handler = savedAction.kind === 'replace' ? onReplace : onDelete;
+    if (!handler || (!targetNote && status !== 'pending')) setPrompt(null);
   }
 
-  useLayoutEffect(() => {
-    const content = contentRef.current;
-    if (confirmation) {
-      if (content) content.scrollTop = 0;
-      cancelRef.current?.focus({ preventScroll: true });
-    } else if (content && before.current) {
-      content.scrollTop = before.current.scrollTop;
-      const focus = before.current.focus;
-      (focus?.isConnected ? focus : content).focus({ preventScroll: true });
-      before.current = null;
-    }
-  }, [confirmation]);
-
   function request(next: Confirmation) {
-    const content = contentRef.current;
-    if (content) {
-      const active =
-        getOwnShadowRoot(content)?.activeElement ?? content.ownerDocument.activeElement;
-      const focus =
-        isElementFromOwnerDocument(active, content, 'HTMLElement') && content.contains(active)
-          ? active
-          : null;
-      before.current = { focus, scrollTop: content.scrollTop };
-    }
     setPrompt({ confirmation: next, status: null });
   }
 
@@ -103,42 +83,49 @@ export function useNoteConfirmation({
     if (status !== 'pending') setPrompt(null);
   }
 
-  async function confirmDelete() {
-    if (confirmation?.kind !== 'delete' || !onDelete || status === 'pending') return;
-    setPrompt({ confirmation, status: 'pending' });
-    const outcome = await onDelete(confirmation.attachment);
-    setPrompt((current) => {
-      if (current?.confirmation !== confirmation) return current;
-      return outcome === 'failed' ? { confirmation, status: 'failed' } : null;
-    });
+  async function confirmSavedNoteAction(onDeleted?: () => void) {
+    if (!savedAction || !targetNote || status === 'pending') return;
+    switch (savedAction.kind) {
+      case 'replace':
+        onReplace?.(targetNote);
+        cancel();
+        return;
+      case 'delete': {
+        if (!onDelete) return;
+        setPrompt({ confirmation: savedAction, status: 'pending' });
+        const outcome = await onDelete(targetNote);
+        if (outcome === 'dismiss') onDeleted?.();
+        setPrompt((current) => {
+          if (current?.confirmation !== savedAction) return current;
+          return outcome === 'failed' ? { confirmation: savedAction, status: 'failed' } : null;
+        });
+      }
+    }
   }
 
   return {
     confirmation,
-    title: confirmation ? confirmationCopy(t, confirmation.kind).title : null,
+    copy: confirmation ? confirmationCopy(t, confirmation.kind, keepsDraftText) : null,
     descriptionId,
-    contentRef,
-    cancelRef,
     status,
     request,
     cancel,
-    confirmDelete,
+    confirmSavedNoteAction,
   };
 }
 
 export function NoteConfirmationActions({
   prompt,
-  hasUnsavedText = false,
+  cancelRef,
   onConfirm,
 }: {
   prompt: NoteConfirmation;
-  hasUnsavedText?: boolean;
+  cancelRef: RefObject<HTMLButtonElement | null>;
   onConfirm: () => void;
 }): ReactElement | null {
   const { t } = useTranslation(undefined, { i18n });
-  const { confirmation, descriptionId, cancelRef, status, cancel } = prompt;
-  if (!confirmation) return null;
-  const copy = confirmationCopy(t, confirmation.kind, hasUnsavedText);
+  const { copy, descriptionId, status, cancel } = prompt;
+  if (!copy) return null;
   return (
     <div className="yv:flex yv:flex-col yv:gap-4" aria-busy={status === 'pending'}>
       <DialogDescription
@@ -149,7 +136,7 @@ export function NoteConfirmationActions({
         {copy.message}
       </DialogDescription>
       {status === 'failed' && (
-        <p dir="auto" role="alert" className="yv:text-sm yv:text-destructive">
+        <p role="alert" dir="auto" className="yv:text-sm yv:text-destructive-label">
           {t('generic.requestErrorBody')}
         </p>
       )}

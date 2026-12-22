@@ -166,5 +166,13 @@
   "notesEdit": "Edit",
   "audio.progress": "Playback progress",
   "audio.play": "Play",
-  "audio.pause": "Pause"
+  "audio.pause": "Pause",
+  "audio.previousVerse": "Previous verse",
+  "audio.nextVerse": "Next verse",
+  "audio.playbackSpeed": "Playback speed",
+  "versionsInLanguages": "{{versions}} in {{languages}}",
+  "versionsCount_one": "{{count, number}} Version",
+  "versionsCount_other": "{{count, number}} Versions",
+  "languagesCount_one": "{{count, number}} Language",
+  "languagesCount_other": "{{count, number}} Languages"
 }

@@ -52,6 +52,33 @@ it('keeps auth writes and notifications working in a grafted DOM window', () => 
   }
 });
 
+it('identifies the previous grant when a scope change replaces it without read access', () => {
+  const dom = new JSDOM('', { url: 'https://sdk.example' });
+  vi.stubGlobal('window', dom.window);
+  const config = YouVersionPlatformConfiguration;
+  const listener = vi.fn();
+  const unsubscribe = config.subscribeToAuthSessionChanges(listener);
+  onTestFinished(() => {
+    unsubscribe();
+    vi.unstubAllGlobals();
+    dom.window.close();
+  });
+
+  const session = { userId: 'reader', accessToken: 'token', refreshToken: null };
+  dom.window.dispatchEvent(
+    new dom.window.StorageEvent('storage', {
+      key: 'youversion-auth-scope',
+      storageArea: dom.window.localStorage,
+      oldValue: JSON.stringify({ ...session, authorizationId: 'first', scope: 'read_notes' }),
+      newValue: JSON.stringify({ ...session, authorizationId: 'second', scope: 'profile' }),
+    }),
+  );
+  expect(listener).toHaveBeenCalledWith({
+    notesAccessLostFor: 'reader',
+    notesAccessLostGrantId: 'first',
+  });
+});
+
 it('preserves credentials and newer grants across stale denials, expiry, and failed revocation', async () => {
   const dom = new JSDOM('', { url: 'https://sdk.example' });
   vi.stubGlobal('window', dom.window);
@@ -123,6 +150,7 @@ it('preserves credentials and newer grants across stale denials, expiry, and fai
   expect(await notes.getNotes().catch(getHttpStatus)).toBe(403);
   expect(denied).toHaveBeenCalledWith({
     notesAccessLostFor: 'second',
+    notesAccessLostGrantId: before401?.authorizationId,
     notesRevocationFailed: true,
   });
   expect(config.getOAuthAccessToken('second', 'read_notes')).toBe('second');
@@ -250,8 +278,12 @@ it('preserves a new same-token grant when an earlier initialization refresh fail
     vi.unstubAllGlobals();
     dom.window.close();
   });
+  const firstGrant = config.oauthGrantId;
+  expect(firstGrant).not.toBeNull();
   const refresh = YouVersionAPIUsers.refreshTokenIfNeeded();
   authorize();
+  expect(config.oauthGrantId).not.toBeNull();
+  expect(config.oauthGrantId).not.toBe(firstGrant);
   pending.resolve();
   expect(await refresh).toBe(false);
   expect(config.getOAuthAccessToken('reader', 'read_notes')).toBe('access-token');

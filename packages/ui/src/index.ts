@@ -103,12 +103,15 @@ export {
   usePassage,
   useVersion,
   useVersions,
+  useVideos,
   useYVAuth,
   type UsePassageProps,
   type UsePassageResult,
   type UseVersionResult,
   type UseVersionsOptions,
   type UseVersionsResult,
+  type UseVideosOptions,
+  type UseVideosResult,
   type UseYVAuthReturn,
 } from '@youversion/platform-react-hooks';
 
