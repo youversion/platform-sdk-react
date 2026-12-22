@@ -79,7 +79,9 @@ If a highlight write returns 401 or 403, the Reader rolls back the failed
 change and discards queued writes without fetching highlights again. A 401
 keeps the grant and existing highlights visible. The host may need to refresh
 the session before the user tries again. A 403 clears the matching grant and
-hides server highlights until access is restored.
+hides server highlights in all mounted Readers with authentication disabled
+for that account. Those Readers show highlights again when the host saves a
+restored grant. No remount is needed.
 
 If your app manages sign-in, passing `userInfo` to `YouVersionAuthProvider`
 alone does not populate the permission cache. Before mounting the Reader,

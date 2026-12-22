@@ -3,7 +3,10 @@
 import { isHighlightsLive } from '@/lib/feature-flags';
 import { deriveHighlightedVerses } from '@/lib/highlight-projection';
 import { isPaletteHighlightColor, normalizeHighlightHex } from '@/lib/highlight-colors';
-import { YouVersionPlatformConfiguration, type Highlight } from '@youversion/platform-core';
+import {
+  YouVersionPlatformConfiguration as config,
+  type Highlight,
+} from '@youversion/platform-core';
 import type { BibleReaderHighlightIntent } from './bible-reader.types';
 import { READER_SIGN_IN_SCOPES } from './bible-reader-auth';
 import {
@@ -20,7 +23,7 @@ import {
   YouVersionAuthContext,
 } from '@youversion/platform-react-hooks';
 import { useActorRef, useSelector } from '@xstate/react';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 export type { BibleReaderHighlightIntent as BibleReaderHighlightIntentPayload } from './bible-reader.types';
 
@@ -210,7 +213,16 @@ export function useBibleReaderHighlights({
     startSignInForHighlights,
     startDataExchangeForHighlights,
   } = useHighlightAuthActions();
-  const canUseHighlights = authenticationEnabled || (isAuthenticated && hasHighlightsPermission());
+  const canUseHighlights = useSyncExternalStore(
+    config.subscribeToAuthSessionChanges,
+    () =>
+      authenticationEnabled ||
+      (flagOn &&
+        isAuthenticated &&
+        config.storedUserInfo?.id === userId &&
+        hasHighlightsPermission()),
+    () => authenticationEnabled,
+  );
   const live = flagOn && isAuthenticated && canUseHighlights;
 
   const scope: HighlightScope = useMemo(
@@ -251,10 +263,18 @@ export function useBibleReaderHighlights({
       else refetch();
     },
     hasHighlightsPermission,
-    getHighlightGrant: () => ({
-      userId: YouVersionPlatformConfiguration.storedUserInfo?.id ?? null,
-      grantId: YouVersionPlatformConfiguration.oauthGrantId,
-    }),
+    getHighlightGrant: () => {
+      // A host can supply the profile through React and store only its token.
+      // Never substitute that profile for a conflicting stored account.
+      const storedId = config.storedUserInfo?.id;
+      const hostId =
+        authContext?.isHostControlled !== false &&
+        config.accessToken &&
+        !config.hasMismatchedOAuthSession
+          ? userId
+          : null;
+      return { userId: storedId ?? hostId, grantId: config.oauthGrantId };
+    },
     invalidateHighlightsPermission,
     consumeDataExchangeReturn,
     startSignInForHighlights: () =>

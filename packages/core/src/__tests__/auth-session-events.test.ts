@@ -5,6 +5,7 @@ import { server } from './setup';
 import { ApiClient, getHttpStatus } from '../client';
 import { YouVersionAPIUsers } from '../Users';
 import { NotesClient } from '../notes';
+import { HighlightsClient } from '../highlights';
 import { YouVersionPlatformConfiguration } from '../YouVersionPlatformConfiguration';
 
 function deferred<T>() {
@@ -287,4 +288,69 @@ it('preserves a new same-token grant when an earlier initialization refresh fail
   pending.resolve();
   expect(await refresh).toBe(false);
   expect(config.getOAuthAccessToken('reader', 'read_notes')).toBe('access-token');
+});
+
+it('notifies grant subscribers in this document and across tabs', () => {
+  const dom = new JSDOM('', { url: 'https://sdk.example' });
+  vi.stubGlobal('window', dom.window);
+  const config = YouVersionPlatformConfiguration;
+  config.saveUserInfo({ id: 'reader' });
+  const grants: boolean[] = [];
+  const unsubscribe = config.subscribeToAuthSessionChanges(() => {
+    grants.push(config.hasPermission('highlights'));
+  });
+  onTestFinished(() => {
+    unsubscribe();
+    vi.unstubAllGlobals();
+    dom.window.close();
+  });
+
+  config.saveGrantedPermissions(['highlights']);
+  config.removeGrantedPermission('highlights');
+  config.saveGrantedPermissions(['highlights']);
+  config.clearGrantedPermissions();
+  expect(grants).toEqual([true, false, true, false]);
+
+  const storage = dom.window.localStorage;
+  const key = 'youversion-platform:granted-permissions';
+  storage.setItem(key, JSON.stringify({ userId: 'reader', permissions: ['highlights'] }));
+  dom.window.dispatchEvent(new dom.window.StorageEvent('storage', { key, storageArea: storage }));
+  expect(grants).toEqual([true, false, true, false, true]);
+});
+
+it('keeps each highlight write on the credential selected before version validation', async () => {
+  const dom = new JSDOM('', { url: 'https://sdk.example' });
+  vi.stubGlobal('window', dom.window);
+  const config = YouVersionPlatformConfiguration;
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    dom.window.close();
+  });
+  const highlights = new HighlightsClient(
+    new ApiClient({ appKey: 'fixture', apiHost: 'sdk.example' }),
+  );
+  const headers: (string | null)[] = [];
+  server.use(
+    http.post('https://sdk.example/v1/highlights', ({ request }) => {
+      headers.push(request.headers.get('authorization'));
+      return HttpResponse.json(
+        { bible_id: 111, passage_id: 'JHN.3.16', color: 'ffec5b' },
+        { status: 201 },
+      );
+    }),
+    http.delete('https://sdk.example/v1/highlights/JHN.3.17', ({ request }) => {
+      headers.push(request.headers.get('authorization'));
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  config.saveAuthData('original', null, null);
+  const create = highlights.createHighlight({
+    version_id: 111,
+    passage_id: 'JHN.3.16',
+    color: 'ffec5b',
+  });
+  const remove = highlights.deleteHighlight('JHN.3.17', { version_id: 111 });
+  config.saveAuthData('replacement', null, null);
+  await Promise.all([create, remove]);
+  expect(headers).toEqual(['Bearer original', 'Bearer original']);
 });

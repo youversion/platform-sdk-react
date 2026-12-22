@@ -89,10 +89,11 @@ type WriteOp = {
   paint: boolean;
 };
 
-type QueuedWrite = WriteOp & { userId: string | null; grantId: string | null };
+type QueuedWrite = WriteOp & { userId: string | null };
 
 type WriteResult = {
   op: QueuedWrite;
+  grantId: string | null;
   skipped?: boolean;
   failures: BibleReaderHighlightError[];
   failedVerses: number[];
@@ -305,12 +306,18 @@ function mayUseHighlights({
 const processWrite = fromPromise<WriteResult, HighlightWriteInput>(
   async ({ input: { services, op, authenticationEnabled } }) => {
     const svc = services.current;
+    // Keep the initiating account, but use the grant active at dispatch.
+    const { userId, grantId } = svc.getHighlightGrant();
     // Storage may switch accounts before React delivers AUTH_CHANGED.
-    if (
-      svc.getHighlightGrant().userId !== op.userId ||
-      !mayUseHighlights({ services, authenticationEnabled })
-    ) {
-      return { op, skipped: true, failures: [], failedVerses: op.verses, succeededVerses: [] };
+    if (userId !== op.userId || !mayUseHighlights({ services, authenticationEnabled })) {
+      return {
+        op,
+        grantId,
+        skipped: true,
+        failures: [],
+        failedVerses: op.verses,
+        succeededVerses: [],
+      };
     }
     const failures: BibleReaderHighlightError[] = [];
     const failedVerses: number[] = [];
@@ -369,7 +376,7 @@ const processWrite = fromPromise<WriteResult, HighlightWriteInput>(
       });
     }
 
-    return { op, failures, failedVerses, succeededVerses };
+    return { op, grantId, failures, failedVerses, succeededVerses };
   },
 );
 
@@ -626,8 +633,7 @@ export const bibleReaderHighlightsMachine = setup({
 
     enqueueOp: assign(({ context, event }) => {
       if (event.type !== 'ENQUEUE') return {};
-      const { grantId } = context.services.current.getHighlightGrant();
-      const op = { ...event.op, userId: context.userId, grantId };
+      const op = { ...event.op, userId: context.userId };
       return { queue: [...context.queue, op] };
     }),
 
@@ -716,7 +722,11 @@ export const bibleReaderHighlightsMachine = setup({
         // Storage can change before React delivers AUTH_CHANGED. Check both
         // the queue and the persisted owner, including a same-user regrant.
         const grant = context.services.current.getHighlightGrant();
-        if (context.queue[0] !== op || grant.userId !== op.userId || grant.grantId !== op.grantId)
+        if (
+          context.queue[0] !== op ||
+          grant.userId !== op.userId ||
+          grant.grantId !== settled.grantId
+        )
           return;
         enqueue(({ context: current }) =>
           current.services.current.invalidateHighlightsPermission(),

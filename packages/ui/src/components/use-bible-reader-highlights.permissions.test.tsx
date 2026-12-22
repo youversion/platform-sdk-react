@@ -12,19 +12,8 @@ function httpError(status: number) {
   return Object.assign(new Error('Highlight write rejected'), { status });
 }
 
-function setup({ authenticationEnabled = true, granted = true } = {}) {
-  onTestFinished(() => {
-    vi.restoreAllMocks();
-    localStorage.clear();
-    sessionStorage.clear();
-  });
-  config.saveUserInfo({ id: mockUserInfo.userId, name: 'Test User' });
-  if (granted) config.saveGrantedPermissions(['highlights']);
-  vi.spyOn(console, 'error').mockImplementation(vi.fn());
-  const read = vi
-    .spyOn(HighlightsClient.prototype, 'getHighlights')
-    .mockResolvedValue(collection([{ version_id: 111, passage_id: 'JHN.3.16', color: 'ffec5b' }]));
-  const { result } = renderHook(
+function mountReader(authenticationEnabled: boolean) {
+  return renderHook(
     () =>
       useBibleReaderHighlights({
         authenticationEnabled,
@@ -33,9 +22,91 @@ function setup({ authenticationEnabled = true, granted = true } = {}) {
         chapter: '3',
       }),
     { wrapper: Providers },
-  );
-  return { result, read };
+  ).result;
 }
+
+function setup({ authenticationEnabled = true, granted = true, storedProfile = true } = {}) {
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+  if (storedProfile) config.saveUserInfo({ id: mockUserInfo.userId, name: 'Test User' });
+  else config.saveAuthData('host-token', null, null);
+  if (granted) config.saveGrantedPermissions(['highlights']);
+  vi.spyOn(console, 'error').mockImplementation(vi.fn());
+  const read = vi
+    .spyOn(HighlightsClient.prototype, 'getHighlights')
+    .mockResolvedValue(collection([{ version_id: 111, passage_id: 'JHN.3.16', color: 'ffec5b' }]));
+  return { result: mountReader(authenticationEnabled), read };
+}
+
+it('removes a server highlight for a host-provided account without a stored profile', async () => {
+  const { result } = setup({ storedProfile: false, granted: false });
+  const remove = vi
+    .spyOn(HighlightsClient.prototype, 'deleteHighlight')
+    .mockResolvedValue(undefined);
+  await waitFor(() => expect(result.current.highlightedVerses[16]).toBe('ffec5b'));
+  expect(config.storedUserInfo).toBeNull();
+  await act(async () => {
+    result.current.remove('ffec5b', [16]);
+  });
+  expect(remove).toHaveBeenCalledWith('JHN.3.16', { version_id: 111 });
+  expect(result.current.highlightedVerses).toEqual({});
+});
+
+it('handles a queued write denial against the grant active when it started', async () => {
+  const { result } = setup();
+  const session = { userId: 'user-1', scope: 'profile' };
+  config.saveAuthData('original', null, null, session);
+  const firstGrant = config.oauthGrantId;
+  const first = deferred<void>();
+  const write = vi
+    .spyOn(HighlightsClient.prototype, 'createHighlight')
+    .mockImplementationOnce(async (data) => {
+      await first.promise;
+      return data;
+    })
+    .mockRejectedValueOnce(httpError(403));
+  act(() => {
+    result.current.apply('ffec5b', [1]);
+    result.current.apply('b4ffc1', [2]);
+  });
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+  config.saveAuthData('replacement', null, null, session);
+  expect(config.oauthGrantId).not.toBe(firstGrant);
+  await act(async () => first.resolve());
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+  expect(config.hasPermission('highlights')).toBe(false);
+  expect(result.current.permissionDialogOpen).toBe(true);
+  expect(readPendingHighlights().map((entry) => entry.verses)).toEqual([[2]]);
+});
+
+it('updates both mounted Readers when a highlight grant is denied and restored', async () => {
+  const { result: first } = setup({ authenticationEnabled: false });
+  const second = mountReader(false);
+  const write = vi
+    .spyOn(HighlightsClient.prototype, 'createHighlight')
+    .mockRejectedValue(httpError(403));
+  for (const reader of [first, second]) {
+    await waitFor(() => expect(reader.current.highlightedVerses[16]).toBe('ffec5b'));
+  }
+  await act(async () => {
+    first.current.apply('b4ffc1', [17]);
+  });
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(config.hasPermission('highlights')).toBe(false);
+  for (const reader of [first, second]) {
+    expect(reader.current.highlightedVerses).toEqual({});
+    expect(reader.current.highlightsInteractive).toBe(false);
+    expect(reader.current.permissionDialogOpen).toBe(false);
+  }
+  act(() => config.saveGrantedPermissions(['highlights']));
+  for (const reader of [first, second]) {
+    await waitFor(() => expect(reader.current.highlightedVerses[16]).toBe('ffec5b'));
+    expect(reader.current.highlightsInteractive).toBe(true);
+  }
+});
 
 it('ignores a color tap without a grant when Reader authentication is disabled', () => {
   const { result, read } = setup({ authenticationEnabled: false, granted: false });

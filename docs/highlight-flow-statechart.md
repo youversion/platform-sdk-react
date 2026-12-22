@@ -47,9 +47,13 @@ The Notes handoff must be persisted successfully before this event is sent.
 
 ### Write ownership and recovery
 
-The writer checks the stored account before dispatch. An account change
-clears its queue. A late response can only dequeue its own operation and
-can only invalidate the matching account and OAuth grant.
+Each queued write keeps the account that initiated it. At dispatch the writer
+checks the stored account and captures the current OAuth grant. A host that
+supplies a profile and token without storing a profile can still remove
+highlights. A conflicting stored account blocks the write.
+
+An account change clears the queue. A late response can only dequeue its own
+operation and invalidate the grant used to send it.
 
 With Reader authentication disabled, a 401 or 403 rolls back failed and queued
 changes without a follow-up fetch. A 401 preserves the grant, while a 403

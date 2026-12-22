@@ -262,7 +262,7 @@ export class YouVersionPlatformConfiguration {
   }
 
   /**
-   * Subscribes to SDK credential or profile writes in this document and auth
+   * Subscribes to SDK credential, profile or permission writes in this document and auth
    * storage changes from other documents. Re-read the current session in the
    * callback, which receives only the affected account on a historical Notes grant loss.
    * Current eligibility must still be read from storage; queued events can describe an earlier loss.
@@ -274,6 +274,14 @@ export class YouVersionPlatformConfiguration {
   ): () => void {
     const browser = globalThis.window;
     const onStorage = (event: StorageEvent) => {
+      // Permission changes refresh subscribers without resetting OAuth callback state.
+      if (
+        event.key === YouVersionPlatformConfiguration.grantedPermissionsKey &&
+        event.storageArea === getLocalStorage()
+      ) {
+        listener();
+        return;
+      }
       if (YouVersionPlatformConfiguration.isAuthSessionEvent(event)) {
         if (event.key === null) {
           listener({ notesAccessLostFor: null });
@@ -393,11 +401,10 @@ export class YouVersionPlatformConfiguration {
   }
 
   private static writeStoredGrants(userId: string, permissions: string[]): void {
-    setStorageItem(
-      getLocalStorage(),
-      this.grantedPermissionsKey,
-      JSON.stringify({ userId, permissions }),
-    );
+    const storage = getLocalStorage();
+    const next = JSON.stringify({ userId, permissions });
+    if (storage?.getItem(this.grantedPermissionsKey) === next) return;
+    if (setStorageItem(storage, this.grantedPermissionsKey, next)) notifyAuthSessionChanged();
   }
 
   public static get grantedPermissions(): string[] {
@@ -429,7 +436,10 @@ export class YouVersionPlatformConfiguration {
   }
 
   public static clearGrantedPermissions(): void {
-    removeStorageItem(getLocalStorage(), this.grantedPermissionsKey);
+    const storage = getLocalStorage();
+    if (!storage?.getItem(this.grantedPermissionsKey)) return;
+    removeStorageItem(storage, this.grantedPermissionsKey);
+    if (storage.getItem(this.grantedPermissionsKey) === null) notifyAuthSessionChanged();
   }
 
   /**
