@@ -12,11 +12,20 @@ export interface ProfileAvatarProps extends React.ComponentProps<typeof Avatar> 
   src?: string | null;
 }
 
-/** "Cam Anderson" → "CA", "Cher" → "C". Names always include first (and usually last). */
+let initialSegmenter: Intl.Segmenter | undefined;
+
+function getInitial(word = ''): string {
+  if (!word) return '';
+  if (Intl.Segmenter === undefined) return Array.from(word)[0] ?? '';
+  initialSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  return initialSegmenter.segment(word).containing(0)?.segment ?? '';
+}
+
+/** "Cam Anderson" → "CA", "Cher" → "C". */
 function getInitials(name?: string | null): string {
   const words = name?.trim().split(/\s+/) ?? [];
-  const first = words[0]?.charAt(0) ?? '';
-  const last = words.length > 1 ? (words[words.length - 1]?.charAt(0) ?? '') : '';
+  const first = getInitial(words[0]);
+  const last = words.length > 1 ? getInitial(words[words.length - 1]) : '';
   return (first + last).toUpperCase();
 }
 
