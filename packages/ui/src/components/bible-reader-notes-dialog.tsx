@@ -1,10 +1,11 @@
 'use client';
-import { useId, useState, type ReactElement } from 'react';
+import { useId, useState, type PointerEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { BookmarkIcon } from './icons/bookmark';
 import { ChevronBackwardIcon } from './icons/chevron-backward';
 import { XIcon } from './icons/x';
+import { isElementFromOwnerDocument } from '@/lib/shadow-root-host';
 import { cn } from '@/lib/utils';
 import {
   NoteConfirmationActions,
@@ -43,6 +44,15 @@ type NotesDialogProps = {
   bookName: string;
   controlledColors?: NoteFormProps['controlledColors'];
 };
+
+// Touch browsers can defer :active until release. Use the implicit touch
+// capture for feedback only, leaving activation and scrolling to the browser.
+function updateTouchPress(event: PointerEvent<HTMLDivElement>) {
+  if (event.pointerType !== 'touch' || !event.isPrimary) return;
+  if (!isElementFromOwnerDocument(event.target, event.currentTarget, 'Element')) return;
+  const control = event.target.closest('button, [data-yv-editable-note]');
+  control?.toggleAttribute('data-yv-touch-pressed', event.type === 'pointerdown');
+}
 
 function EmptySavedNotes({ status }: { status: 'loading' | 'unavailable' }) {
   const { t } = useTranslation(undefined, { i18n });
@@ -177,6 +187,7 @@ export function BibleReaderNotesDialog({
   const focus = useNoteDialogFocus({
     view,
     requestId: draft?.requestId,
+    saveFailed: view !== 'savedNotes' && dialog.failed,
     focusNoteId,
     savedNotesStatus,
     confirming: !!confirmation,
@@ -233,6 +244,9 @@ export function BibleReaderNotesDialog({
       <DialogContent
         ref={contentRef}
         scrollable
+        onPointerDown={updateTouchPress}
+        onPointerUp={updateTouchPress}
+        onPointerCancel={updateTouchPress}
         style={emptyListStatus === 'loading' ? { blockSize: listHeight } : undefined}
         theme={theme}
         restoreFocusTarget={restoreFocusTarget}
@@ -244,7 +258,7 @@ export function BibleReaderNotesDialog({
         onBlurCapture={cancelPendingFocus}
         onInputCapture={cancelPendingFocus}
         className={cn(
-          'yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:rounded-[24px] yv:overflow-y-auto',
+          'yv:reader-notes yv:box-border yv:rounded-[24px] yv:overflow-y-auto',
           view === 'edit' && !confirmation && 'yv:@container yv:bg-muted',
         )}
       >
@@ -294,7 +308,13 @@ export function BibleReaderNotesDialog({
             />
           </div>
         )}
-        <NoteConfirmationActions cancelRef={focus.cancelRef} prompt={prompt} onConfirm={confirm} />
+        <NoteConfirmationActions
+          bookName={bookName}
+          chapter={chapter}
+          cancelRef={focus.cancelRef}
+          prompt={prompt}
+          onConfirm={confirm}
+        />
       </DialogContent>
     </Dialog>
   );
