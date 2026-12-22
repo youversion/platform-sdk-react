@@ -2,7 +2,7 @@ import * as z from 'zod/mini';
 import { object } from './object';
 
 /** BCP 47 tag limited to language or language+script (e.g., "en", "zh-Hans"). */
-export const BCP47_LANGUAGE_TAG_REGEX = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?$/;
+const BCP47_LANGUAGE_TAG_REGEX = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?$/;
 
 /** Input validation for a caller-supplied language identifier. */
 export const LanguageIdSchema = z
@@ -16,7 +16,7 @@ export const LanguageIdSchema = z
     ),
   );
 
-export const LanguageSchema = object({
+const LanguageSchema = object({
   /** BCP 47 language identifier (e.g., "en") */
   id: z
     .string()

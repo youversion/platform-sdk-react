@@ -16,7 +16,7 @@ export const VideoPageFields = {
 };
 
 /** A playable video or audio source. */
-export const VideoPlaybackSourceSchema = object({
+const VideoPlaybackSourceSchema = object({
   /**
    * URL for the playable video or audio source.
    *
@@ -33,7 +33,7 @@ export const VideoPlaybackSourceSchema = object({
 export type VideoPlaybackSource = Readonly<z.infer<typeof VideoPlaybackSourceSchema>>;
 
 /** A thumbnail image for a video. */
-export const VideoThumbnailSchema = object({
+const VideoThumbnailSchema = object({
   /** URL for the thumbnail image. */
   url: z.optional(z.nullable(z.string())),
   /** Thumbnail width in pixels. */

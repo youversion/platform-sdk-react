@@ -13,7 +13,7 @@ export const mockLockmanOrganization: Organization = {
   address: null,
 };
 
-export const mockBiblicaOrganization: Organization = {
+const mockBiblicaOrganization: Organization = {
   id: '05a9aa40-37b6-4e34-b9f1-a443fa4b1fff',
   parent_organization_id: null,
   name: 'Biblica',

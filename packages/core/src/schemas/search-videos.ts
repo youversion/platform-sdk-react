@@ -17,9 +17,7 @@ export const SearchVideosWireSchema = object({
   next_page_token: z.optional(z.nullable(z.string())),
 });
 
-export type SearchVideosWire = z.infer<typeof SearchVideosWireSchema>;
-
-export const SearchVideosResponseSchema = object({
+const SearchVideosResponseSchema = object({
   videos: z.array(ContentLibraryVideoSchema),
   userIntent: z.optional(z.string()),
   didYouMean: z.array(z.string()),

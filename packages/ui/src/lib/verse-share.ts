@@ -95,7 +95,7 @@ export function buildVerseReference({
     .join(' ');
 }
 
-export type BuildVerseShareTextOptions = {
+type BuildVerseShareTextOptions = {
   verses: number[];
   textByVerse: Record<number, string>;
   bookName: string;

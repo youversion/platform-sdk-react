@@ -35,28 +35,28 @@ type BrowserMocks = {
   atob: ReturnType<typeof vi.fn>;
 };
 
-export const createMockLocation = (): MockLocation => ({
+const createMockLocation = (): MockLocation => ({
   href: '',
   search: '',
 });
 
-export const createMockHistory = (): MockHistory => ({
+const createMockHistory = (): MockHistory => ({
   replaceState: vi.fn(),
 });
 
-export const createMockWindow = (): MockWindow => ({
+const createMockWindow = (): MockWindow => ({
   location: createMockLocation(),
   history: createMockHistory(),
 });
 
-export const createMockLocalStorage = (): MockLocalStorage => ({
+const createMockLocalStorage = (): MockLocalStorage => ({
   getItem: vi.fn(),
   setItem: vi.fn(),
   removeItem: vi.fn(),
   clear: vi.fn(),
 });
 
-export const createMockCrypto = (): MockCrypto => ({
+const createMockCrypto = (): MockCrypto => ({
   getRandomValues: vi.fn(),
   randomUUID: vi.fn(() => 'test-installation-id-123'),
   subtle: {

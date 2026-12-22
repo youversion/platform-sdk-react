@@ -7,7 +7,7 @@ import type { SearchQuery, SearchVerseHit, SearchVersesResponse } from '@youvers
 
 export type NormalizedQuery = string & { readonly __normalizedQuery: unique symbol };
 
-export type VersePage = Readonly<{
+type VersePage = Readonly<{
   /** Continuation token this page answered. `null` for the first page. */
   token: string | null;
   hits: readonly SearchVerseHit[];
@@ -19,7 +19,7 @@ export type VersePage = Readonly<{
  * submitted, so the lanes are one union rather than two slices that can both
  * be on at once.
  */
-export type SearchLane =
+type SearchLane =
   | { readonly kind: 'browsing' }
   | {
       readonly kind: 'submitted';
@@ -39,7 +39,7 @@ export type SearchSession = Readonly<{
   lane: SearchLane;
 }>;
 
-export type QueriesRequest =
+type QueriesRequest =
   | { readonly kind: 'trending' }
   | { readonly kind: 'suggest'; readonly query: NormalizedQuery };
 
@@ -104,7 +104,7 @@ export function normalizeQuery(raw: string): NormalizedQuery {
   return trimmed as NormalizedQuery;
 }
 
-export type SearchSessionAction =
+type SearchSessionAction =
   | { readonly type: 'setQuery'; readonly raw: string }
   | { readonly type: 'submit' }
   | { readonly type: 'selectSuggestion'; readonly text: string }

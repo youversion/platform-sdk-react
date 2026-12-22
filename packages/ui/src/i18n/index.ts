@@ -3,7 +3,7 @@ import { initReactI18next } from 'react-i18next';
 import { getBrowserLanguages, resolveBrowserLanguage } from './detectLanguage';
 import { resources, supportedLngs } from './resources.generated';
 
-export { resources, supportedLngs };
+export { supportedLngs };
 
 const defaultNS = 'translation';
 const BRAND_NAME = 'YouVersion';
@@ -18,7 +18,7 @@ const i18n: I18nInstance = i18next.createInstance();
  *
  * Pass a BCP-47 tag (e.g. `es-MX`) when the host owns language — React Native
  * Expo WebViews often report English in `navigator` even when the device is not.
- * Omit the tag to follow the browser, matching {@link syncBrowserLanguageFromNavigator}.
+ * Omit the tag to follow the browser.
  *
  * Call from YouVersionProvider — do not rely on module-load detection, which
  * runs in Node during bundling/dep optimization and locks to fallbackLng.
@@ -36,14 +36,6 @@ export function syncSdkLanguage(languageTag?: string): Promise<string> {
     return Promise.resolve(detected);
   }
   return i18n.changeLanguage(detected).then(() => detected);
-}
-
-/**
- * Applies the user's browser language when running in a browser.
- * Call from YouVersionProvider on mount when no `locale` prop is set.
- */
-export function syncBrowserLanguageFromNavigator(): void {
-  void syncSdkLanguage().catch(() => undefined);
 }
 
 function getInitialLanguage(): string {

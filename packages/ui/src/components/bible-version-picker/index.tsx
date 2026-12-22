@@ -21,12 +21,10 @@ import {
 } from '@youversion/platform-react-hooks';
 import {
   cloneElement,
-  createContext,
   isValidElement,
   type MouseEvent,
   type ReactNode,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -40,18 +38,28 @@ import { Button } from '../ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { useInterfaceDirection } from '@/lib/direction';
 import { ShadowIsolationBoundary } from '@/lib/shadow-isolation';
+import {
+  BibleVersionPickerContext,
+  useBibleVersionPickerContext,
+  type BibleVersionPickerContextType,
+  type BibleVersionPickerContentProps,
+  type BibleVersionPickerPressData,
+  type LanguageListItem,
+  type PickerView,
+  type RecentVersion,
+} from './context';
 import { LanguageBackButton, LanguagePanel, LanguageSearchButton } from './language-panel';
 import { VersionList } from './version-list';
 
+export type {
+  BibleLanguagePickerContentProps,
+  BibleVersionPickerContentProps,
+  BibleVersionPickerPressData,
+} from './context';
 export { BibleLanguagePickerContent } from './language-panel';
 
 export const RECENT_VERSIONS_KEY = 'youversion-platform:picker:recent-versions';
 const MAX_RECENT_VERSIONS = 3;
-
-export type RecentVersion = Pick<
-  BibleVersion,
-  'id' | 'title' | 'localized_abbreviation' | 'abbreviation' | 'organization_id'
->;
 
 type TriggerElementProps = React.HTMLAttributes<HTMLButtonElement> & {
   'data-yv-sdk'?: boolean;
@@ -104,10 +112,6 @@ function saveRecentVersions(versions: RecentVersion[]): void {
   setStorageItem(getLocalStorage(), RECENT_VERSIONS_KEY, JSON.stringify(versions));
 }
 
-export type LanguageListItem = Pick<Language, 'id' | 'display_names'> & {
-  language?: string;
-};
-
 function filterLanguagesBySearch(languages: LanguageListItem[], query: string): LanguageListItem[] {
   const trimmedQuery = query.trim().toLowerCase();
   if (!trimmedQuery) return languages;
@@ -122,51 +126,6 @@ function filterLanguagesBySearch(languages: LanguageListItem[], query: string): 
   });
 }
 
-export type PickerView = 'versions' | 'languages' | 'languageSearch';
-
-type BibleVersionPickerContextType = {
-  versionId: number;
-  setVersionId: (versionId: number) => void;
-  background: 'light' | 'dark';
-  side: 'top' | 'right' | 'bottom' | 'left';
-  languages: Pick<Language, 'id' | 'display_names' | 'speaking_population'>[];
-  totalLanguages: number;
-  totalVersions: number;
-  selectedLanguageId: string;
-  setSelectedLanguageId: (id: string) => void;
-  searchQuery: string;
-  setSearchQuery: (query: string) => void;
-  languageSearchQuery: string;
-  setLanguageSearchQuery: (query: string) => void;
-  filteredLanguages: LanguageListItem[];
-  isLoadingLanguages: boolean;
-  closeLanguagePanel: () => void;
-  closeLanguageSearch: () => void;
-  resetLanguageSearch: () => void;
-  suggestedLanguages: Pick<Language, 'id' | 'display_names'>[];
-  filteredVersions: BibleVersion[];
-  filteredRecentVersions: RecentVersion[];
-  view: PickerView;
-  setView: (view: PickerView) => void;
-  headerOwnsChrome: boolean;
-  recentVersions: RecentVersion[];
-  addRecentVersion: (version: RecentVersion) => void;
-  isPopoverOpen: boolean;
-  setIsPopoverOpen: (open: boolean) => void;
-  versionsLoading: boolean;
-  onVersionPickerPress?: (data: BibleVersionPickerPressData) => void;
-};
-
-const BibleVersionPickerContext = createContext<BibleVersionPickerContextType | null>(null);
-
-export function useBibleVersionPickerContext(): BibleVersionPickerContextType {
-  const context = useContext(BibleVersionPickerContext);
-  if (!context) {
-    throw new Error('BibleVersionPicker components must be used within BibleVersionPicker.Root');
-  }
-  return context;
-}
-
 export type RootProps = {
   versionId: number;
   onVersionChange?: (versionId: number) => void;
@@ -177,21 +136,6 @@ export type RootProps = {
   side?: 'top' | 'right' | 'bottom' | 'left';
   onVersionPickerPress?: (data: BibleVersionPickerPressData) => void;
   children?: ReactNode;
-};
-
-export type BibleVersionPickerPressData = {
-  versionId: number;
-  languageId: string;
-};
-
-export type BibleVersionPickerContentProps = {
-  open?: boolean;
-  onRequestClose?: () => void;
-};
-
-export type BibleLanguagePickerContentProps = {
-  open?: boolean;
-  onRequestClose?: () => void;
 };
 
 export type BibleVersionPickerLanguageTriggerProps = Omit<
