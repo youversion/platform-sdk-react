@@ -2,8 +2,8 @@
 
 import {
   clampSearchText,
+  type ContentLibrarySearchField,
   parseSearchLanguageRange,
-  type SearchUnifiedField,
   type SearchUnifiedResponse,
 } from '@youversion/platform-core';
 import { useApiData, type UseApiDataOptions } from './useApiData';
@@ -22,7 +22,7 @@ export type UseUnifiedSearchProps = Readonly<{
   /** Known user-intent hint; omit for the service default (`unknown`). */
   userIntent?: 'unknown' | 'topical' | 'text' | 'reference';
   /** Result kinds to request; omit for the service default. Must not be empty. */
-  fields?: readonly SearchUnifiedField[];
+  fields?: readonly ContentLibrarySearchField[];
 }>;
 
 export type UseUnifiedSearchResult = UseQueryResult<SearchUnifiedResponse>;
@@ -30,7 +30,7 @@ export type UseUnifiedSearchResult = UseQueryResult<SearchUnifiedResponse>;
 function isUnifiedSearchInputReady(
   query: string,
   languageRanges: string | readonly string[],
-  fields: readonly SearchUnifiedField[] | undefined,
+  fields: UseUnifiedSearchProps['fields'],
 ): boolean {
   const trimmed = query.trim();
   if (trimmed.length === 0 || clampSearchText(trimmed) !== trimmed) {
@@ -54,7 +54,7 @@ function isUnifiedSearchInputReady(
 }
 
 /**
- * Reads one unpaginated snapshot of top verses, topics, and image hits.
+ * Reads one unpaginated snapshot of top verses, topics, image hits, and video IDs.
  * Image selection requires backend support. Does not load suggestions or debounce.
  * Omit `fields` for all kinds, or provide a nonempty selection.
  * `useBibleSearch` remains the separate, paginated verse-search flow.
