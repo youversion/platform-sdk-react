@@ -3,6 +3,8 @@ import {
   GetPlaylistOptionsSchema,
   GetPlaylistsOptionsSchema,
   GetVideoOptionsSchema,
+  GetVideosOptionsSchema,
+  VideoCollectionSchema,
   VideoIdSchema,
   VideoPlaylistCollectionSchema,
   VideoPlaylistFullCollectionSchema,
@@ -12,7 +14,9 @@ import {
   type GetPlaylistOptions,
   type GetPlaylistsOptions,
   type GetVideoOptions,
+  type GetVideosOptions,
   type ContentLibraryVideo,
+  type VideoCollection,
   type VideoPlaylist,
   type VideoPlaylistField,
 } from './schemas/video';
@@ -20,7 +24,13 @@ import { OrganizationIdSchema } from './schemas/organization';
 import type { Collection } from './types';
 import { resolveVideoThumbnail } from './video-thumbnail';
 
-export type { GetPlaylistOptions, GetPlaylistsOptions, GetVideoOptions };
+export type {
+  GetPlaylistOptions,
+  GetPlaylistsOptions,
+  GetVideoOptions,
+  GetVideosOptions,
+  VideoCollection,
+};
 
 const VIDEOS_PATH = '/v1/videos';
 
@@ -31,7 +41,7 @@ type PlaylistsQuery = {
 };
 
 /**
- * Client for video detail and playlist resources. Requires an app key with catalog access.
+ * Client for videos and playlists. Requires an app key with catalog access.
  *
  * Playlist requests explicitly default to English for YPE-6461, which can return
  * a cached empty catalog when the language header is absent. Explicit caller
@@ -50,6 +60,41 @@ export class VideosClient {
   /** @param client The API client to use for requests. */
   constructor(client: ApiClient) {
     this.client = client;
+  }
+
+  /**
+   * Lists one page of licensed videos. Language defaults to English.
+   * Keep the same filters and language when passing `next_page_token` as `pageToken`,
+   * even after a short or empty page. A 204 ends the collection.
+   */
+  async getVideos(options: GetVideosOptions = {}): Promise<VideoCollection> {
+    const {
+      organizationIds,
+      playlistIds,
+      languageRanges,
+      runtimeRanges,
+      acceptLanguage,
+      pageSize,
+      pageToken,
+    } = GetVideosOptionsSchema.parse(options);
+    const response = await this.client.getWithStatus<unknown>(
+      VIDEOS_PATH,
+      {
+        'organization_ids[]': [...(organizationIds ?? [])],
+        'playlist_ids[]': [...(playlistIds ?? [])],
+        'language_ranges[]': [...(languageRanges ?? [])],
+        'runtime_ranges[]': [...(runtimeRanges ?? [])],
+        ...(pageSize !== undefined && { page_size: pageSize }),
+        ...(pageToken != null && { page_token: pageToken }),
+      },
+      { 'Accept-Language': acceptLanguage ?? 'en' },
+    );
+    if (response.status === 204) return { data: [], next_page_token: null, total_size: 0 };
+    const parsed = VideoCollectionSchema.safeParse(response.data);
+    if (!parsed.success) {
+      throw new Error(`Unexpected videos API response: ${parsed.error.message}`);
+    }
+    return { ...parsed.data, data: parsed.data.data.map((video) => resolveVideoThumbnail(video)) };
   }
 
   /**

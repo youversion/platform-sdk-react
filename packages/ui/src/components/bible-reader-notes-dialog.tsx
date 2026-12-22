@@ -1,0 +1,296 @@
+'use client';
+import { useId, useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '@/i18n';
+import { BookmarkIcon } from './icons/bookmark';
+import { ChevronBackwardIcon } from './icons/chevron-backward';
+import { XIcon } from './icons/x';
+import { cn } from '@/lib/utils';
+import {
+  NoteConfirmationActions,
+  useNoteConfirmation,
+  type Confirmation,
+  type NoteDismissAction,
+} from './bible-reader-note-confirmation';
+import {
+  NoteForm,
+  NoteVisibility,
+  type NoteFormProps,
+  type NoteFormState,
+} from './bible-reader-notes-form';
+import { useNoteDialogFocus, type NoteDialogFocus } from './use-note-dialog-focus';
+import { BibleReaderSavedNotes } from './bible-reader-saved-notes';
+import { Button } from './ui/button';
+import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
+import { hasNoteDraftChanges, type DeleteNoteOutcome } from './use-bible-reader-note';
+import type { AttachedNote, SavedNotesStatus } from './use-bible-note-indicators';
+
+export type NotesDialogState = (
+  | { view: 'savedNotes'; reference: string; chapter: string }
+  | NoteFormState
+) & { focusNoteId?: string };
+
+type NotesDialogProps = {
+  dialog: NotesDialogState;
+  onBack: () => void;
+  onDismiss: (intent: 'cancel' | 'discard') => void;
+  onEdit?: (attachment: AttachedNote) => void;
+  onDelete?: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>;
+  theme: 'light' | 'dark';
+  restoreFocusTarget: HTMLElement | null;
+  savedNotes: AttachedNote[];
+  savedNotesStatus: SavedNotesStatus;
+  bookName: string;
+  controlledColors?: NoteFormProps['controlledColors'];
+};
+
+function NotesDialogHeader({
+  dialog,
+  referenceId,
+  requestDismiss,
+  confirmationTitle,
+  closeRef,
+}: Pick<NotesDialogProps, 'dialog'> & {
+  referenceId: string;
+  requestDismiss: (action: NoteDismissAction) => void;
+  confirmationTitle?: string;
+  closeRef: NoteDialogFocus['closeRef'];
+}) {
+  const { t } = useTranslation(undefined, { i18n });
+  const { view } = dialog;
+  const saving = view !== 'savedNotes' && dialog.saving;
+  const title =
+    view === 'savedNotes' ? (
+      <bdi dir="auto">{dialog.reference}</bdi>
+    ) : view === 'edit' ? (
+      t('notesEdit')
+    ) : (
+      t('notesSave')
+    );
+  const reference = view === 'create' && (
+    <p id={referenceId} className="yv:text-caption yv:font-medium yv:text-muted-foreground">
+      <bdi dir="auto">{dialog.draft.selection.reference}</bdi>
+    </p>
+  );
+  return (
+    <div
+      className={cn(
+        'yv:flex yv:items-start yv:gap-3 yv:[margin-block-end:1rem]',
+        view === 'savedNotes' && 'yv:items-center',
+        view === 'edit' &&
+          !confirmationTitle &&
+          'yv:items-center yv:[margin-inline:-1.5rem] yv:[margin-block-start:-1.5rem] yv:[border-block-end-width:1px] yv:bg-card yv:px-6 yv:py-4 yv:@max-[14rem]:gap-1 yv:@max-[14rem]:px-2 yv:@max-[14rem]:[&_button]:size-[44px] yv:[overflow-wrap:anywhere]',
+      )}
+    >
+      <div hidden={!!confirmationTitle} className="yv:shrink-0">
+        {view === 'edit' ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t('back')}
+            disabled={saving}
+            onClick={() => requestDismiss('back')}
+            className="yv:rounded-full"
+          >
+            <ChevronBackwardIcon aria-hidden="true" className="yv:size-5" />
+          </Button>
+        ) : (
+          <BookmarkIcon aria-hidden="true" />
+        )}
+      </div>
+      <div className="yv:min-w-0 yv:flex-1">
+        <DialogTitle dir="auto" className="yv:text-base yv:font-semibold">
+          {confirmationTitle ?? title}
+        </DialogTitle>
+        {!confirmationTitle && reference}
+      </div>
+      <div hidden={!!confirmationTitle} className="yv:shrink-0">
+        {view !== 'create' ? (
+          <Button
+            ref={closeRef}
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t('close')}
+            disabled={saving}
+            onClick={() => requestDismiss('close')}
+            className="yv:rounded-full"
+          >
+            <XIcon aria-hidden="true" className="yv:size-4" />
+          </Button>
+        ) : (
+          <NoteVisibility draft={dialog.draft} saving={saving} onChange={dialog.onChange} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function BibleReaderNotesDialog({
+  dialog,
+  onBack,
+  onDismiss,
+  onEdit,
+  onDelete,
+  theme,
+  restoreFocusTarget,
+  savedNotes,
+  savedNotesStatus,
+  bookName,
+  controlledColors,
+}: NotesDialogProps): ReactElement {
+  const { t } = useTranslation(undefined, { i18n });
+  const referenceId = useId();
+
+  const [animateEdit, setAnimateEdit] = useState(false);
+  const [listHeight, setListHeight] = useState<number>();
+  const { view, focusNoteId } = dialog;
+  const saving = view !== 'savedNotes' && dialog.saving;
+  const draft = view === 'savedNotes' ? undefined : dialog.draft;
+  const chapter = view === 'savedNotes' ? dialog.chapter : dialog.draft.selection.chapter;
+  const hasDraftChanges = !!draft && hasNoteDraftChanges(draft);
+  const shouldConfirmDiscard = hasDraftChanges || draft?.uncertainUpdate !== undefined;
+  const prompt = useNoteConfirmation({
+    keepsDraftText: !!draft?.text && hasDraftChanges,
+    onReplace: onEdit,
+    savedNotes,
+    onDelete,
+  });
+  const { confirmation } = prompt;
+  const emptyListStatus =
+    view === 'savedNotes' && !confirmation && !savedNotes.length && savedNotesStatus !== 'ready'
+      ? savedNotesStatus
+      : null;
+  const focus = useNoteDialogFocus({
+    view,
+    requestId: draft?.requestId,
+    focusNoteId,
+    savedNotesStatus,
+    confirming: !!confirmation,
+  });
+  const { contentRef, cancelPendingFocus } = focus;
+
+  function request(next: Confirmation) {
+    focus.rememberFocus();
+    prompt.request(next);
+  }
+
+  function dismiss(action: NoteDismissAction, intent: 'cancel' | 'discard') {
+    if (action === 'back') {
+      onBack();
+      if (confirmation) prompt.cancel();
+    } else onDismiss(intent);
+  }
+
+  function requestDismiss(action: NoteDismissAction) {
+    if (saving) return;
+    if (confirmation) prompt.cancel();
+    else if (shouldConfirmDiscard) request({ kind: 'discard', action });
+    else dismiss(action, 'cancel');
+  }
+
+  function requestEdit(attachment: AttachedNote, pointer: boolean) {
+    if (saving) return;
+    setAnimateEdit(pointer);
+    // Back can temporarily have no rows while the chapter refreshes. Keep
+    // the centered dialog at its previous size without retaining note text.
+    if (view === 'savedNotes') setListHeight(contentRef.current?.offsetHeight);
+    if (shouldConfirmDiscard || draft?.recovery) {
+      request({ kind: 'replace', noteId: attachment.note.id });
+    } else onEdit?.(attachment);
+  }
+
+  function confirm() {
+    if (confirmation?.kind === 'discard') {
+      dismiss(confirmation.action, 'discard');
+    } else {
+      void prompt.confirmSavedNoteAction(view === 'savedNotes' ? focus.afterListDelete : undefined);
+    }
+  }
+
+  const originalId = draft?.original?.id;
+  const canDelete = onDelete && originalId && savedNotes.some(({ note }) => note.id === originalId);
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) requestDismiss('close');
+      }}
+    >
+      <DialogContent
+        ref={contentRef}
+        scrollable
+        style={emptyListStatus === 'loading' ? { blockSize: listHeight } : undefined}
+        theme={theme}
+        restoreFocusTarget={restoreFocusTarget}
+        {...(!confirmation && view === 'create' ? { 'aria-labelledby': referenceId } : {})}
+        aria-describedby={
+          confirmation ? prompt.descriptionId : view === 'edit' ? referenceId : undefined
+        }
+        onOpenAutoFocus={focus.onOpenAutoFocus}
+        onBlurCapture={cancelPendingFocus}
+        onInputCapture={cancelPendingFocus}
+        className={cn(
+          'yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:rounded-[24px] yv:overflow-y-auto',
+          view === 'edit' && !confirmation && 'yv:@container yv:bg-muted',
+        )}
+      >
+        <NotesDialogHeader
+          dialog={dialog}
+          referenceId={referenceId}
+          requestDismiss={requestDismiss}
+          confirmationTitle={prompt.copy?.title}
+          closeRef={focus.closeRef}
+        />
+        {view !== 'savedNotes' && (
+          <div
+            key={view}
+            className={view === 'edit' && animateEdit ? 'yv:note-edit-transition' : undefined}
+          >
+            <NoteForm
+              state={dialog}
+              theme={theme}
+              editorRef={focus.editorRef}
+              hidden={!!confirmation}
+              controlledColors={controlledColors}
+              referenceId={referenceId}
+              onCancel={() => requestDismiss('close')}
+              onDelete={
+                canDelete ? () => request({ kind: 'delete', noteId: originalId }) : undefined
+              }
+              loadingDelete={!!onDelete && savedNotesStatus === 'loading'}
+            />
+          </div>
+        )}
+        <p role="status" className="yv:text-sm yv:empty:sr-only">
+          {emptyListStatus === 'loading' && t('loadingEllipsis')}
+        </p>
+        {emptyListStatus === 'unavailable' && (
+          <p role="alert" className="yv:text-sm yv:text-destructive-label">
+            {t('generic.requestErrorBody')}
+          </p>
+        )}
+        {view !== 'edit' && savedNotes.length > 0 && (
+          <div
+            hidden={!!confirmation}
+            className="yv:[margin-inline:-1.5rem] yv:[margin-block-end:-1.5rem] yv:[margin-block-start:1.5rem]"
+          >
+            <BibleReaderSavedNotes
+              notes={savedNotes}
+              bookName={bookName}
+              chapter={chapter}
+              onEdit={onEdit && requestEdit}
+              onDelete={onDelete && (({ note }) => request({ kind: 'delete', noteId: note.id }))}
+              busy={saving}
+              editButtonFocusTarget={
+                focusNoteId ? { id: focusNoteId, ref: focus.editButtonRef } : undefined
+              }
+            />
+          </div>
+        )}
+        <NoteConfirmationActions cancelRef={focus.cancelRef} prompt={prompt} onConfirm={confirm} />
+      </DialogContent>
+    </Dialog>
+  );
+}

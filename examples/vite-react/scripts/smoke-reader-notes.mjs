@@ -459,8 +459,8 @@ try {
     savedRowText.x + savedRowText.width / 2,
     savedRowText.y + savedRowText.height / 2,
   );
-  const edit = composer(page, 'John 1:2,4');
-  await edit.waitFor();
+  const edit = page.getByRole('dialog', { name: 'Edit', exact: true });
+  await edit.getByText('John 1:2,4', { exact: true }).waitFor();
   const saveEdit = edit.getByRole('button', { name: 'Save', exact: true });
   await editor(page).fill('Edited Notes smoke');
   await saveEdit.click();
