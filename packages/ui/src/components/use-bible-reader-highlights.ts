@@ -53,8 +53,10 @@ export type UseBibleReaderHighlightsOptions = {
 };
 
 export type UseBibleReaderHighlightsReturn = {
-  /** Verse number → hex color (lowercase, no `#`) for the current chapter. */
-  highlightedVerses: Record<number, string>;
+  /** Verse number → hex color (lowercase, no `#`) for the displayed chapter. */
+  highlightedVerses: ServerColors;
+  /** Notes follow the destination even while the previous chapter is visible. */
+  noteHighlightColors: ServerColors;
   /**
    * Highlights the given verses in `color`. Bridge-safe: primitives only.
    * When the user has a session and the highlights permission this writes
@@ -225,7 +227,7 @@ export function useBibleReaderHighlights({
   );
   // Warm the destination's existing account-scoped cache while the old passage
   // remains on screen. The display observer shares this request on handoff.
-  const { refetch: refetchDestination } = useHighlights(
+  const { highlights: destinationHighlights, refetch: refetchDestination } = useHighlights(
     { version_id: versionId, passage_id: `${book}.${chapter}` },
     { enabled: live && isDisplayingRetainedChapter },
   );
@@ -427,6 +429,10 @@ export function useBibleReaderHighlights({
 
   return {
     highlightedVerses,
+    noteHighlightColors:
+      live && isDisplayingRetainedChapter
+        ? parseServerColors(destinationHighlights, versionId, `${book}.${chapter}`)
+        : highlightedVerses,
     // The caller also checks the feature flag. Without the Reader's auth flow,
     // the color row is useful only with a session and an existing grant.
     highlightsInteractive: hasAuthProvider && canUseHighlights,
