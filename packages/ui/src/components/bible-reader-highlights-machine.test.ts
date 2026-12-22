@@ -59,12 +59,16 @@ function makeServices(overrides: Partial<HighlightServices> = {}): MachineTestSe
 const scopeJHN3: HighlightScope = { versionId: 111, book: 'JHN', chapter: '3' };
 const scopeJHN4: HighlightScope = { versionId: 111, book: 'JHN', chapter: '4' };
 
-function startMachine(ref: HighlightServicesRef, scope: HighlightScope = scopeJHN3) {
+function startMachine(
+  ref: HighlightServicesRef,
+  scope: HighlightScope = scopeJHN3,
+  authenticationEnabled = true,
+) {
   const actor = createActor(bibleReaderHighlightsMachine, {
     input: {
       services: ref,
       scope,
-      authenticationEnabled: true,
+      authenticationEnabled,
       flagOn: true,
       hasAuthProvider: true,
       isAuthenticated: true,
@@ -99,20 +103,9 @@ it('drops queued highlights without refreshing after permission denial, then wri
     hasHighlightsPermission: () => hasPermission,
     invalidateHighlightsPermission,
   });
-  const actor = createActor(bibleReaderHighlightsMachine, {
-    input: {
-      services: ref,
-      scope: scopeJHN3,
-      authenticationEnabled: false,
-      flagOn: true,
-      hasAuthProvider: true,
-      isAuthenticated: true,
-      userId: 'user-a',
-    },
-  });
-  const logError = vi.spyOn(console, 'error').mockImplementation(vi.fn());
+  vi.spyOn(console, 'error').mockImplementation(vi.fn());
+  const actor = startMachine(ref, scopeJHN3, false);
   try {
-    actor.start();
     actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [1] });
     await vi.waitFor(() => expect(createHighlight).toHaveBeenCalledTimes(1));
     actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2] });
@@ -145,9 +138,6 @@ it('drops queued highlights without refreshing after permission denial, then wri
   } finally {
     firstWrite.resolve();
     actor.stop();
-    logError.mockRestore();
-    localStorage.clear();
-    sessionStorage.clear();
   }
 });
 

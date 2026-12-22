@@ -49,6 +49,7 @@ import { YouVersionProvider } from './YouVersionProvider';
 
 const applyHighlightName = /^(Add \w+|Apply) highlight$/;
 const removeHighlightName = /^(Remove \w+|Clear) highlight$/;
+const pendingNoteKey = 'youversion-platform:pending-note';
 
 const meta: Meta = {
   title: 'Components/BibleReader/Notes',
@@ -56,14 +57,7 @@ const meta: Meta = {
   // after switching preview files. The existing runner isolates tagged files.
   tags: ['shadow-fresh-process'],
   parameters: { layout: 'fullscreen' },
-  render: () => (
-    <div className="yv:h-screen">
-      <BibleReader.Root defaultBook="JHN" defaultChapter="1" defaultVersionId={111}>
-        <BibleReader.Content />
-        <BibleReader.Toolbar />
-      </BibleReader.Root>
-    </div>
-  ),
+  render: () => <StoryReader />,
 };
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -3601,9 +3595,7 @@ export const DeleteAuthorizationKeepsEarlierDraft: Story = {
     try {
       await userEvent.click(confirm.getByRole('button', { name: 'Delete' }));
       await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
-      const handoff: unknown = JSON.parse(
-        sessionStorage.getItem('youversion-platform:pending-note') ?? 'null',
-      );
+      const handoff: unknown = JSON.parse(sessionStorage.getItem(pendingNoteKey) ?? 'null');
       await expect(handoff).toMatchObject({ editDraft: { original: { id: rangeNote.id } } });
       await expect(handoff).not.toHaveProperty('draft');
       const returnFromSignIn = within(canvasElement).getByRole('button', {
@@ -3929,14 +3921,10 @@ export const OAuthDoesNotResumeNotesInDisabledReader: Story = {
       await expect(root.querySelector('.yv-v-selected')).toBeNull();
       // The restored account can open a new note with its existing grant.
       await selectVerses(root, [2]);
-      const overlays = await readerOverlays(root);
-      const actions = within(await overlays.findByRole('dialog', { name: 'Verse actions' }));
-      await userEvent.click(await actions.findByRole('button', { name: 'Save' }));
-      const note = await overlays.findByRole('dialog', { name: 'John 1:2' });
-      await waitFor(() => expect(note).toBeVisible());
+      const { overlays } = await openComposer(root, 'John 1:2');
       await expect(overlays.queryByRole('dialog', { name: 'John 1:1, John 1:4' })).toBeNull();
     } finally {
-      sessionStorage.removeItem('youversion-platform:pending-note');
+      sessionStorage.removeItem(pendingNoteKey);
     }
   }),
 };
@@ -3955,7 +3943,7 @@ export const NoBuiltInAuth: Story = {
   },
 };
 
-function AuthOptionReader(props: BibleReaderRootProps) {
+function StoryReader(props: BibleReaderRootProps) {
   return (
     <div className="yv:h-screen">
       <BibleReader.Root defaultBook="JHN" defaultChapter="1" defaultVersionId={111} {...props}>
@@ -4002,7 +3990,7 @@ export const ReaderAuthenticationIsFixedAtMount: Story = {
         </button>
         <output aria-label="Copied reference">{copied}</output>
         <output aria-label="Shared reference">{shared}</output>
-        <AuthOptionReader
+        <StoryReader
           key={readerKey}
           authenticationEnabled={authenticationEnabled}
           onCopy={({ reference }) => setCopied(reference)}
@@ -4012,7 +4000,6 @@ export const ReaderAuthenticationIsFixedAtMount: Story = {
     );
   },
   play: async ({ canvasElement }) => {
-    const pendingNoteKey = 'youversion-platform:pending-note';
     const authorizationState = 'mount-fixed-sign-in';
     const releaseSignIn = deferred<void>();
     let signInAttempt = Promise.resolve();
@@ -4122,7 +4109,7 @@ export const DisabledAuthenticationUsesExistingGrants: Story = {
         <button type="button" onClick={signOut}>
           Sign out of host
         </button>
-        <AuthOptionReader authenticationEnabled={false} />
+        <StoryReader authenticationEnabled={false} />
       </>
     );
   },
@@ -4189,14 +4176,8 @@ export const HighlightPermissionCannotReopenDisabledAuthentication: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [
     async () => {
-      YouVersionPlatformConfiguration.clearAuthTokens();
-      const originalNotesCallbackUrl = location.href;
-      YouVersionPlatformConfiguration.saveAuthData(
-        'notes-story-token',
-        'notes-story-refresh',
-        new Date(Date.now() + 3_600_000),
-        { userId: 'notes-story-user', scope: 'profile' },
-      );
+      const signedOut = await prepareSignedOut();
+      setNotesScope('profile');
       YouVersionPlatformConfiguration.saveUserInfo({ id: 'notes-story-user', name: 'Reader' });
       YouVersionPlatformConfiguration.saveDataExchangeInitiator();
       const url = new URL(location.href);
@@ -4221,7 +4202,7 @@ export const HighlightPermissionCannotReopenDisabledAuthentication: Story = {
           return HttpResponse.json(highlight, { status: 201 });
         }),
       );
-      return { originalNotesCallbackUrl, postedHighlights };
+      return { ...signedOut, postedHighlights };
     },
   ],
   parameters: {
@@ -4232,7 +4213,7 @@ export const HighlightPermissionCannotReopenDisabledAuthentication: Story = {
       ],
     },
   },
-  render: () => <AuthOptionReader authenticationEnabled={false} />,
+  render: () => <StoryReader authenticationEnabled={false} />,
   play: withWritableSession(async ({ canvasElement, loaded }) => {
     try {
       const deleted = deferred<string | null>();
@@ -4297,7 +4278,7 @@ export const DisabledAuthenticationKeepsHostHighlights: Story = {
     return (
       <>
         {signInRequested && <output>Host sign-in requested</output>}
-        <AuthOptionReader
+        <StoryReader
           authenticationEnabled={false}
           highlights={highlights}
           onSignInPress={() => setSignInRequested(true)}

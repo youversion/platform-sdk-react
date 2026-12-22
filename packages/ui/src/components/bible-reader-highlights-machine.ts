@@ -305,6 +305,14 @@ export function selectHighlightedVerses(
 
 // ── The write actor ──────────────────────────────────────────────────────────
 
+/** Without the Reader's auth flow, server-backed highlights need an existing grant. */
+function mayUseHighlights({
+  authenticationEnabled,
+  services,
+}: Pick<HighlightsContext, 'authenticationEnabled' | 'services'>): boolean {
+  return authenticationEnabled || services.current.hasHighlightsPermission();
+}
+
 /**
  * Performs one queued write. Apply POSTs collapse contiguous runs to range
  * USFMs (one POST per run); remove DELETEs are PER VERSE (range DELETE is
@@ -316,7 +324,7 @@ const processWrite = fromPromise<WriteResult, HighlightWriteInput>(
   async ({ input: { services, op, authenticationEnabled } }) => {
     const svc = services.current;
     // A preceding write can invalidate permission while this one waits in the queue.
-    if (!authenticationEnabled && !svc.hasHighlightsPermission()) {
+    if (!mayUseHighlights({ services, authenticationEnabled })) {
       return { op, failures: [], failedVerses: op.verses, succeededVerses: [] };
     }
     const failures: BibleReaderHighlightError[] = [];
@@ -399,7 +407,7 @@ export const bibleReaderHighlightsMachine = setup({
       event.type === 'SCOPE_CHANGED' && !scopesEqual(context.scope, event.scope),
     queueHasWork: ({ context }) => context.queue.length > 0,
     signedOut: ({ context }) => !context.isAuthenticated,
-    authorizationDisabled: ({ context }) => !context.authenticationEnabled,
+    authenticationDisabled: ({ context }) => !context.authenticationEnabled,
 
     // ── TAP_COLOR fork ──
     tapInert: ({ event }) =>
@@ -567,8 +575,7 @@ export const bibleReaderHighlightsMachine = setup({
     startRemoveWrite: enqueueActions(({ enqueue, context, event }) => {
       if (event.type !== 'REMOVE') return;
       if (!context.isAuthenticated) return; // nothing rendered to remove when signed out
-      if (!context.authenticationEnabled && !context.services.current.hasHighlightsPermission())
-        return;
+      if (!mayUseHighlights(context)) return;
       const color = event.color.toLowerCase();
       const rendered = selectHighlightedVerses(context.serverColors, context.overlay);
       const targetVerses = event.verses.filter((verse) => rendered[verse] === color);
@@ -685,10 +692,7 @@ export const bibleReaderHighlightsMachine = setup({
 
       // Reconcile once per settled batch. A Reader without an auth flow can
       // only refresh while it still has permission.
-      if (
-        context.authenticationEnabled ||
-        (!permissionDenied && context.services.current.hasHighlightsPermission())
-      ) {
+      if (mayUseHighlights(context) && (context.authenticationEnabled || !permissionDenied)) {
         enqueue(({ context: current }) => current.services.current.refetch());
       }
 
@@ -813,7 +817,7 @@ export const bibleReaderHighlightsMachine = setup({
             TAP_COLOR: [
               { guard: 'tapInert', actions: 'setOutcomeNoop' },
               { guard: 'tapCanWrite', target: '.idle', actions: 'startApplyWrite' },
-              { guard: 'authorizationDisabled', actions: 'setOutcomeNoop' },
+              { guard: 'authenticationDisabled', actions: 'setOutcomeNoop' },
               { guard: 'tapNeedsSignIn', target: '.signInDialog', actions: 'stashPendingTap' },
               { target: '.permissionDialog', actions: 'stashPendingTap' },
             ],
@@ -824,7 +828,7 @@ export const bibleReaderHighlightsMachine = setup({
               // Record completed consent even when this Reader cannot replay the pending tap.
               entry: 'consumeDataExchangeOnce',
               always: [
-                { guard: 'authorizationDisabled', target: 'idle' },
+                { guard: 'authenticationDisabled', target: 'idle' },
                 { guard: 'noPending', target: 'idle' },
                 { guard: 'pendingNotAuthed', target: 'awaitingAuth' },
                 {
