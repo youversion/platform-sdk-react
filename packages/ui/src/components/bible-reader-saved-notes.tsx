@@ -7,6 +7,7 @@ import {
   useState,
   type MouseEvent,
   type ReactElement,
+  type RefObject,
 } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
@@ -16,20 +17,17 @@ import { isElementFromOwnerDocument } from '@/lib/shadow-root-host';
 import { cn } from '@/lib/utils';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
-import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
 import { EyeIcon } from './icons/eye';
-import { XIcon } from './icons/x';
-import { NoteConfirmationActions, useNoteConfirmation } from './bible-reader-note-confirmation';
 import type { AttachedNote } from './use-bible-note-indicators';
-import type { DeleteNoteOutcome } from './use-bible-reader-note';
 
 type SavedNotesProps = {
   notes: AttachedNote[];
   bookName: string;
   chapter: string;
-  onEdit?: (attachment: AttachedNote) => void;
+  onEdit?: (attachment: AttachedNote, pointer: boolean) => void;
   onDelete?: (attachment: AttachedNote) => void;
   busy?: boolean;
+  editButtonFocusTarget?: { id: string; ref: RefObject<HTMLButtonElement | null> };
 };
 
 function relativeAge(created: string, locale: string) {
@@ -126,13 +124,15 @@ function SavedNoteCard({
   onEdit,
   onDelete,
   busy,
+  editButtonRef,
 }: {
   attachment: AttachedNote;
   bookName: string;
   chapter: string;
-  onEdit?: () => void;
+  onEdit?: (pointer: boolean) => void;
   onDelete?: () => void;
   busy?: boolean;
+  editButtonRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const { t, i18n: translation } = useTranslation(undefined, { i18n });
   const titleId = useId();
@@ -165,7 +165,7 @@ function SavedNoteCard({
     ) {
       return;
     }
-    onEdit?.();
+    onEdit?.(event.detail > 0);
   }
   return (
     <article
@@ -184,9 +184,10 @@ function SavedNoteCard({
         >
           {onEdit ? (
             <button
+              ref={editButtonRef}
               type="button"
               disabled={busy}
-              onClick={onEdit}
+              onClick={(event) => onEdit(event.detail > 0)}
               className="yv:cursor-pointer yv:text-start yv:disabled:cursor-default"
             >
               {heading}
@@ -214,7 +215,7 @@ function SavedNoteCard({
               disabled={busy}
               aria-labelledby={`${deleteId} ${titleId}`}
               onClick={onDelete}
-              className="yv:me-auto yv:text-destructive yv:pointer-coarse:[min-block-size:44px] yv:pointer-coarse:[min-inline-size:44px]"
+              className="yv:me-auto yv:text-destructive-label yv:pointer-coarse:[min-block-size:44px] yv:pointer-coarse:[min-inline-size:44px]"
             >
               {t('notesDelete')}
             </Button>
@@ -250,6 +251,7 @@ export function BibleReaderSavedNotes({
   onEdit,
   onDelete,
   busy,
+  editButtonFocusTarget,
 }: SavedNotesProps): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
   const headingId = useId();
@@ -267,85 +269,14 @@ export function BibleReaderSavedNotes({
           attachment={attachment}
           bookName={bookName}
           chapter={chapter}
-          onEdit={onEdit && (() => onEdit(attachment))}
+          onEdit={onEdit && ((pointer) => onEdit(attachment, pointer))}
           onDelete={onDelete && (() => onDelete(attachment))}
           busy={busy}
+          editButtonRef={
+            editButtonFocusTarget?.id === attachment.note.id ? editButtonFocusTarget.ref : undefined
+          }
         />
       ))}
     </section>
-  );
-}
-
-export function BibleReaderSavedNotesDialog({
-  reference,
-  theme,
-  restoreFocusTarget,
-  onDismiss,
-  onDelete,
-  ...savedNotes
-}: Omit<SavedNotesProps, 'onDelete'> & {
-  reference: string;
-  theme: 'light' | 'dark';
-  restoreFocusTarget: HTMLElement | null;
-  onDismiss: () => void;
-  onDelete?: (attachment: AttachedNote) => Promise<DeleteNoteOutcome>;
-}): ReactElement {
-  const { t } = useTranslation(undefined, { i18n });
-  const prompt = useNoteConfirmation({ savedNotes: savedNotes.notes, onDelete });
-  const confirming = !!prompt.confirmation;
-  function dismiss() {
-    if (confirming) prompt.cancel();
-    else onDismiss();
-  }
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) dismiss();
-      }}
-    >
-      <DialogContent
-        ref={prompt.contentRef}
-        scrollable
-        theme={theme}
-        restoreFocusTarget={restoreFocusTarget}
-        aria-describedby={confirming ? prompt.descriptionId : undefined}
-        className="yv:box-border yv:[max-block-size:calc(100dvh-2rem)] yv:[max-inline-size:31.25rem] yv:overflow-y-auto yv:rounded-[16px] yv:bg-background yv:p-0"
-      >
-        <div className="yv:flex yv:items-center yv:justify-between yv:gap-3 yv:p-4 yv:sm:p-6">
-          <DialogTitle dir="auto" className="yv:text-base yv:font-bold">
-            {prompt.title ?? <bdi dir="auto">{reference}</bdi>}
-          </DialogTitle>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={t('close')}
-            onClick={dismiss}
-            disabled={prompt.status === 'pending'}
-            className="yv:rounded-full"
-          >
-            <XIcon aria-hidden="true" className="yv:size-4" />
-          </Button>
-        </div>
-        <div hidden={confirming}>
-          <BibleReaderSavedNotes
-            {...savedNotes}
-            onDelete={
-              onDelete &&
-              ((attachment) => prompt.request({ kind: 'delete', noteId: attachment.note.id }))
-            }
-          />
-        </div>
-        {confirming && (
-          <div className="yv:[padding-inline:1rem] yv:[padding-block-end:1rem] yv:sm:[padding-inline:1.5rem]">
-            <NoteConfirmationActions
-              prompt={prompt}
-              onConfirm={() => void prompt.confirmSavedNoteAction()}
-            />
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
   );
 }
