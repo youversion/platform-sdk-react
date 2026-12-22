@@ -1665,9 +1665,15 @@ export const SavedNoteCount: Story = {
         const badge = save.querySelector('[data-slot="saved-note-count"]');
         return expect(badge?.textContent ?? '').toBe(count > 0 ? String(count) : '');
       });
-      if (count > 0)
-        await expect(save).toHaveAccessibleDescription(`${spanish.notesPreviouslySaved} ${count}`);
-      else await expect(save).not.toHaveAttribute('aria-describedby');
+      if (count > 0) {
+        const legacyDescription = `${spanish.notesPreviouslySaved} ${count}`;
+        const expectedDescription =
+          'notesCount' in spanish
+            ? // SAFETY: `in` confirms `notesCount` exists on es.json after localization sync.
+              (spanish as typeof english).notesCount.replace('{{count}}', String(count))
+            : legacyDescription;
+        await expect(save).toHaveAccessibleDescription(expectedDescription);
+      } else await expect(save).not.toHaveAttribute('aria-describedby');
     }
   }),
 };
