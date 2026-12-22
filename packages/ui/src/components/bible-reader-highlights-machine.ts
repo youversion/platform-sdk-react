@@ -89,8 +89,10 @@ type WriteOp = {
   paint: boolean;
 };
 
+type QueuedWrite = WriteOp & { userId: string | null; grantId: string | null };
+
 type WriteResult = {
-  op: WriteOp;
+  op: QueuedWrite;
   failures: BibleReaderHighlightError[];
   failedVerses: number[];
   succeededVerses: number[];
@@ -98,7 +100,7 @@ type WriteResult = {
 
 type HighlightWriteInput = {
   services: HighlightServicesRef;
-  op: WriteOp;
+  op: QueuedWrite;
   authenticationEnabled: boolean;
 };
 
@@ -116,6 +118,7 @@ export type HighlightServices = {
   deleteHighlight: (passageId: string, options: { version_id: number }) => Promise<void>;
   refetch: () => void;
   hasHighlightsPermission: () => boolean;
+  getHighlightGrant: () => { userId: string | null; grantId: string | null };
   invalidateHighlightsPermission: () => void;
   consumeDataExchangeReturn: () => { status: DataExchangeStatus } | null;
   startSignInForHighlights: () => Promise<void>;
@@ -158,7 +161,7 @@ type HighlightsContext = {
   overlay: HighlightOverlay;
   reconcile: Map<number, ReconcileEntry>;
   writeIntent: Map<number, WriteIntentToken>;
-  queue: WriteOp[];
+  queue: QueuedWrite[];
   dataExchangeConsumed: boolean;
   /** Set by the TAP_COLOR handlers so the adapter can read the synchronous outcome. */
   lastTapOutcome: TapOutcome;
@@ -218,28 +221,6 @@ function versesInRun(run: VerseRun): number[] {
   const verses: number[] = [];
   for (let verse = run.start; verse <= run.end; verse++) verses.push(verse);
   return verses;
-}
-
-/**
- * Pulls an HTTP status off a thrown ApiClient error (possibly wrapped in our own
- * `BibleReaderHighlightError`). Defers to core's `getHttpStatus` for the actual
- * status contract so the error shape stays owned by the client layer.
- */
-function extractStatus(error: BibleReaderHighlightError): number | undefined {
-  return getHttpStatus(error.cause);
-}
-
-/**
- * A 401/403 means the app lost (or never had) the highlights permission.
- *
- * DEFERRED (accepted for dark launch): a 401 from an *expired token* (not a
- * missing permission) also lands here and misroutes to the permission re-prompt
- * instead of a token refresh / re-auth. Follow-up: distinguish auth-expiry from
- * permission-denied at this boundary.
- */
-function isPermissionError(error: BibleReaderHighlightError): boolean {
-  const status = extractStatus(error);
-  return status === 401 || status === 403;
 }
 
 function logWriteFailures(failures: BibleReaderHighlightError[], color: string): void {
@@ -641,10 +622,18 @@ export const bibleReaderHighlightsMachine = setup({
 
     enqueueOp: assign(({ context, event }) => {
       if (event.type !== 'ENQUEUE') return {};
-      return { queue: [...context.queue, event.op] };
+      const { grantId } = context.services.current.getHighlightGrant();
+      const op = { ...event.op, userId: context.userId, grantId };
+      return { queue: [...context.queue, op] };
     }),
 
-    shiftQueue: assign(({ context }) => ({ queue: context.queue.slice(1) })),
+    shiftQueue: assign(({ context, event }) => {
+      // An account switch clears the queue. A late completion must not dequeue
+      // the new account's first write.
+      const settled = writeResultFromActionEvent(event);
+      if (settled && context.queue[0] !== settled.op) return {};
+      return { queue: context.queue.slice(1) };
+    }),
 
     /**
      * Per-sub-write settlement of a finished batch: succeeded verses register for
@@ -660,7 +649,9 @@ export const bibleReaderHighlightsMachine = setup({
       const settled = writeResultFromActionEvent(event);
       if (!settled) return;
       const { op, failures, failedVerses, succeededVerses } = settled;
-      const permissionDenied = failures.some(isPermissionError);
+      const statuses = failures.map((failure) => getHttpStatus(failure.cause));
+      const forbidden = statuses.includes(403);
+      const unauthorized = statuses.includes(401);
 
       // Ownership must come from the context BEFORE the assign below runs —
       // the assign releases this op's claims, so a later read would always
@@ -692,7 +683,10 @@ export const bibleReaderHighlightsMachine = setup({
 
       // Reconcile once per settled batch. A Reader without an auth flow can
       // only refresh while it still has permission.
-      if (mayUseHighlights(context) && (context.authenticationEnabled || !permissionDenied)) {
+      if (
+        mayUseHighlights(context) &&
+        (context.authenticationEnabled || (!unauthorized && !forbidden))
+      ) {
         enqueue(({ context: current }) => current.services.current.refetch());
       }
 
@@ -700,9 +694,14 @@ export const bibleReaderHighlightsMachine = setup({
 
       enqueue(() => logWriteFailures(failures, op.color));
 
-      if (permissionDenied) {
-        // Server says the permission is gone (or never applied): invalidate the
-        // optimistic cache. Server truth wins.
+      // A 401 can mean token expiry. Preserve the grant when this Reader
+      // cannot reauthorize. A 403 still invalidates it, even in a mixed batch.
+      if (forbidden || (context.authenticationEnabled && unauthorized)) {
+        // Storage can change before React delivers AUTH_CHANGED. Check both
+        // the queue and the persisted owner, including a same-user regrant.
+        const grant = context.services.current.getHighlightGrant();
+        if (context.queue[0] !== op || grant.userId !== op.userId || grant.grantId !== op.grantId)
+          return;
         enqueue(({ context: current }) =>
           current.services.current.invalidateHighlightsPermission(),
         );

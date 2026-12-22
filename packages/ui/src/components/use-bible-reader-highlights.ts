@@ -3,7 +3,7 @@
 import { isHighlightsLive } from '@/lib/feature-flags';
 import { deriveHighlightedVerses } from '@/lib/highlight-projection';
 import { isPaletteHighlightColor, normalizeHighlightHex } from '@/lib/highlight-colors';
-import type { Highlight } from '@youversion/platform-core';
+import { YouVersionPlatformConfiguration, type Highlight } from '@youversion/platform-core';
 import type { BibleReaderHighlightIntent } from './bible-reader.types';
 import { READER_SIGN_IN_SCOPES } from './bible-reader-auth';
 import {
@@ -249,6 +249,10 @@ export function useBibleReaderHighlights({
       else refetch();
     },
     hasHighlightsPermission,
+    getHighlightGrant: () => ({
+      userId: YouVersionPlatformConfiguration.storedUserInfo?.id ?? null,
+      grantId: YouVersionPlatformConfiguration.oauthGrantId,
+    }),
     invalidateHighlightsPermission,
     consumeDataExchangeReturn,
     startSignInForHighlights: () =>

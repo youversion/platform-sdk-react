@@ -68,10 +68,21 @@ can still complete after remounting.
 </BibleReader.Root>
 ```
 
-With authentication disabled, built-in highlight actions require an existing
-`highlights` permission and Save requires an existing `write_notes` grant.
-If authorization is missing, the Reader omits the corresponding action. If
-authorization is lost while writing, the write fails without a prompt or redirect.
+With authentication disabled, the Reader needs a signed-in user with a saved
+`highlights` grant to fetch and display server highlights or show the highlight
+colors in verse actions. Save requires an existing `write_notes` grant. A failed
+highlight write never opens a prompt or redirects. A 401 rolls back the failed
+change and keeps existing highlights visible. The host may need to refresh
+the session before trying again. A 403 clears the current grant and hides
+server highlights until access is restored.
+
+If your app manages sign-in, passing `userInfo` to `YouVersionAuthProvider`
+alone does not populate the permission cache. Before mounting the Reader,
+configure the user's access token and call
+`YouVersionPlatformConfiguration.saveUserInfo(userInfo)`. If it returns
+`true`, call `YouVersionPlatformConfiguration.saveGrantedPermissions(permissions)`
+with only the permissions confirmed by the server for that user. Alternatively,
+pass `highlights` directly to `BibleReader.Root` to manage highlights yourself.
 
 The setting applies to this Reader instance. Any parent sign-in offered
 elsewhere in the host app can still establish a session. With controlled
