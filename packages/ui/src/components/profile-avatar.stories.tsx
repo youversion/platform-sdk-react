@@ -43,11 +43,7 @@ export const WithImage: Story = {
   tags: ['integration'],
   play: async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
-    const img = await waitFor(() => {
-      const candidate = root.querySelector('img');
-      if (!candidate) throw new Error('avatar image not rendered');
-      return candidate;
-    });
+    const img = await waitForElement(root, 'img', 'avatar image not rendered', { timeout: 1000 });
     await expect(img).toHaveAttribute('src', TEST_IMAGE);
     await waitFor(async () => {
       await expect(root.querySelector('[data-slot="avatar-fallback"]')).toBeNull();
@@ -61,22 +57,31 @@ export const InitialsFallback: Story = {
     src: ERROR_IMAGE,
   },
   tags: ['integration'],
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, args }) => {
     const root = await waitForShadowRoot(canvasElement);
     const fallback = await waitForElement(
       root,
       '[data-slot="avatar-fallback"]',
       'avatar fallback not rendered',
     );
-    await expect(fallback).toHaveTextContent('👩🏽‍🦱👩🏽‍🦱');
+    await expect(fallback).toHaveTextContent(args.name?.replace(' ', '') ?? '');
     await expect(root.querySelector('img')).toBeNull();
     const initials = document.createRange();
     initials.selectNodeContents(fallback);
     const bounds = initials.getBoundingClientRect();
     await expect(bounds.height).toBeLessThanOrEqual(fallback.clientHeight);
-    await expect(bounds.width).toBeLessThanOrEqual(fallback.getBoundingClientRect().width);
-    await expect(root.querySelector('[data-slot="avatar"]')).toHaveAttribute('aria-label', '👩🏽‍🦱 👩🏽‍🦱');
+    await expect(bounds.width).toBeLessThanOrEqual(fallback.clientWidth);
+    await expect(root.querySelector('[data-slot="avatar"]')).toHaveAttribute(
+      'aria-label',
+      args.name,
+    );
   },
+};
+
+export const KeycapInitials: Story = {
+  args: { name: '1️⃣ 2️⃣' },
+  tags: ['integration'],
+  play: InitialsFallback.play,
 };
 
 export const SingleName: Story = {

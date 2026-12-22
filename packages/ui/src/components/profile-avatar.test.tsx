@@ -60,17 +60,11 @@ describe('ProfileAvatar', () => {
     ['👩🏽‍🦱 Ana', '👩🏽‍🦱A'],
     ['e\u0301mile Zola', 'E\u0301Z'],
     ['Cher', 'C'],
+    ['Cam Michael Anderson', 'CA'],
+    ['cam anderson', 'CA'],
   ])('keeps complete initials for %s', (name, initials) => {
     renderProfileAvatar({ name });
     expect(screen.getByLabelText(name).textContent).toBe(initials);
-  });
-
-  it('derives uppercase initials from the first and last words', () => {
-    renderProfileAvatar({ name: 'Cam Michael Anderson' });
-    expect(screen.getByText('CA')).toBeInTheDocument();
-
-    renderProfileAvatar({ name: 'cam anderson' });
-    expect(screen.getAllByText('CA')).toHaveLength(2);
   });
 
   it('forwards class names, DOM props, clicks, and its Radix ref', async () => {

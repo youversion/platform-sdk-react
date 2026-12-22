@@ -22,7 +22,7 @@ function getInitial(word = ''): string {
   return initialSegmenter.segment(word).containing(0)?.segment ?? '';
 }
 
-const emoji = /[\p{Emoji_Presentation}\p{Extended_Pictographic}]/u;
+const emoji = /[\p{Emoji_Presentation}\p{Extended_Pictographic}]|[0-9#*]\uFE0F?\u20E3/u;
 
 function getInitials(name?: string | null) {
   const words = name?.trim().split(/\s+/) ?? [];
