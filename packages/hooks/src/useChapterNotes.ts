@@ -23,12 +23,16 @@ export type UseChapterNotesOptions = {
   /** Chapter-only USFM reference, e.g. `JHN.1`. Verse, range, or malformed references leave reads idle. */
   passage_id: string;
 };
+export type ChapterNotesReadOptions = UseApiDataOptions & {
+  /** Report loading during background refreshes while keeping cached notes visible. Defaults to false. */
+  loadingDuringRefresh?: boolean;
+};
 export type UseChapterNotesResult = UseNamedQueryResult<'notes', Note[]>;
 
 /** Reads a complete chapter's Notes snapshot for the identified account with `read_notes`. */
 export function useChapterNotes(
   { version_id, passage_id }: UseChapterNotesOptions,
-  options?: UseApiDataOptions,
+  options?: ChapterNotesReadOptions,
 ): UseChapterNotesResult {
   const override = useHookOverride('useChapterNotes');
   const auth = useContext(YouVersionAuthContext);
@@ -84,6 +88,7 @@ export function useChapterNotes(
       enabled,
       keepPreviousData: false,
       restartInitialFetchOnRefetch: true,
+      loadingDuringRefresh: options?.loadingDuringRefresh,
     },
   );
 

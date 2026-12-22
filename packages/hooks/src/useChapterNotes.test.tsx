@@ -87,6 +87,33 @@ it('rejects repeated page tokens without publishing a partial snapshot', async (
   expect(read).toHaveBeenCalledTimes(2);
 });
 
+it('reports background loading only to callers that request it and keeps their cached notes', async () => {
+  const { Wrapper } = notesSession();
+  const refresh = Promise.withResolvers<Collection<Note>>();
+  const read = vi
+    .spyOn(NotesClient.prototype, 'getNotes')
+    .mockResolvedValueOnce(privatePage)
+    .mockReturnValueOnce(refresh.promise);
+  const chapter = { version_id: 111, passage_id: 'JHN.1' };
+  const { result } = renderHook(
+    () => ({
+      standard: useChapterNotes(chapter),
+      reader: useChapterNotes(chapter, { loadingDuringRefresh: true }),
+    }),
+    { wrapper: Wrapper },
+  );
+  await waitFor(() => expect(result.current.reader.notes).toEqual(privatePage.data));
+  act(() => result.current.reader.refetch());
+  await waitFor(() => expect(result.current.reader.loading).toBe(true));
+  expect(result.current.standard.loading).toBe(false);
+  expect(result.current.reader.notes).toEqual(privatePage.data);
+  expect(read).toHaveBeenCalledTimes(2);
+  await act(async () => refresh.resolve({ data: [], next_page_token: null }));
+  await waitFor(() => expect(result.current.reader.loading).toBe(false));
+  expect(result.current.reader.notes).toEqual([]);
+  expect(result.current.standard.notes).toEqual([]);
+});
+
 it.each(['create', 'update', 'delete'] as const)(
   're-reads Notes and highlights after %s without publishing write responses',
   async (operation) => {
