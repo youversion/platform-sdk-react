@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, waitFor } from 'storybook/test';
-import { waitForShadowRoot } from '../test/storybook-dom';
+import { waitForElement, waitForShadowRoot } from '../test/storybook-dom';
 import { ProfileAvatar } from './profile-avatar';
 
 const TEST_IMAGE =
@@ -22,7 +22,7 @@ const meta = {
   argTypes: {
     name: {
       control: 'text',
-      description: 'Full display name; first initial is used as the fallback',
+      description: 'Full display name used for first and last initials',
     },
     src: {
       control: 'text',
@@ -57,20 +57,25 @@ export const WithImage: Story = {
 
 export const InitialsFallback: Story = {
   args: {
-    name: 'Cam Anderson',
+    name: '👩🏽‍🦱 👩🏽‍🦱',
     src: ERROR_IMAGE,
   },
   tags: ['integration'],
   play: async ({ canvasElement }) => {
     const root = await waitForShadowRoot(canvasElement);
-    await waitFor(async () => {
-      await expect(root.querySelector('[data-slot="avatar-fallback"]')).toHaveTextContent('CA');
-      await expect(root.querySelector('img')).toBeNull();
-    });
-    await expect(root.querySelector('[data-slot="avatar"]')).toHaveAttribute(
-      'aria-label',
-      'Cam Anderson',
+    const fallback = await waitForElement(
+      root,
+      '[data-slot="avatar-fallback"]',
+      'avatar fallback not rendered',
     );
+    await expect(fallback).toHaveTextContent('👩🏽‍🦱👩🏽‍🦱');
+    await expect(root.querySelector('img')).toBeNull();
+    const initials = document.createRange();
+    initials.selectNodeContents(fallback);
+    const bounds = initials.getBoundingClientRect();
+    await expect(bounds.height).toBeLessThanOrEqual(fallback.clientHeight);
+    await expect(bounds.width).toBeLessThanOrEqual(fallback.getBoundingClientRect().width);
+    await expect(root.querySelector('[data-slot="avatar"]')).toHaveAttribute('aria-label', '👩🏽‍🦱 👩🏽‍🦱');
   },
 };
 

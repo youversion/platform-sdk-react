@@ -16,17 +16,22 @@ let initialSegmenter: Intl.Segmenter | undefined;
 
 function getInitial(word = ''): string {
   if (!word) return '';
+  // A code point preserves surrogate pairs but can omit combining marks or part of an emoji.
   if (Intl.Segmenter === undefined) return Array.from(word)[0] ?? '';
   initialSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
   return initialSegmenter.segment(word).containing(0)?.segment ?? '';
 }
 
-/** "Cam Anderson" → "CA", "Cher" → "C". */
-function getInitials(name?: string | null): string {
+const emoji = /[\p{Emoji_Presentation}\p{Extended_Pictographic}]/u;
+
+function getInitials(name?: string | null) {
   const words = name?.trim().split(/\s+/) ?? [];
   const first = getInitial(words[0]);
   const last = words.length > 1 ? getInitial(words[words.length - 1]) : '';
-  return (first + last).toUpperCase();
+  return {
+    initials: (first + last).toUpperCase(),
+    isEmojiPair: emoji.test(first) && emoji.test(last),
+  };
 }
 
 /**
@@ -37,7 +42,7 @@ const ProfileAvatarImplementation = React.forwardRef<
   React.ComponentRef<typeof Avatar>,
   ProfileAvatarProps
 >(({ name, src, className, ...props }, ref) => {
-  const initial = getInitials(name);
+  const { initials, isEmojiPair } = getInitials(name);
   const [imageLoaded, setImageLoaded] = React.useState(false);
   return (
     <>
@@ -58,10 +63,11 @@ const ProfileAvatarImplementation = React.forwardRef<
         ) : null}
         <AvatarFallback
           className={cn(
-            'yv:border-2 yv:border-solid yv:border-foreground yv:bg-background yv:font-sans yv:text-xs yv:font-bold yv:text-foreground',
+            'yv:border-2 yv:border-solid yv:border-foreground yv:bg-background yv:font-sans yv:font-bold yv:whitespace-nowrap yv:text-foreground',
+            isEmojiPair ? 'yv:text-[0.625rem]' : 'yv:text-xs',
           )}
         >
-          {initial}
+          {initials}
         </AvatarFallback>
       </Avatar>
     </>
