@@ -2919,6 +2919,85 @@ export const NoOpColorClear: Story = {
   }),
 };
 
+function markerWithoutSave(verseActionItems: 'copy'[]): Story {
+  return {
+    loaders: [prepareCallback],
+    parameters: sessionWithNotes(singleNote),
+    render: () => (
+      <div className="yv:h-screen">
+        <BibleReader.Root
+          defaultBook="JHN"
+          defaultChapter="1"
+          defaultVersionId={111}
+          verseActionItems={verseActionItems}
+        >
+          <BibleReader.Content />
+        </BibleReader.Root>
+      </div>
+    ),
+    play: withWritableSession(async ({ canvasElement }) => {
+      const root = await waitForShadowRoot(canvasElement);
+      const marker = await within(await readerVerse(root, 2)).findByRole('button', {
+        name: 'Notes 2',
+      });
+      await selectVerses(root, [1]);
+      if (verseActionItems.length) {
+        const overlays = await readerOverlays(root);
+        await overlays.findByRole('button', { name: 'Copy' });
+        await expect(overlays.queryByRole('button', { name: 'Save' })).toBeNull();
+      } else {
+        await expect(root.querySelector('[role="dialog"]')).toBeNull();
+      }
+      await userEvent.click(marker);
+      const overlays = await readerOverlays(root);
+      const dialog = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+      await waitFor(() => expect(dialog.getByText(singleNote.content)).toBeVisible());
+      const saved = deferred<NoteRequest>();
+      getWorker().use(
+        http.post<never, NoteRequest>('*/v1/notes', async ({ request }) => {
+          const body = await request.json();
+          saved.resolve(body);
+          return noteResponse(body);
+        }),
+      );
+      await fillEditor(dialog.getByRole<HTMLTextAreaElement>('textbox'), 'Another note');
+      await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+      await expect(await saved.promise).toMatchObject({
+        content: 'Another note',
+        passage: singleNote.passage,
+      });
+      await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+
+      YouVersionPlatformConfiguration.saveAuthData(
+        'notes-story-token',
+        'notes-story-refresh',
+        new Date('2100-01-01'),
+        { userId: 'notes-story-user', scope: 'profile read_notes' },
+      );
+      const verse = within(await readerVerse(root, 2));
+      await userEvent.click(await verse.findByRole('button', { name: 'Notes 2' }));
+      const history = within(await overlays.findByRole('dialog', { name: 'John 1:2' }));
+      await waitFor(() => expect(history.getByText(singleNote.content)).toBeVisible());
+      await expect(history.queryByRole('textbox')).toBeNull();
+      await expect(within(history.getByRole('article')).queryByRole('button')).toBeNull();
+
+      YouVersionPlatformConfiguration.clearAuthTokens();
+      await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(verse.queryByRole('button', { name: 'Notes 2' })).toBeNull());
+    }),
+  };
+}
+
+export const MarkerWithCustomActions: Story = {
+  ...markerWithoutSave(['copy']),
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+};
+
+export const MarkerWithEmptyActions: Story = {
+  ...markerWithoutSave([]),
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+};
+
 export const ReadOnlyAfterWritePermissionLoss: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],

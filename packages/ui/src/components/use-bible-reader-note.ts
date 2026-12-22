@@ -289,7 +289,7 @@ export function useBibleReaderNote({
   listSelection,
   getSavedNote,
   enabled,
-  hostOwnsSignIn,
+  allowSignIn,
   persistHighlight = true,
   onSaved,
   onInvalidated,
@@ -299,7 +299,7 @@ export function useBibleReaderNote({
   listSelection?: NoteSelection;
   getSavedNote: (id: string) => Note | undefined;
   enabled: boolean;
-  hostOwnsSignIn: boolean;
+  allowSignIn: boolean;
   persistHighlight?: boolean;
   onSaved: (selection: NoteSelection) => void;
   onInvalidated: (selection: NoteSelection) => void;
@@ -318,8 +318,7 @@ export function useBibleReaderNote({
   const oauthCallbackState = auth?.oauthCallbackState;
   const oauthCallbackSuperseded = auth?.oauthCallbackSuperseded;
   const oauthFailedCallbackState = oauthCallbackSuperseded ? null : auth?.oauthFailedCallbackState;
-  const canAuthorize =
-    enabled && auth !== null && auth.isHostControlled === false && !hostOwnsSignIn;
+  const canAuthorize = enabled && allowSignIn && auth?.isHostControlled === false;
   const createNote = useCreateNote();
   const updateNote = useUpdateNote();
   const deleteNote = useDeleteNote();

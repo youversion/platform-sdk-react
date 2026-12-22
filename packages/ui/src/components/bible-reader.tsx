@@ -692,13 +692,15 @@ function Content() {
     selection: NoteDraft['selection'];
     focusNoteId?: string;
   } | null>(null);
-  const canSaveNotes = verseActions !== 'none' && (!verseActionItems || !!includeSave);
+  const saveConfigured = !verseActionItems || !!includeSave;
+  const notesEnabled =
+    verseActions !== 'none' && (saveConfigured || (showVerseNumbers && !getVerseIndicator));
   const notes = useBibleReaderNote({
     reader: scrollContainerRef,
     listSelection: noteList?.selection,
     getSavedNote,
-    enabled: canSaveNotes,
-    hostOwnsSignIn: !!onSignInPress,
+    enabled: notesEnabled,
+    allowSignIn: saveConfigured && !onSignInPress,
     persistHighlight: !isHighlightsControlled,
     onSaved: clearNoteSelection,
     onInvalidated: clearNoteSelection,
@@ -708,12 +710,7 @@ function Content() {
     versionId,
     chapterPassageId: chapterReference,
     highlightedVerses,
-    enabled:
-      !chapterUnavailable &&
-      ((verseActions !== 'none' && showVerseNumbers && !getVerseIndicator) ||
-        canSaveNotes ||
-        !!notes.flow ||
-        !!noteList),
+    enabled: !chapterUnavailable && (notesEnabled || !!notes.flow || !!noteList),
   });
   const noteScope = JSON.stringify([
     auth?.userInfo?.userId,
