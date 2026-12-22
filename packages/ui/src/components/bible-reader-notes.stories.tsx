@@ -4145,8 +4145,10 @@ export const DisabledAuthenticationUsesExistingGrants: Story = {
         }),
       );
       const { composer } = await openComposer(root, 'John 1:1');
+      await userEvent.type(composer.getByRole('textbox'), 'Saved note');
       await userEvent.click(composer.getByRole('button', { name: 'Save' }));
       await expect(await saved.promise).toMatchObject({
+        content: 'Saved note',
         passage: { bible_id: 111, passage_id: 'JHN.1.1' },
       });
       await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
@@ -4154,6 +4156,7 @@ export const DisabledAuthenticationUsesExistingGrants: Story = {
       await selectVerses(root, [2]);
       const { composer: rejected } = await openComposer(root, 'John 1:2');
       getWorker().use(http.post('*/v1/notes', () => HttpResponse.json({}, { status: 403 })));
+      await userEvent.type(rejected.getByRole('textbox'), 'Rejected note');
       await userEvent.click(rejected.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(rejected.getByRole('alert')).toBeVisible());
       await expect(createNote).toHaveBeenCalledTimes(2);
