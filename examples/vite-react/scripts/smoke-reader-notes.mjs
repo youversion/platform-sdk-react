@@ -41,6 +41,7 @@ const api = 'https://notes-smoke.example.test';
 const browser = await chromium.launch();
 const context = await browser.newContext({
   locale: 'en-US',
+  hasTouch: true,
   viewport: { width: 1280, height: 900 },
 });
 context.setDefaultTimeout(8_000);
@@ -462,6 +463,23 @@ try {
   const edit = page.getByRole('dialog', { name: 'Edit', exact: true });
   await edit.getByText('John 1:2,4', { exact: true }).waitFor();
   const saveEdit = edit.getByRole('button', { name: 'Save', exact: true });
+  // A host may scale rem units down while touch targets stay at 44 CSS pixels.
+  const smallRoot = await page.addStyleTag({ content: 'html { font-size: 62.5% }' });
+  await editor(page).scrollIntoViewIfNeeded();
+  const visibility = edit.getByRole('switch');
+  const toggle = await visibility.boundingBox();
+  const field = await editor(page).boundingBox();
+  assert.ok(toggle && field);
+  assert.ok(toggle.height >= 44 && toggle.width >= 44);
+  assert.ok(
+    await editor(page).evaluate((element) => parseFloat(getComputedStyle(element).fontSize) >= 16),
+  );
+  await page.touchscreen.tap(toggle.x + toggle.width / 2, field.y + 1);
+  assert.equal(await visibility.getAttribute('aria-checked'), 'false');
+  assert.ok(await editor(page).evaluate((element) => element.matches(':focus')));
+  assert.ok(await saveEdit.isDisabled());
+  await smallRoot.evaluate((style) => style.remove());
+
   await editor(page).fill('Edited Notes smoke');
   await saveEdit.click();
   await edit.getByRole('alert').waitFor();

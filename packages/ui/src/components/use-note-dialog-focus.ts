@@ -17,12 +17,14 @@ export type NoteDialogFocus = {
 export function useNoteDialogFocus({
   view,
   requestId,
+  saveFailed,
   focusNoteId,
   savedNotesStatus,
   confirming,
 }: {
   view: 'create' | 'edit' | 'savedNotes';
   requestId?: string;
+  saveFailed: boolean;
   focusNoteId?: string;
   savedNotesStatus: SavedNotesStatus;
   confirming: boolean;
@@ -58,7 +60,8 @@ export function useNoteDialogFocus({
     const content = contentRef.current;
     if (!confirming || !content) return;
     content.scrollTop = 0;
-    cancelRef.current?.focus({ preventScroll: true });
+    // A long preview can push Cancel below the fold on short screens.
+    cancelRef.current?.focus();
   }, [confirming]);
 
   useLayoutEffect(() => {
@@ -67,9 +70,11 @@ export function useNoteDialogFocus({
     const restore = returnTarget.current;
     returnTarget.current = null;
     const target = editButtonRef.current;
-    // Delete can return to Create with the same request ID.
-    if (previous.current.view !== view || previous.current.requestId !== requestId) {
-      previous.current = { view, requestId };
+    // A failed create replay can rotate the request ID without leaving the draft.
+    const viewChanged = previous.current.view !== view;
+    const draftChanged = previous.current.requestId !== requestId && !saveFailed;
+    previous.current = { view, requestId };
+    if (viewChanged || draftChanged) {
       content.scrollTop = 0;
       if (editorRef.current) editorRef.current.scrollTop = 0;
       const fallback = editorRef.current ?? closeRef.current;
@@ -83,7 +88,7 @@ export function useNoteDialogFocus({
       if (pending.current.matches(':focus')) target?.focus();
       pending.current = null;
     }
-  }, [confirming, view, requestId, focusNoteId, savedNotesStatus]);
+  }, [confirming, view, requestId, saveFailed, focusNoteId, savedNotesStatus]);
 
   function onOpenAutoFocus(event: Event) {
     event.preventDefault();
