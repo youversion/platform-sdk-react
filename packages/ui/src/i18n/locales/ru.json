@@ -123,5 +123,12 @@
   "untitledSerifFontName": "Untitled Serif",
   "bibleLanguagesHeading": "Языки Библии",
   "languageVersionsHeading": "Переводы на: {{language}}",
-  "versionsStatistics": "Переводов: {{versionsCount}} на языках: {{languagesCount}}"
+  "versionsStatistics": "Переводов: {{versionsCount}} на языках: {{languagesCount}}",
+  "showMore": "Ещё",
+  "highlightBlue": "синий",
+  "highlightGreen": "зелёный",
+  "highlightOrange": "оранжевый",
+  "highlightPink": "розовый",
+  "highlightPurple": "фиолетовый",
+  "highlightYellow": "жёлтый"
 }

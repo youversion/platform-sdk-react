@@ -38,6 +38,13 @@ function brandFontLinks(ownerDocument: Document): HTMLLinkElement[] {
   );
 }
 
+function fallbackFontFamilies(ownerDocument: Document): string[] {
+  return Array.from(ownerDocument.head.querySelectorAll('style'))
+    .flatMap((style) => Array.from((style.textContent ?? '').matchAll(/font-family: '([^']+)'/g)))
+    .map((match) => match[1]!)
+    .filter((family, index, families) => families.indexOf(family) === index);
+}
+
 function createTestDocument() {
   const ownerDocument = document.implementation.createHTMLDocument();
   const container = ownerDocument.createElement('div');
@@ -59,6 +66,11 @@ describe('Font stylesheet injection via YouVersionProvider', () => {
       'https://api.youversion.com/v1/fonts/1/stylesheet?app_key=key-basic',
     ]);
     expect(googleFontLinks(ownerDocument)).toHaveLength(1);
+    // Metric-matched fallbacks must live in the document: shadow roots ignore @font-face.
+    expect(fallbackFontFamilies(ownerDocument)).toEqual([
+      'YV Inter Fallback',
+      'YV Untitled Serif Fallback',
+    ]);
 
     // Font installation must not gate or blank the consumer tree.
     expect(ownerDocument.body.querySelector('[data-testid="child"]')?.textContent).toBe('hello');
@@ -101,6 +113,8 @@ describe('Font stylesheet injection via YouVersionProvider', () => {
 
       expect(googleFontLinks(ownerDocument)).toHaveLength(1);
       expect(brandFontLinks(ownerDocument)).toHaveLength(0);
+      // Without Untitled Serif, its fallback must stay undeclared so Source Serif 4 renders.
+      expect(fallbackFontFamilies(ownerDocument)).toEqual(['YV Inter Fallback']);
     } finally {
       consoleError.mockRestore();
     }
@@ -124,6 +138,24 @@ describe('Font stylesheet injection via YouVersionProvider', () => {
     await waitFor(() => {
       expect(ownerDocument.body.querySelector('[data-testid="child"]')?.textContent).toBe('hello');
     });
+  });
+
+  it('drops the Untitled Serif fallback when the gated stylesheet fails, so Source Serif 4 renders', () => {
+    const { ownerDocument, container } = createTestDocument();
+    render(<YvFonts appKey="key-brand-error" />, { container });
+    expect(fallbackFontFamilies(ownerDocument)).toContain('YV Untitled Serif Fallback');
+
+    const [brandLink] = brandFontLinks(ownerDocument);
+    expect(brandLink).toBeDefined();
+    brandLink!.dispatchEvent(new Event('error'));
+    expect(fallbackFontFamilies(ownerDocument)).toEqual(['YV Inter Fallback']);
+
+    // A later mount must not reinstall the fallback in front of Source Serif 4.
+    const laterContainer = ownerDocument.createElement('div');
+    ownerDocument.body.append(laterContainer);
+    render(<YvFonts appKey="key-brand-error" />, { container: laterContainer });
+    expect(fallbackFontFamilies(ownerDocument)).toEqual(['YV Inter Fallback']);
+    expect(brandFontLinks(ownerDocument)).toEqual([brandLink]);
   });
 
   it('deduplicates the font <link> when multiple providers are rendered', () => {
@@ -189,7 +221,8 @@ describe('Font stylesheet injection via YouVersionProvider', () => {
   it('places provider and standalone font resources before host styles', async () => {
     const providerDocument = createTestDocument();
     const providerHostStyle = providerDocument.ownerDocument.createElement('style');
-    providerHostStyle.textContent = "@font-face { font-family: 'Untitled Serif'; src: local('serif'); }";
+    providerHostStyle.textContent =
+      "@font-face { font-family: 'Untitled Serif'; src: local('serif'); }";
     providerDocument.ownerDocument.head.append(providerHostStyle);
 
     render(<YouVersionProvider appKey="key-host-font">provider</YouVersionProvider>, {
@@ -240,9 +273,11 @@ describe('Font stylesheet injection via YouVersionProvider', () => {
 
     await waitFor(() => {
       const [brandLink] = brandFontLinks(ownerDocument);
+      const brandFallbackStyle = ownerDocument.head.querySelector('style[data-yv-font-faces]');
       expect(brandLink).toBeDefined();
       expect(Array.from(ownerDocument.head.children)).toEqual([
         serverFontStyle,
+        brandFallbackStyle,
         brandLink,
         hostStyle,
       ]);
@@ -252,14 +287,47 @@ describe('Font stylesheet injection via YouVersionProvider', () => {
   it('emits base and gated stylesheets during server rendering with a DOM shim', () => {
     const html = renderToString(<YvFonts appKey="key-ssr" />);
 
-    expect(html).toContain('data-href="yv-sdk-base-fonts"');
-    expect(html).toContain(
-      `@import url('${GOOGLE_FONTS_HREF}') layer(yv-sdk-fonts);`,
-    );
+    // React merges same-precedence style resources into one tag with a space-separated href.
+    expect(html).toMatch(/data-href="[^"]*\byv-sdk-base-fonts\b/);
+    expect(html).toContain("font-family: 'YV Inter Fallback'");
+    expect(html).toContain("font-family: 'YV Untitled Serif Fallback'");
+    expect(html).toContain(`@import url('${GOOGLE_FONTS_HREF}') layer(yv-sdk-fonts);`);
     expect(html).toContain(
       'rel="stylesheet" href="https://api.youversion.com/v1/fonts/1/stylesheet?app_key=key-ssr"',
     );
     expect(html).toContain('data-precedence="yv-sdk-fonts"');
+  });
+
+  it('keeps the server base fonts when the gated stylesheet fails after hydration', async () => {
+    const { ownerDocument, container } = createTestDocument();
+    const serverResources = ownerDocument.createElement('template');
+    serverResources.innerHTML = renderToString(<YvFonts appKey="key-ssr-error" />);
+    ownerDocument.head.append(...Array.from(serverResources.content.children));
+    const serverBrandLink = brandFontLinks(ownerDocument)[0];
+    if (!serverBrandLink) throw new Error('server brand link was not rendered');
+
+    let hydratedRoot: Root | undefined;
+    try {
+      await act(async () => {
+        hydratedRoot = hydrateRoot(container, <YvFonts appKey="key-ssr-error" />);
+      });
+      const laterContainer = ownerDocument.createElement('div');
+      ownerDocument.body.append(laterContainer);
+      render(<YvFonts appKey="key-ssr-error" />, { container: laterContainer });
+
+      serverBrandLink.dispatchEvent(new Event('error'));
+
+      // Only the brand fallback goes; the Google Fonts import and Inter fallback stay.
+      expect(fallbackFontFamilies(ownerDocument)).toEqual(['YV Inter Fallback']);
+      expect(
+        Array.from(ownerDocument.head.querySelectorAll('style')).some((style) =>
+          style.textContent?.includes(`@import url('${GOOGLE_FONTS_HREF}')`),
+        ),
+      ).toBe(true);
+    } finally {
+      if (hydratedRoot) await act(async () => hydratedRoot?.unmount());
+      container.remove();
+    }
   });
 
   it('reuses server font resources during hydration and later client mounts', async () => {
@@ -290,9 +358,12 @@ describe('Font stylesheet injection via YouVersionProvider', () => {
           onRecoverableError: (error) => recoverableErrors.push(error),
         });
       });
-      const clientMount = render(<YouVersionProvider appKey="key-hydrate">{null}</YouVersionProvider>, {
-        container: clientContainer,
-      });
+      const clientMount = render(
+        <YouVersionProvider appKey="key-hydrate">{null}</YouVersionProvider>,
+        {
+          container: clientContainer,
+        },
+      );
       unmountClient = clientMount.unmount;
 
       await waitFor(() => {

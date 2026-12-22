@@ -78,8 +78,6 @@ export type UseBibleReaderHighlightsReturn = {
    * an existing grant. The caller also checks the feature flag.
    */
   highlightsInteractive: boolean;
-  /** Revalidates the currently displayed chapter while keeping its cached colors. */
-  refresh: () => void;
   /** Whether the just-in-time permission confirm dialog is open. */
   permissionDialogOpen: boolean;
   /** Controlled open-change for the permission confirm dialog. */
@@ -246,8 +244,7 @@ export function useBibleReaderHighlights({
     createHighlight,
     deleteHighlight,
     refetch: () => {
-      // Highlight writes target the requested scope; Notes refresh targets the
-      // displayed chapter separately through `refresh` below.
+      // Highlight writes target the requested scope even during navigation.
       if (isDisplayingRetainedChapter) refetchDestination();
       else refetch();
     },
@@ -429,9 +426,6 @@ export function useBibleReaderHighlights({
     // The caller also checks the feature flag. Without the Reader's auth flow,
     // the color row is useful only with a session and an existing grant.
     highlightsInteractive: hasAuthProvider && canUseHighlights,
-    refresh: () => {
-      if (live) refetch();
-    },
     permissionDialogOpen,
     signInDialogOpen,
     ...api,

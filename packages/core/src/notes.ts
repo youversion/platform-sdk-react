@@ -1,7 +1,8 @@
 import * as z from 'zod/mini';
 import { resolveAuthToken } from './auth-token';
 import { assertUsableVersion } from './bible-chapter';
-import type { ApiClient } from './client';
+import { getHttpStatus, type ApiClient, type ApiResponse } from './client';
+import { YouVersionPlatformConfiguration as config } from './YouVersionPlatformConfiguration';
 import {
   CreateNoteSchema,
   NoteIdSchema,
@@ -43,8 +44,8 @@ function notePath(noteId: string): string {
   return `${NOTES_PATH}/${encodeURIComponent(NoteIdSchema.parse(noteId))}`;
 }
 
-function authHeaders(lat?: string): BearerAuthHeaders {
-  return { Authorization: `Bearer ${resolveAuthToken(lat, 'accessing notes')}` };
+function authHeaders(accessToken?: string): BearerAuthHeaders {
+  return { Authorization: `Bearer ${resolveAuthToken(accessToken, 'accessing notes')}` };
 }
 
 function toNoteBody<T extends { passage?: NotePassage | null | undefined }>(data: T) {
@@ -60,7 +61,7 @@ function toNoteBody<T extends { passage?: NotePassage | null | undefined }>(data
 /**
  * Client for the authenticated user's notes (`/v1/notes`).
  * Reads require `read_notes`; writes require `write_notes`.
- * Pass a long access token per call, or use the signed-in platform session.
+ * Pass an OAuth access token per call, or use the signed-in platform session.
  * Each call retains the token resolved when it starts, even if the session changes.
  */
 export class NotesClient {
@@ -74,21 +75,40 @@ export class NotesClient {
   /**
    * Lists one page of notes with `read_notes` access. An empty page can still have a continuation token.
    * Malformed notes are skipped without discarding the page's continuation token.
+   * A collection 403 removes `read_notes` from the unchanged SDK session,
+   * notifying all providers. Explicit tokens for other sessions do not change SDK grants.
    * @param options - Passage and version filters, page size, and optional cursor.
-   * @param lat - Long access token. Defaults to the signed-in session.
+   * @param accessToken - The signed-in user's OAuth access token. If omitted, the SDK uses
+   *   the token it stored during browser sign-in.
    * @returns The notes and the next page token, or `null` when the list ends.
    * @throws If input, authentication, the request, or the response is invalid.
    */
-  async getNotes(options: GetNotesOptions = {}, lat?: string): Promise<Collection<Note>> {
+  async getNotes(options: GetNotesOptions = {}, accessToken?: string): Promise<Collection<Note>> {
     const { version_id, passage_id, page_size, page_token } = GetNotesOptionsSchema.parse(options);
-    const headers = authHeaders(lat);
-    if (version_id !== undefined) await assertUsableVersion(this.client, version_id);
+    const headers = authHeaders(accessToken);
     const query: NotesQuery = {};
     if (version_id !== undefined) query.bible_id = version_id;
     if (passage_id !== undefined) query.passage_id = passage_id;
     if (page_size !== undefined) query.page_size = page_size;
     if (page_token != null) query.page_token = page_token;
-    const { status, data } = await this.client.getWithStatus<unknown>(NOTES_PATH, query, headers);
+    const session = config.readOAuthSession();
+    if (version_id !== undefined) await assertUsableVersion(this.client, version_id);
+    let response: ApiResponse<unknown>;
+    try {
+      response = await this.client.getWithStatus<unknown>(NOTES_PATH, query, headers);
+    } catch (error) {
+      const status = getHttpStatus(error);
+      if (
+        status === 403 &&
+        session &&
+        headers.Authorization === `Bearer ${session.accessToken}` &&
+        this.client.matchesApp(config.appKey, config.apiHost)
+      ) {
+        config.revokeNotesReadAccess(session);
+      }
+      throw error;
+    }
+    const { status, data } = response;
     if (status === 204) {
       return { data: [], next_page_token: null };
     }
@@ -99,25 +119,31 @@ export class NotesClient {
   /**
    * Gets one note with `read_notes` access.
    * @param noteId - Opaque ID returned by the Notes API.
-   * @param lat - Long access token. Defaults to the signed-in session.
+   * @param accessToken - The signed-in user's OAuth access token. If omitted, the SDK uses
+   *   the token it stored during browser sign-in.
    * @returns The requested note.
    * @throws If input, authentication, the request, or the response is invalid.
    */
-  async getNote(noteId: string, lat?: string): Promise<Note> {
-    const response = await this.client.get<unknown>(notePath(noteId), undefined, authHeaders(lat));
+  async getNote(noteId: string, accessToken?: string): Promise<Note> {
+    const response = await this.client.get<unknown>(
+      notePath(noteId),
+      undefined,
+      authHeaders(accessToken),
+    );
     return NoteSchema.parse(response);
   }
 
   /**
    * Creates a note with `write_notes` access.
    * @param data - Note fields. Reuse `request_id` to retry the same create.
-   * @param lat - Long access token. Defaults to the signed-in session.
+   * @param accessToken - The signed-in user's OAuth access token. If omitted, the SDK uses
+   *   the token it stored during browser sign-in.
    * @returns The saved note, including its ID.
    * @throws If input, authentication, the request, or the response is invalid.
    */
-  async createNote(data: CreateNote, lat?: string): Promise<Note> {
+  async createNote(data: CreateNote, accessToken?: string): Promise<Note> {
     const parsed = CreateNoteSchema.parse(data);
-    const headers = authHeaders(lat);
+    const headers = authHeaders(accessToken);
     if (parsed.passage) await assertUsableVersion(this.client, parsed.passage.version_id);
     const body = toNoteBody(parsed);
     const response = await this.client.post<unknown>(NOTES_PATH, body, undefined, headers);
@@ -128,13 +154,14 @@ export class NotesClient {
    * Updates a note with `write_notes` access.
    * @param noteId - Opaque ID returned by the Notes API.
    * @param data - Fields to change. Omit a field to keep it; use `null` to clear a nullable field.
-   * @param lat - Long access token. Defaults to the signed-in session.
+   * @param accessToken - The signed-in user's OAuth access token. If omitted, the SDK uses
+   *   the token it stored during browser sign-in.
    * @returns The updated note.
    * @throws If input, authentication, the request, or the response is invalid.
    */
-  async updateNote(noteId: string, data: UpdateNote, lat?: string): Promise<Note> {
+  async updateNote(noteId: string, data: UpdateNote, accessToken?: string): Promise<Note> {
     const parsed = UpdateNoteSchema.parse(data);
-    const headers = authHeaders(lat);
+    const headers = authHeaders(accessToken);
     if (parsed.passage) await assertUsableVersion(this.client, parsed.passage.version_id);
     const body = toNoteBody(parsed);
     const response = await this.client.patch<unknown>(notePath(noteId), body, undefined, headers);
@@ -144,11 +171,12 @@ export class NotesClient {
   /**
    * Deletes a note with `write_notes` access.
    * @param noteId - Opaque ID returned by the Notes API.
-   * @param lat - Long access token. Defaults to the signed-in session.
+   * @param accessToken - The signed-in user's OAuth access token. If omitted, the SDK uses
+   *   the token it stored during browser sign-in.
    * @returns A promise that resolves when the note is deleted.
    * @throws If the ID is invalid, authentication is missing, or the request fails.
    */
-  async deleteNote(noteId: string, lat?: string): Promise<void> {
-    await this.client.delete<void>(notePath(noteId), undefined, authHeaders(lat));
+  async deleteNote(noteId: string, accessToken?: string): Promise<void> {
+    await this.client.delete<void>(notePath(noteId), undefined, authHeaders(accessToken));
   }
 }

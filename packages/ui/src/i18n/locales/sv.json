@@ -123,5 +123,12 @@
   "footnoteAriaLabel": "Fotnot",
   "increaseFontSizeAriaLabel": "Öka teckenstorlek",
   "interFontName": "Inter",
-  "untitledSerifFontName": "Untitled Serif"
+  "untitledSerifFontName": "Untitled Serif",
+  "showMore": "Mer",
+  "highlightBlue": "blå",
+  "highlightGreen": "grön",
+  "highlightOrange": "orange",
+  "highlightPink": "rosa",
+  "highlightPurple": "lila",
+  "highlightYellow": "gul"
 }

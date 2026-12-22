@@ -8,40 +8,136 @@ const UNTITLED_SERIF_FONT_ID = 1;
 const GOOGLE_FONTS_STYLESHEET =
   'https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=Source+Serif+4:wght@400;700&display=swap';
 const BASE_FONT_STYLE_HREF = 'yv-sdk-base-fonts';
-const GOOGLE_FONTS_IMPORT = `@import url('${GOOGLE_FONTS_STYLESHEET}') layer(yv-sdk-fonts);`;
+const BRAND_FONT_FALLBACK_STYLE_HREF = 'yv-sdk-brand-font-fallback';
+
+/*
+ * Metric-matched fallbacks: local Arial and Times New Roman (or their
+ * metric-compatible Liberation clones) resized so their text takes the same
+ * space as Inter and Untitled Serif. When the web font swaps in, the letterforms
+ * change but lines keep their width and height, so nothing shifts.
+ *
+ * Generated from the real font files, not guessed: `@capsizecss/unpack` reads
+ * each web font, and `@capsizecss/core` `createFontStack` compares it with
+ * `@capsizecss/metrics` for the local font, one face per weight the SDK renders.
+ * Inter's 500 and 700 faces use the variable font's wght instances. Regenerate
+ * these when a font file changes. The family names must match `--yv-font-sans` and
+ * `--yv-font-serif` in packages/core/src/styles/theme.css.
+ */
+const INTER_FALLBACK_FONT_FACES = `
+@font-face { font-family: 'YV Inter Fallback'; font-weight: 400; src: local('Arial'), local('ArialMT'), local('Liberation Sans'), local('LiberationSans'); ascent-override: 90.4365%; descent-override: 22.518%; line-gap-override: 0%; size-adjust: 107.1194%; }
+@font-face { font-family: 'YV Inter Fallback'; font-weight: 500; src: local('Arial'), local('ArialMT'), local('Liberation Sans'), local('LiberationSans'); ascent-override: 89.5211%; descent-override: 22.29%; line-gap-override: 0%; size-adjust: 108.2147%; }
+@font-face { font-family: 'YV Inter Fallback'; font-weight: 700; src: local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'), local('LiberationSans-Bold'); ascent-override: 94.4723%; descent-override: 23.5229%; line-gap-override: 0%; size-adjust: 102.5432%; }`;
+const UNTITLED_SERIF_FALLBACK_FONT_FACES = `
+@font-face { font-family: 'YV Untitled Serif Fallback'; font-weight: 400; src: local('Times New Roman'), local('TimesNewRomanPSMT'), local('Liberation Serif'), local('LiberationSerif'); ascent-override: 92.8175%; descent-override: 23.7827%; line-gap-override: 0%; size-adjust: 105.5288%; }
+@font-face { font-family: 'YV Untitled Serif Fallback'; font-weight: 500; src: local('Times New Roman'), local('TimesNewRomanPSMT'), local('Liberation Serif'), local('LiberationSerif'); ascent-override: 88.5802%; descent-override: 22.697%; line-gap-override: 0%; size-adjust: 110.5769%; }
+@font-face { font-family: 'YV Untitled Serif Fallback'; font-weight: 700; src: local('Times New Roman Bold'), local('TimesNewRomanPS-BoldMT'), local('Liberation Serif Bold'), local('LiberationSerif-Bold'); ascent-override: 91.1586%; descent-override: 23.3577%; line-gap-override: 0%; size-adjust: 107.4492%; }`;
+
+const GOOGLE_FONTS_IMPORT = `@import url('${GOOGLE_FONTS_STYLESHEET}') layer(yv-sdk-fonts);${INTER_FALLBACK_FONT_FACES}`;
+
+function insertFontResource(ownerDocument: Document, resource: HTMLElement): void {
+  const precedenceResources = ownerDocument.head.querySelectorAll(
+    'link[rel="stylesheet"][data-precedence="yv-sdk-fonts"], style[data-precedence="yv-sdk-fonts"], style[data-yv-font-faces]',
+  );
+  const lastPrecedenceResource = precedenceResources.item(precedenceResources.length - 1);
+  if (lastPrecedenceResource) {
+    lastPrecedenceResource.after(resource);
+    return;
+  }
+
+  const firstStylesheet = ownerDocument.head.querySelector('link[rel="stylesheet"], style');
+  ownerDocument.head.insertBefore(resource, firstStylesheet);
+}
+
+function hasServerStyle(ownerDocument: Document, serverStyleHref: string): boolean {
+  return ownerDocument.head.querySelector(`style[data-href~="${serverStyleHref}"]`) !== null;
+}
 
 function ensureFontStylesheet(
   ownerDocument: Document,
   href: string,
   serverStyleHref?: string,
-): void {
+): HTMLLinkElement | undefined {
   const existing = Array.from(
     ownerDocument.head.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
-  ).some((link) => link.getAttribute('href') === href);
-  const serverStyle = serverStyleHref
-    ? ownerDocument.head.querySelector(`style[data-href~="${serverStyleHref}"]`)
-    : null;
-  if (existing || serverStyle) return;
+  ).find((link) => link.getAttribute('href') === href);
+  if (existing) return existing;
+  if (serverStyleHref && hasServerStyle(ownerDocument, serverStyleHref)) return undefined;
 
   const link = ownerDocument.createElement('link');
   link.rel = 'stylesheet';
   link.href = href;
-  const precedenceResources = ownerDocument.head.querySelectorAll(
-    'link[rel="stylesheet"][data-precedence="yv-sdk-fonts"], style[data-precedence="yv-sdk-fonts"]',
-  );
-  const lastPrecedenceResource = precedenceResources.item(precedenceResources.length - 1);
-  if (lastPrecedenceResource) {
-    lastPrecedenceResource.after(link);
+  insertFontResource(ownerDocument, link);
+  return link;
+}
+
+/**
+ * Installs `@font-face` rules once per document. Font faces declared inside a
+ * shadow root are ignored, so these must live in the owning document.
+ */
+function ensureFontFaces(ownerDocument: Document, key: string, serverStyleHref: string, css: string): void {
+  if (
+    ownerDocument.head.querySelector(`style[data-yv-font-faces="${key}"]`) ||
+    hasServerStyle(ownerDocument, serverStyleHref)
+  ) {
     return;
   }
 
-  const firstStylesheet = ownerDocument.head.querySelector('link[rel="stylesheet"], style');
-  ownerDocument.head.insertBefore(link, firstStylesheet);
+  const style = ownerDocument.createElement('style');
+  style.dataset.yvFontFaces = key;
+  style.textContent = css;
+  insertFontResource(ownerDocument, style);
 }
 
-/** @internal Installs the base-font resource in a specific owning document. */
+/** @internal Installs the base-font resources in a specific owning document. */
 export function ensureBaseFonts(ownerDocument: Document): void {
   ensureFontStylesheet(ownerDocument, GOOGLE_FONTS_STYLESHEET, BASE_FONT_STYLE_HREF);
+  ensureFontFaces(ownerDocument, 'inter-fallback', BASE_FONT_STYLE_HREF, INTER_FALLBACK_FONT_FACES);
+}
+
+function ensureBrandFontFallback(ownerDocument: Document): void {
+  ensureFontFaces(
+    ownerDocument,
+    'untitled-serif-fallback',
+    BRAND_FONT_FALLBACK_STYLE_HREF,
+    UNTITLED_SERIF_FALLBACK_FONT_FACES,
+  );
+}
+
+function removeBrandFontFallback(ownerDocument: Document): void {
+  ownerDocument.head
+    .querySelectorAll(
+      `style[data-yv-font-faces="untitled-serif-fallback"], style[data-href~="${BRAND_FONT_FALLBACK_STYLE_HREF}"]`,
+    )
+    .forEach((style) => style.remove());
+}
+
+/**
+ * The metric-matched Times fallback sits before Source Serif 4 in
+ * `--yv-font-serif`, so it only stands in while Untitled Serif loads. When the
+ * gated stylesheet or its font fails, remove the fallback so Source Serif 4
+ * renders, as documented in ADR 0004. The failure is recorded on the link so
+ * later mounts do not reinstall the fallback.
+ */
+function watchBrandFont(ownerDocument: Document, link: HTMLLinkElement): void {
+  if (link.dataset.yvFontWatched !== undefined) return;
+  link.dataset.yvFontWatched = '';
+
+  const fail = () => {
+    link.dataset.yvFontFailed = '';
+    removeBrandFontFallback(ownerDocument);
+  };
+  const checkFontLoads = () => {
+    ownerDocument.fonts?.load("1em 'Untitled Serif'").then((faces) => {
+      if (!faces.some((face) => face.status === 'loaded')) fail();
+    }, fail);
+  };
+
+  if (link.sheet) {
+    checkFontLoads();
+    return;
+  }
+  link.addEventListener('load', checkFontLoads, { once: true });
+  link.addEventListener('error', fail, { once: true });
 }
 
 export interface YvFontsProps {
@@ -51,39 +147,39 @@ export interface YvFontsProps {
   apiHost?: string;
 }
 
-function ClientFontStylesheet({
-  href,
-  serverStyleHref,
+function ClientFontResource({
+  resourceKey,
+  install,
 }: {
-  href: string;
-  serverStyleHref?: string;
+  resourceKey: string;
+  install: (ownerDocument: Document) => void;
 }): React.ReactElement | null {
-  const [installedHref, setInstalledHref] = useState<string>();
-  const install = useCallback(
+  const [installedKey, setInstalledKey] = useState<string>();
+  const installFromProbe = useCallback(
     (probe: HTMLTemplateElement | null) => {
       if (probe) {
-        ensureFontStylesheet(probe.ownerDocument, href, serverStyleHref);
-        setInstalledHref(href);
+        install(probe.ownerDocument);
+        setInstalledKey(resourceKey);
       }
     },
-    [href, serverStyleHref],
+    [install, resourceKey],
   );
-  if (installedHref === href) return null;
-  return <template ref={install} />;
+  if (installedKey === resourceKey) return null;
+  return <template ref={installFromProbe} />;
 }
 
 function subscribeToHydration(): () => void {
   return () => undefined;
 }
 
-function FontStylesheet({
-  href,
-  serverStyle,
-  serverStyleHref,
+function FontResource({
+  resourceKey,
+  install,
+  serverResource,
 }: {
-  href: string;
-  serverStyle?: React.ReactElement;
-  serverStyleHref?: string;
+  resourceKey: string;
+  install: (ownerDocument: Document) => void;
+  serverResource: React.ReactElement;
 }): React.ReactElement | null {
   const serverOrHydrating = useSyncExternalStore(
     subscribeToHydration,
@@ -92,22 +188,52 @@ function FontStylesheet({
   );
 
   return serverOrHydrating ? (
-    (serverStyle ?? <link rel="stylesheet" href={href} precedence="yv-sdk-fonts" />)
+    serverResource
   ) : (
-    <ClientFontStylesheet href={href} serverStyleHref={serverStyleHref} />
+    <ClientFontResource resourceKey={resourceKey} install={install} />
   );
 }
 
-/** Loads the public base fonts required by standalone and Provider-owned UI. */
+/** Loads the public base fonts, and Inter's metric-matched fallback, for standalone and Provider-owned UI. */
 export function YvBaseFonts(): React.ReactElement | null {
   return (
-    <FontStylesheet
-      href={GOOGLE_FONTS_STYLESHEET}
-      serverStyleHref={BASE_FONT_STYLE_HREF}
-      serverStyle={
+    <FontResource
+      resourceKey={GOOGLE_FONTS_STYLESHEET}
+      install={ensureBaseFonts}
+      serverResource={
         <style href={BASE_FONT_STYLE_HREF} precedence="yv-sdk-fonts">
           {GOOGLE_FONTS_IMPORT}
         </style>
+      }
+    />
+  );
+}
+
+function BrandFonts({ href }: { href: string }): React.ReactElement {
+  const install = useCallback(
+    (ownerDocument: Document) => {
+      const link = ensureFontStylesheet(ownerDocument, href);
+      if (!link) return;
+      if (link.dataset.yvFontFailed === undefined) ensureBrandFontFallback(ownerDocument);
+      watchBrandFont(ownerDocument, link);
+    },
+    [href],
+  );
+  return (
+    <FontResource
+      resourceKey={href}
+      install={install}
+      serverResource={
+        <>
+          <link rel="stylesheet" href={href} precedence="yv-sdk-fonts" />
+          {/*
+            Own precedence: React merges same-precedence styles into one tag, and
+            removeBrandFontFallback must not delete the base fonts with it.
+          */}
+          <style href={BRAND_FONT_FALLBACK_STYLE_HREF} precedence="yv-sdk-brand-font-fallback">
+            {UNTITLED_SERIF_FALLBACK_FONT_FACES}
+          </style>
+        </>
       }
     />
   );
@@ -140,7 +266,7 @@ export function YvFonts({
   return (
     <>
       <YvBaseFonts />
-      {brandFontHref ? <FontStylesheet href={brandFontHref} /> : null}
+      {brandFontHref ? <BrandFonts href={brandFontHref} /> : null}
     </>
   );
 }

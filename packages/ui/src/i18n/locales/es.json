@@ -70,7 +70,7 @@
   "changeLineSpacingAriaLabel": "Cambiar interlineado",
   "closeAriaLabel": "Cerca",
   "dataExchangeHighlightsQuestion": "¿Permitir que esta aplicación guarde resaltados en YouVersion?",
-  "dataExchangeHighlightsExplanation": "YouVersion te pedirá que otorgues acceso antes de que se puedan guardar los resaltados.",
+  "dataExchangeHighlightsExplanation": "YouVersion te pedirá que otorgues acceso antes de guardar los resaltados.",
   "dataExchangeContinue": "Continuar",
   "genericCancel": "Cancelar",
   "signInIntroducing": "PRESENTANDO",
@@ -91,7 +91,7 @@
   "language": "Idioma",
   "maybeLater": "Quizás más tarde",
   "moreMenuAriaLabel": "Más",
-  "ok": "Aceptar",
+  "ok": "OK",
   "offlineConnectionLostMessage": "Estamos teniendo problemas con tu conexión.",
   "offlineDownloadAgreement": "Nuestro acuerdo con el editor de esta versión de la Biblia nos exige compartir cierta información con ellos para poder ofrecer esta versión para uso sin conexión. Al continuar, aceptas compartir tu información y permitir que el editor te envíe correos electrónicos.",
   "offlineDownloadTagline": "Léela en cualquier momento y lugar, incluso sin conexión",
@@ -147,5 +147,9 @@
   "highlightPink": "rosa",
   "highlightPurple": "púrpura",
   "highlightYellow": "amarillo",
-  "removeHighlightAriaLabel": "Quitar resaltado {{color}}"
+  "removeHighlightAriaLabel": "Quitar resaltado {{color}}",
+  "notesAddedNoteOnPassage": "Agregaste una nota en {{passage}}",
+  "notesVisibilityAriaLabel": "Visibilidad",
+  "showLess": "Menos",
+  "showMore": "Más"
 }

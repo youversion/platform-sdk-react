@@ -105,7 +105,7 @@
   "passageUnavailable": "선택한 성경 번역본에서는 이 본문을 사용할 수 없습니다.",
   "regional": "지역",
   "retry": "재시도",
-  "search": "검색",
+  "search": "찾기",
   "searchLanguages": "언어 검색",
   "searchVersions": "번역본 검색",
   "selectLanguage": "언어 선택",
@@ -123,5 +123,12 @@
   "bibleSearchFilterOldTestament": "구약",
   "bibleSearchFiltersButton": "필터",
   "bibleSearchRecentHeading": "최근 검색",
-  "bibleSearchTrendingHeading": "인기 검색"
+  "bibleSearchTrendingHeading": "인기 검색",
+  "showMore": "더 보기",
+  "highlightBlue": "파랑",
+  "highlightGreen": "초록",
+  "highlightOrange": "주황",
+  "highlightPink": "분홍",
+  "highlightPurple": "보라",
+  "highlightYellow": "노랑"
 }

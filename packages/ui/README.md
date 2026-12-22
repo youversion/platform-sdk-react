@@ -108,12 +108,22 @@ when Notes are available. Existing action types, exhaustive maps, and string-act
 guards remain compatible. Signed-in readers missing `write_notes` start OAuth
 directly; signed-out readers first see the sign-in introduction.
 
+For a signed-in account with `read_notes`, BibleReader marks verses with saved
+notes. Activate a marker to open the matching saved notes in the Notes drawer.
+A custom action list without `includeSave` still permits Notes markers, which
+open a read-only drawer. Setting `verseActions="none"` disables built-in Notes markers.
+`BibleTextView` can opt into the same markers with `onNoteIndicatorPress`. The
+callback receives the tapped verse reference and all notes attached to it.
+
 Both `BibleReader.Root` and `BibleTextView` accept `getVerseIndicator`. Return a
 `VerseIndicator` with a localized `label` and optional `style` to mark a verse
 number, or return `undefined` to leave it unchanged. Use
 `onVerseIndicatorPress` to handle activation by pointer or keyboard. Both hooks
 receive a `BibleReaderReference` with the Bible version ID and verse passage ID.
 Without the press callback, the indicator is decorative.
+Supplying `getVerseIndicator` takes precedence over the built-in Notes marks.
+In BibleReader, this replaces the markers while Notes loading continues to supply
+the composer's previously saved Notes list.
 
 ### Limit which Bible versions the SDK uses
 
@@ -134,7 +144,7 @@ Language tags are BCP 47 (`en`, `es`, `zh-Hans`). Version ids are YouVersion Bib
 
 ### Data hooks
 
-Import `usePassage`, `useVersion`, `useVersions`, and `YouVersionProvider` from this package using the same module format (ES modules or CommonJS). Call the hooks under the same provider as your UI components. You do not need to install the hooks package directly.
+Import `usePassage`, `useVersion`, `useVersions`, `useVideos`, and `YouVersionProvider` from this package using the same module format (ES modules or CommonJS). Call the hooks under the same provider as your UI components. You do not need to install the hooks package directly.
 
 If you also install `@youversion/platform-react-hooks` directly, pin it to the exact UI package version and avoid duplicate installations. Separate copies or module formats can create separate React contexts and cause a "context not found" error.
 
@@ -379,6 +389,12 @@ These document-level overrides apply to light-DOM components, not to automatical
   --yv-reader-font-size: 18px;
 }
 ```
+
+Notes indicator fills use `--yv-notes-indicator-background` (default: 55% blue)
+and `--yv-notes-indicator-highlighted-background` (default: 25% gray over a highlight).
+Saved-note text surfaces use `--yv-notes-text-background` (default: light gray in
+light mode, the muted surface in dark mode).
+Override these on `[data-yv-sdk]` alongside the other light-DOM theme tokens.
 
 ## Documentation and API Reference
 

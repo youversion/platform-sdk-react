@@ -1,0 +1,50 @@
+name: No Beta APIs
+
+# Beta API routes (`/v1-beta/...`) can change or disappear without notice, so
+# published SDK code on main calls only stable routes. Beta work merges into a
+# feature or `beta` branch, which this gate skips.
+#
+# This lives outside ci.yml so it can listen for `edited`: retargeting a PR's
+# base to main fires only that event, and without it the gate would never run.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  no-beta-apis-on-main:
+    name: No Beta APIs on main
+    if: github.event_name == 'push' || github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # Matches any versioned beta segment (v1-beta, v2-beta), including one
+      # built from parts. git grep exits 0 on a match, 1 on no match, and >1 on
+      # an error; only 1 passes.
+      - name: Block beta API routes in SDK source
+        run: |
+          status=0
+          git grep -n -E 'v[0-9]+-beta' -- ':(glob)packages/*/src/**' || status=$?
+          if [ "$status" -eq 1 ]; then
+            exit 0
+          fi
+          if [ "$status" -eq 0 ]; then
+            echo "::error::SDK source calls a beta API route (vN-beta). Merge beta code into a feature or beta branch until the route moves to a stable version."
+          else
+            echo "::error::git grep failed with exit code $status, so the beta API check could not run."
+          fi
+          exit 1

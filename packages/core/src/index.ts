@@ -46,7 +46,11 @@ export {
   isValidStructuralUsfmReference,
 } from './schemas/search';
 export { parseSearchLanguageRange } from './schemas/language-range';
-export { parseUsfmReference, type UsfmReference } from './usfm-reference';
+export {
+  parseUsfmReferenceWithIntro,
+  parseUsfmReference,
+  type UsfmReference,
+} from './usfm-reference';
 export { OrganizationsClient } from './organizations';
 export { ImagesClient } from './images';
 export {
@@ -54,12 +58,15 @@ export {
   type GetPlaylistOptions,
   type GetPlaylistsOptions,
   type GetVideoOptions,
+  type GetVideosOptions,
+  type VideoCollection,
 } from './videos';
 export {
   HighlightsClient,
   type GetHighlightsOptions,
   type DeleteHighlightOptions,
 } from './highlights';
+export { AudioBiblesClient, type GetAudioBiblesOptions } from './audio-bibles';
 export { NotesClient, type GetNotesOptions } from './notes';
 export { NoteColorSchema, NoteVisibilitySchema } from './schemas/note';
 export {

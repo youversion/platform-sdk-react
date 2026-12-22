@@ -39,7 +39,9 @@ describe('serif font token (core theme.css ↔ ui global.css)', () => {
   const uiSerif = extractStack(globalCss, '--font-serif');
 
   it('names Untitled Serif first in core theme.css', () => {
-    expect(coreSerif).toBe("'Untitled Serif', 'Source Serif 4', serif");
+    expect(coreSerif).toBe(
+      "'Untitled Serif', 'YV Untitled Serif Fallback', 'Source Serif 4', serif",
+    );
   });
 
   it('keeps the two duplicate declarations byte-identical', () => {
@@ -53,7 +55,7 @@ describe('sans font token (core theme.css ↔ ui global.css)', () => {
   it('keeps the two duplicate declarations byte-identical on Inter', () => {
     const coreSans = extractStack(themeCss, '--yv-font-sans');
     const uiSans = extractStack(globalCss, '--font-sans');
-    expect(coreSans).toBe("'Inter', sans-serif");
+    expect(coreSans).toBe("'Inter', 'YV Inter Fallback', sans-serif");
     expect(uiSans).toBe(coreSans);
   });
 });

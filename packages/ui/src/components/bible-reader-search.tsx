@@ -112,7 +112,7 @@ export function BibleReaderSearch({
         side="top"
         sideOffset={16}
         aria-label={t('bibleSearchAriaLabel', 'Search the Bible')}
-        className="yv:flex yv:h-[min(32rem,var(--radix-popover-content-available-height))] yv:max-h-[calc(100dvh-2rem)] yv:w-sm yv:flex-col yv:gap-0 yv:p-4 yv:motion-reduce:data-[state=open]:animate-none yv:motion-reduce:data-[state=closed]:animate-none"
+        className="yv:flex yv:h-[min(32rem,var(--radix-popover-content-available-height))] yv:max-h-[calc(100dvh-2rem)] yv:w-sm yv:flex-col yv:gap-0 yv:p-4"
         onCloseAutoFocus={(event) => {
           if (navigating.current) event.preventDefault();
           navigating.current = false;

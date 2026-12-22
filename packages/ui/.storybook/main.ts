@@ -46,6 +46,10 @@ const config: StorybookConfig = {
   },
   staticDirs: ['../public'], // This is for Storybook mock service worker
   viteFinal: (config) => {
+    // Concurrent Firefox processes must not replace each other's optimized dependencies.
+    if (process.env.VITEST_SHADOW_SLOT) {
+      config.cacheDir = `node_modules/.cache/shadow-${process.env.VITEST_SHADOW_SLOT}`;
+    }
     const rootEnvPath = resolve(__dirname, '../../..', '.env');
     const rootEnv = existsSync(rootEnvPath) ? parseEnv(readFileSync(rootEnvPath, 'utf8')) : {};
     const packageEnv = loadEnv(

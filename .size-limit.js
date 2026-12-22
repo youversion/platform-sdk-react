@@ -30,8 +30,8 @@ export default [
   {
     name: 'hooks / full barrel',
     path: 'packages/hooks/dist/index.js',
-    // Measured brotlied size 33113 B; set to measured + ~10% per CONTRIBUTING.
-    limit: '36.5 KB',
+    // Measured brotlied size 40458 B with OAuth grant tracking; set to measured + ~10% per CONTRIBUTING.
+    limit: '44.5 KB',
     ignore: ['react', 'react-dom', '@tanstack/react-query'],
   },
   {
@@ -55,7 +55,9 @@ export default [
     name: 'ui / Separator only',
     path: 'packages/ui/dist/index.js',
     import: '{ Separator }',
-    limit: '24 KB',
+    // Separator embeds the shared component CSS, including the Lyrics slider styles.
+    // Measured 24.93 kB after Brotli compression.
+    limit: '26.7 KB',
     ignore: ['react', 'react-dom', 'react/jsx-runtime', '@tanstack/react-query'],
   },
   {
@@ -73,8 +75,8 @@ export default [
   {
     name: 'ui / tailwind.css',
     path: 'packages/ui/dist/tailwind.css',
-    // Language picker wrap/truncate (whitespace-normal, max-w-full, w-auto).
-    // Measured brotlied size 9502 B; set to measured + ~10% per CONTRIBUTING.
-    limit: '10.5 KB',
+    // Reader Lyrics drawer, compact controls and verse display.
+    // Measured 11.59 kB after Brotli compression, with ~10% headroom per CONTRIBUTING.
+    limit: '12.8 KB',
   },
 ];

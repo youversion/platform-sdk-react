@@ -33,8 +33,8 @@
     --yv-background: var(--yv-white);
     --yv-foreground: var(--yv-gray-50);
     --yv-muted-foreground: var(--yv-gray-30);
-    --yv-font-sans: 'Inter', sans-serif;
-    --yv-font-serif: 'Untitled Serif', 'Source Serif 4', serif;
+    --yv-font-sans: 'Inter', 'YV Inter Fallback', sans-serif;
+    --yv-font-serif: 'Untitled Serif', 'YV Untitled Serif Fallback', 'Source Serif 4', serif;
 
     &[data-yv-theme='dark'] {
       --yv-background: var(--yv-gray-50);
@@ -47,8 +47,8 @@
 @layer yv-sdk-theme {
   [data-yv-sdk] {
     @theme inline {
-      --font-sans: 'Inter', sans-serif;
-      --font-serif: 'Untitled Serif', 'Source Serif 4', serif;
+      --font-sans: 'Inter', 'YV Inter Fallback', sans-serif;
+      --font-serif: 'Untitled Serif', 'YV Untitled Serif Fallback', 'Source Serif 4', serif;
       --color-background: var(--yv-background);
       --color-foreground: var(--yv-foreground);
       --color-muted-foreground: var(--yv-muted-foreground);

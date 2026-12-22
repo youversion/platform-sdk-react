@@ -100,7 +100,7 @@
   "offlineDownloadAgreement": "Ons ooreenkoms met die uitgewer van hierdie Bybelweergawe vereis dat ons sekere inligting aan hulle bekend maak om hierdie weergawe vir vanlyn gebruik beskikbaar te stel. Deur voort te gaan, stem jy in om jou inligting toeganklik te maak en dat die uitgewer jou per e-pos mag kontak.",
   "offlineDownloadTagline": "Lees dit enige tyd, enige plek – selfs vanlyn",
   "passageUnavailable": "Hierdie gedeelte is nie in die gekose Bybelweergawe beskikbaar nie.",
-  "regional": "Streekstale",
+  "regional": "Streek",
   "retry": "Probeer weer",
   "search": "Soek",
   "searchLanguages": "Soek vir tale",
@@ -123,5 +123,12 @@
   "bibleSearchTrendingHeading": "Gewilde soektogte",
   "bibleLanguagesHeading": "Bybeltale",
   "languageVersionsHeading": "Weergawes in {{language}}",
-  "versionsStatistics": "Aantal weergawes: {{versionsCount}}. Beskikbaar in {{languagesCount}} tale"
+  "versionsStatistics": "Aantal weergawes: {{versionsCount}}. Beskikbaar in {{languagesCount}} tale",
+  "showMore": "Meer",
+  "highlightBlue": "blou",
+  "highlightGreen": "groen",
+  "highlightOrange": "oranje",
+  "highlightPink": "pienk",
+  "highlightPurple": "pers",
+  "highlightYellow": "geel"
 }

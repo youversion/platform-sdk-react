@@ -167,6 +167,15 @@
     cursor: pointer;
   }
 
+  /* Where a tap does not select verses (cards, standalone text), Scripture is
+     content: let readers long-press to select and copy it. */
+  &[data-selectable='false'],
+  &[data-selectable='false'] * {
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
   /* Selected verse styling */
   & .yv-v.yv-v-selected {
     text-decoration: underline;

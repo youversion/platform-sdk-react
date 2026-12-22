@@ -1,7 +1,12 @@
 import { isBuiltInVerseAction } from './verse-action-popover';
 import i18n from '@/i18n';
 import { expandPassageId } from '@/lib/highlight-projection';
-import { INTER_FONT, SOURCE_SERIF_FONT, UNTITLED_SERIF_FONT } from '@/lib/verse-html-utils';
+import {
+  INTER_FONT,
+  readerFontStack,
+  SOURCE_SERIF_FONT,
+  UNTITLED_SERIF_FONT,
+} from '@/lib/verse-html-utils';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import {
   YouVersionPlatformConfiguration,
@@ -270,6 +275,11 @@ export const SettingsCloseShowsFocusThroughToolbar: Story = {
       await expect(root.activeElement).toBe(closeButton);
     });
     const focusedIndicator = await waitFor(async () => {
+      // CI WebKit can stall the popover fade and focus-ring transition past the
+      // waitFor window, so assert the settled styles rather than racing them.
+      for (const animation of root.getAnimations()) {
+        if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
+      }
       await expect(root.activeElement).toBe(closeButton);
       await expect(closeButton).toBeVisible();
       await expect(closeButton.matches(':focus-visible')).toBe(true);
@@ -442,7 +452,7 @@ const LONG_VERSE_ACTION_LABEL =
   'Add these selected verses to the collection of passages for tomorrow’s reading discussion';
 
 export const CustomVerseActions: Story = {
-  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  tags: ['integration', 'shadow-dom', 'cross-browser', 'shadow-fresh-process'],
   args: {
     defaultVersionId: 111,
     defaultBook: 'JHN',
@@ -529,7 +539,9 @@ export const CustomVerseActions: Story = {
     const overlay = await getReaderOverlay(root);
     const dialog = await overlay.findByRole('dialog', { name: 'Verse actions' });
     const indicator = within(first).getByRole('button', { name: 'Open marker for John 1:1' });
-    const visibleMark = indicator.querySelector('[data-slot="verse-indicator-mark"]');
+    const visibleMark = indicator.parentElement?.querySelector(
+      '[data-slot="verse-indicator-mark"]',
+    );
     if (!visibleMark) throw new Error('Verse number marker not rendered');
     await expect(indicator.closest('[data-yv-theme="dark"]')).toBeInTheDocument();
     await waitFor(() => expect(getBackgroundColorChannels(first)).toEqual([65, 62, 33, 255]));
@@ -1602,9 +1614,10 @@ export const LoadsSavedPreferencesFromLocalStorage: Story = {
     // Verify the saved settings were applied via CSS variables
     const verseContainer = root.querySelector<HTMLElement>('[data-slot="yv-bible-renderer"]')!;
     await expect(verseContainer.style.getPropertyValue('--yv-reader-font-size')).toBe('18px');
-    // The legacy Source Serif value seeded above is migrated forward on hydrate.
+    // The legacy Source Serif value seeded above is migrated forward on hydrate,
+    // and renders with its metric-matched fallback.
     await expect(verseContainer.style.getPropertyValue('--yv-reader-font-family')).toBe(
-      UNTITLED_SERIF_FONT,
+      readerFontStack(UNTITLED_SERIF_FONT),
     );
     await expect(localStorage.getItem('youversion-platform:reader:font-family')).toBe(
       UNTITLED_SERIF_FONT,
@@ -2126,7 +2139,7 @@ export const ChapterChangeLoadingOverlay: Story = {
 };
 
 export const ClipboardFailureAfterScrolling: Story = {
-  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  tags: ['integration', 'shadow-dom', 'cross-browser', 'shadow-fresh-process'],
   args: {
     defaultVersionId: 111,
     defaultBook: 'JHN',
@@ -2200,7 +2213,7 @@ export const ClipboardFailureAfterScrolling: Story = {
       await expect(verse).not.toHaveClass('yv-v-selected');
 
       const indicator = reader.getByRole('button', { name: 'Open marker for John 1:3' });
-      const mark = indicator.querySelector('[data-slot="verse-indicator-mark"]');
+      const mark = indicator.parentElement?.querySelector('[data-slot="verse-indicator-mark"]');
       if (!mark) throw new Error('Verse number marker not rendered');
       const warning = status.getBoundingClientRect();
       const marker = mark.getBoundingClientRect();

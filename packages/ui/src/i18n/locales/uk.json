@@ -123,5 +123,12 @@
   "untitledSerifFontName": "Untitled Serif",
   "bibleLanguagesHeading": "Мови Біблії",
   "languageVersionsHeading": "Перекладів: {{language}}",
-  "versionsStatistics": "{{versionsCount}} перекладів {{languagesCount}} мовами"
+  "versionsStatistics": "{{versionsCount}} перекладів {{languagesCount}} мовами",
+  "showMore": "Більше",
+  "highlightBlue": "синій",
+  "highlightGreen": "зелений",
+  "highlightOrange": "помаранчевий",
+  "highlightPink": "рожевий",
+  "highlightPurple": "фіолетовий",
+  "highlightYellow": "жовтий"
 }

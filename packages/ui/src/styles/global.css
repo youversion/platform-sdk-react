@@ -53,6 +53,8 @@
 
 @source '../components';
 
+@custom-variant short (@media (max-height: 30rem));
+
 /* Chromium does not apply @property initial values when the registration lives
    only in a shadow-root stylesheet. Tailwind relies on those values for borders,
    transforms, shadows, rings, and animations, so provide the same defaults on
@@ -187,6 +189,16 @@
 
 @layer yv-sdk-theme {
   [data-yv-sdk] {
+    --yv-lyrics-canvas: #f8f9f9;
+    --yv-bible-card-audio-progress: var(--yv-orange-30-dm);
+    --yv-bible-card-audio-track: #e0dede;
+    --yv-bible-card-audio-custom-foreground: var(--yv-white);
+
+    &[data-yv-theme='dark'] {
+      --yv-lyrics-canvas: var(--yv-secondary);
+      --yv-bible-card-audio-track: #4f4d4d;
+    }
+
     /* Keep Tailwind and tw-animate-css spacing independent of host custom properties. */
     --yv-spacing: 0.25rem;
     --spacing: var(--yv-spacing);
@@ -199,8 +211,8 @@
          core can't import Tailwind, and @theme inline values are inlined into utilities
          rather than emitted as runtime custom properties. Edit both together —
          font-tokens.test.ts guards drift. */
-      --font-sans: 'Inter', sans-serif;
-      --font-serif: 'Untitled Serif', 'Source Serif 4', serif;
+      --font-sans: 'Inter', 'YV Inter Fallback', sans-serif;
+      --font-serif: 'Untitled Serif', 'YV Untitled Serif Fallback', 'Source Serif 4', serif;
       --color-background: var(--yv-background);
       --color-foreground: var(--yv-foreground);
       --color-card: var(--yv-card);

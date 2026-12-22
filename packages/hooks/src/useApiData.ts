@@ -3,6 +3,7 @@
 import { useCallback, useRef } from 'react';
 import { keepPreviousData as keepPreviousDataPlaceholder, useQuery } from '@tanstack/react-query';
 import { useInternalQueryClient } from './internal/QueryClientContext';
+import { refreshQueries } from './internal/refreshQueries';
 
 export type UseApiDataOptions = {
   enabled?: boolean;
@@ -17,6 +18,11 @@ export type UseApiDataOptions = {
    * data to another.
    */
   keepPreviousData?: boolean;
+};
+
+export type SharedReadOptions = UseApiDataOptions & {
+  /** Reuse a successful read while another enabled consumer is displaying the same data. */
+  reuseActiveData?: boolean;
 };
 
 type UseApiDataResult<TData> = {
@@ -41,15 +47,26 @@ type UseApiDataResult<TData> = {
  * While that request is in flight, `data` still holds the previous key's data
  * (see `UseApiDataOptions.keepPreviousData`).
  * If two components use the same `queryKey`, they share one request.
- * If the user returns to the same `queryKey`, the cache shows the data first.
- * Then TanStack Query fetches a new copy.
+ * Cached data appears immediately and refreshes on mount by default.
+ * With `reuseActiveData`, the hook skips that refresh when another enabled
+ * consumer has a successful result for the same key that hasn't been invalidated.
  */
 export function useApiData<TData>(
   queryKey: readonly unknown[],
-  fetchFn: () => Promise<TData>,
-  options: UseApiDataOptions & { restartInitialFetchOnRefetch?: boolean } = {},
+  fetchFn: (context: { signal: AbortSignal }, discardCachedData: () => void) => Promise<TData>,
+  options: SharedReadOptions & {
+    restartInitialFetchOnRefetch?: boolean;
+    structuralSharing?: boolean;
+    refetchOnReconnect?: false;
+    cancelRefetch?: false;
+  } = {},
 ): UseApiDataResult<TData> {
-  const { enabled = true, keepPreviousData = true, restartInitialFetchOnRefetch } = options;
+  const {
+    enabled = true,
+    keepPreviousData = true,
+    restartInitialFetchOnRefetch,
+    cancelRefetch = true,
+  } = options;
   const queryClient = useInternalQueryClient();
 
   // The client goes to `useQuery` as an explicit argument, so this hook never
@@ -57,15 +74,37 @@ export function useApiData<TData>(
   const query = useQuery(
     {
       queryKey,
-      queryFn: async () => {
+      queryFn: async (context) => {
         try {
-          return await fetchFn();
+          return await fetchFn(context, () => {
+            // A failed revalidation normally retains data. Only discard it when
+            // this request has established that it is no longer valid.
+            if (context.signal.aborted) return;
+            queryClient.setQueryData<TData | null>(queryKey, (cached) =>
+              cached != null ? null : undefined,
+            );
+          });
         } catch (err) {
           // Consumers are promised `Error | null`; normalize non-Error throws.
           throw err instanceof Error ? err : new Error('Request failed');
         }
       },
       enabled,
+      refetchOnMount: options.reuseActiveData
+        ? (query) => {
+            const hasReusableData = query.state.status === 'success' && !query.state.isInvalidated;
+            if (!hasReusableData) return true;
+
+            // TanStack registers this observer before deciding whether to fetch on mount.
+            const enabledObservers = query.observers.filter(
+              (observer) => observer.options.enabled !== false,
+            );
+            const hasAnotherConsumer = enabledObservers.length > 1;
+            return !hasAnotherConsumer;
+          }
+        : true,
+      ...(options.refetchOnReconnect === false && { refetchOnReconnect: false }),
+      ...(options.structuralSharing === false && { structuralSharing: false }),
       placeholderData: keepPreviousData ? keepPreviousDataPlaceholder : undefined,
     },
     queryClient,
@@ -80,18 +119,12 @@ export function useApiData<TData>(
   // `query.refetch()` calls an observer that is no longer active.
   const refetch = useCallback(() => {
     const filters = { queryKey: queryKeyRef.current, exact: true };
-    const state = restartInitialFetchOnRefetch
-      ? queryClient.getQueryState(filters.queryKey)
-      : undefined;
-    if (state?.fetchStatus === 'fetching' && state.data === undefined) {
-      // Invalidation alone reuses an in-flight first fetch, which may predate the write.
-      void queryClient
-        .cancelQueries({ ...filters, type: 'active' })
-        .then(() => queryClient.invalidateQueries(filters));
-      return;
+    if (restartInitialFetchOnRefetch) {
+      void refreshQueries(queryClient, filters, true);
+    } else {
+      void queryClient.invalidateQueries(filters, { cancelRefetch });
     }
-    void queryClient.invalidateQueries(filters);
-  }, [queryClient, restartInitialFetchOnRefetch]);
+  }, [queryClient, restartInitialFetchOnRefetch, cancelRefetch]);
 
   // If `enabled` is false, `data` and `error` are `null`.
   // The cache can still hold a value.

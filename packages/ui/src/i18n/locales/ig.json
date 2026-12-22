@@ -5,12 +5,12 @@
   "loadingVerseAriaLabel": "N'èbugolité amaokwu",
   "loadingPassageAriaLabel": "N'èbugolité akụkụ-Akwụkwọ-Nsọ",
   "loadingBibleVersionAriaLabel": "N'èbugolité ụdị nsụgharị Akwụkwọ Nsọ",
-  "loading": "N'ebugolite",
+  "loading": "N'èmé mbugolite",
   "loadingEllipsis": "N'èmé mbugolite...",
   "footnoteAriaLabel": "Edide dị́ n'ala ala",
   "footnotesHeading": "Edide-gasị dị́ n'ala ala",
   "unableToShare": "Enweghị ike ikekọrịta. Biko nwaa ọzọ.",
-  "signIn": "Banye",
+  "signIn": "Bànyé",
   "signOut": "Pụọ n'akara",
   "signInWithYouVersion": "Jìrí <bold>{{brandName}}</bold> Bànyé",
   "signOutOfYouVersion": "Si Na <bold>{{brandName}}</bold> Pụọ",
@@ -147,5 +147,6 @@
   "highlightPink": "pink",
   "highlightPurple": "pọpụl",
   "highlightYellow": "odo odo ",
-  "removeHighlightAriaLabel": "Wepụ {{color}} eji mee ka ọ pụta ìhè"
+  "removeHighlightAriaLabel": "Wepụ {{color}} eji mee ka ọ pụta ìhè",
+  "showMore": "Ihe Ndị Ọzọ"
 }

@@ -69,7 +69,7 @@ console.log(trending.queries[0]?.text, verses.verses[0]?.id, unified.topics[0]?.
 `NotesClient` lists, fetches, creates, updates, and deletes the signed-in user's
 notes through `/v1/notes`. Reads require `read_notes` and writes require
 `write_notes`. With `YouVersionAPIUsers.signIn`, pass these as OAuth scopes in the
-second argument, not as data-exchange permissions. Pass a long access token
+second argument, not as data-exchange permissions. Pass an OAuth access token
 explicitly outside a signed-in browser session.
 
 ```ts
@@ -89,6 +89,12 @@ const note = await notes.createNote(
 await notes.updateNote(note.id, { title: 'Morning reflection' }, accessToken);
 ```
 
+For the unchanged SDK session, a Notes collection 403 removes only its local
+`read_notes` grant and notifies mounted providers to discard private Notes. A
+collection 401 reports authentication failure without removing that grant.
+Version-preflight failures and explicit tokens belonging to another session never
+revoke the stored grant.
+
 Keep the filters unchanged when paging. A page can be empty and still have a
 next token. Generate a UUID for each new note and reuse it if you retry that
 create. For updates, omit fields to keep their values or pass `null` to clear
@@ -102,6 +108,37 @@ and the continuation token, even if no notes remain on that page. Invalid list
 envelopes and invalid single-note responses still reject.
 If your app caches highlights, refetch the affected chapter's highlights after
 creating, updating, or deleting a colored note attached to a passage.
+
+### Audio Bibles
+
+`AudioBiblesClient` reads the Audio Bibles API at `/v1/audio-bibles`.
+It works signed out. When a user is signed in, their token goes along for
+request telemetry only; the server decides what the app may play.
+
+Save `recording.stable_id` to remember a listener's choice. To find it again,
+call `audio.getAudioBibles({ stable_ids: [savedId] })` with up to 50 saved IDs.
+Use the returned `recording.id` for playback because it can change between listings.
+Keep all filters the same across pages and pass page tokens back unchanged.
+
+```ts
+import { ApiClient, AudioBiblesClient } from '@youversion/platform-core';
+
+const audio = new AudioBiblesClient(new ApiClient({ appKey: 'YOUR_APP_KEY' }));
+const audioElement = new Audio(); // Browser playback
+
+const page = await audio.getAudioBibles({ language_ranges: ['en'], page_size: 10 });
+const [recording] = page.data; // An empty page means no recording matches.
+if (recording) {
+  const chapter = await audio.getChapter(recording.id, 'JHN', '3');
+  if (chapter === null) {
+    console.log('No audio for this chapter'); // The index can list it anyway.
+  } else {
+    const mp3 = chapter.playback_sources.find((source) => source.format === 'mp3');
+    // Load the URL as given. Each timing's end_ms is exclusive; timings can be null.
+    if (mp3) audioElement.src = mp3.url;
+  }
+}
+```
 
 ### Verse-art images
 
@@ -203,8 +240,10 @@ responses omitted images, which the SDK returns as `images: []`.
 
 ### Video details, playlists, and search
 
-There are two ways to find videos:
+There are three ways to find videos:
 
+- Browse the licensed catalog. `VideosClient.getVideos()` returns one page of
+  full videos with playback sources. No search term or publisher is required.
 - Search by text. Unified search returns video IDs; pass each ID unchanged to
   `VideosClient.getVideo`. Dedicated `SearchClient.searchVideos` returns full
   video resources, including playback sources, so a second detail request is
@@ -218,6 +257,17 @@ Video details, playlist collection/detail, and dedicated video search use
 `/v1`. Unified search always uses `/v1/search-unified`, including when `fields`
 explicitly includes `videos`.
 Unified search returns one unpaginated set of top results.
+
+`getVideos` accepts `organizationIds`, `playlistIds`, `languageRanges`, and
+`runtimeRanges` separately or together. Each video must match every filter you
+send. For example, `runtimeRanges: ['0-300', '900-']` includes videos under five
+minutes or at least fifteen minutes long. `acceptLanguage` defaults to English.
+`languageRanges` selects from those preferences in order.
+
+Pass `next_page_token` back as `pageToken` with the same filters and language.
+Only `pageSize` (1–99) may change. Continue through short and empty pages until
+`next_page_token` is `null`. An HTTP 204 returns an empty page with a null cursor.
+Without filters, `total_size` is an upper bound and can include unavailable videos.
 
 Dedicated video search supports `pageSize` from 1 to 99. Repeat the query,
 organization filters, and language when passing `nextPageToken` as `pageToken`;

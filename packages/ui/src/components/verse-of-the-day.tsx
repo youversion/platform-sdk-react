@@ -11,10 +11,11 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 import { copyTextToClipboard } from '@/lib/clipboard';
+import { cn } from '@/lib/utils';
 import { YvComponentStyles } from '@/lib/yv-styles-components';
 import { AnimatedHeight } from '@/components/animated-height';
 import { BibleAppLogoLockup } from '@/components/bible-app-logo-lockup';
-import { LoaderIcon } from '@/components/icons/loader';
+import { BibleTextPlaceholder } from '@/components/bible-text-placeholder';
 import { Share } from '@/components/icons/share';
 import { Votd } from '@/components/icons/votd';
 import { Button } from '@/components/ui/button';
@@ -190,6 +191,8 @@ function VerseOfTheDayImplementation({
     !isLoading && !errorPassage && !errorVerseOfTheDay && version
       ? getPassageAttribution(version)
       : null;
+  const fontSize = size === 'default' ? 16 : 20;
+  const fontFamily = size === 'default' ? 'var(--yv-font-sans)' : 'var(--yv-font-serif)';
 
   // Latched at this component's first mount, not at BibleTextView's. VOTD
   // delays mounting the child until load finishes; latching only there would
@@ -233,44 +236,48 @@ function VerseOfTheDayImplementation({
           'yv:data-[size=lg]:p-8 yv:data-[size=default]:p-4 yv:*:shrink-0 yv:font-sans yv:flex yv:flex-col yv:w-full yv:grow yv:p-4 yv:rounded-2xl yv:bg-card yv:box-border'
         }
       >
-        <div className="yv:card-content yv:flex yv:flex-col yv:gap-3">
-          <div className="yv:flex yv:items-center yv:gap-2 yv:text-black yv:dark:text-white">
+        <div className="yv:card-content yv:@container yv:flex yv:flex-col yv:gap-3">
+          {/*
+            In a narrow card (such as 200% zoom on a phone), the icon and share
+            button share the top row and the eyebrow and reference take the full
+            width below, so words break only when wider than the whole card.
+          */}
+          <div className="yv:flex yv:flex-wrap yv:items-center yv:gap-2 yv:text-black yv:dark:text-white">
             {showSunIcon ? (
-              <div
-                data-slot="card-icon"
-                className="yv:col-start-1 yv:row-start-1 yv:self-start yv:justify-self-start"
-              >
+              <div data-slot="card-icon" className="yv:self-start">
                 <Votd className="yv:shrink-0 yv:h-10 yv:w-10" />
               </div>
             ) : null}
-            <div className="yv:grow yv:flex yv:flex-col">
+            <div className="yv:grow yv:basis-0 yv:min-w-0 yv:flex yv:flex-col yv:@max-[13rem]:order-last yv:@max-[13rem]:basis-full">
               <p
                 data-slot="eyebrow"
                 className={
-                  'trim-both yv:line-clamp-1 yv:text-muted-foreground yv:uppercase yv:text-xs yv:font-medium yv:select-none'
+                  'trim-both yv:text-muted-foreground yv:uppercase yv:text-xs yv:font-medium yv:select-none'
                 }
               >
                 {t('verseOfTheDay')}
               </p>
-              {referenceText && !errorPassage && !errorVerseOfTheDay ? (
+              {(referenceText || isLoading) && !errorPassage && !errorVerseOfTheDay ? (
                 // The reference aligns with the eyebrow in the interface's
                 // direction; only its text runs in the Scripture's direction.
+                // While loading, an empty line keeps the reference's place.
                 <p
                   data-slot="reference"
-                  className="yv:text-black yv:dark:text-white yv:font-medium yv:text-sm"
+                  className="yv:text-black yv:dark:text-white yv:font-medium yv:text-sm yv:[overflow-wrap:break-word]"
                 >
-                  <bdi dir={resolvedScriptureDirection}>{referenceText}</bdi>
+                  <bdi dir={resolvedScriptureDirection}>{referenceText || '\u00a0'}</bdi>
                 </p>
               ) : null}
             </div>
             {showShareButton ? (
-              <div
-                data-slot="card-action"
-                className="yv:col-start-2 yv:row-span-2 yv:row-start-1 yv:self-start yv:justify-self-end"
-              >
+              <div data-slot="card-action" className="yv:shrink-0 yv:ms-auto yv:self-start">
                 <Button
                   aria-label={t('share')}
-                  className={size === 'lg' ? 'yv:-me-3' : 'yv:-me-2'}
+                  // Press feedback on touch-down: touch has no hover.
+                  className={cn(
+                    size === 'lg' ? 'yv:-me-3' : 'yv:-me-2',
+                    'yv:motion-safe:active:scale-[0.97]',
+                  )}
                   onClick={() => void handleShareVerse()}
                   disabled={!!(errorPassage || errorVerseOfTheDay)}
                   size="icon"
@@ -284,16 +291,11 @@ function VerseOfTheDayImplementation({
 
           <AnimatedHeight>
             {isLoading ? (
-              <div
-                className="yv:flex yv:justify-center yv:py-2"
-                role="status"
-                aria-label={t('loadingVerseAriaLabel')}
-              >
-                <LoaderIcon
-                  className="yv:size-4 yv:animate-spin yv:text-muted-foreground"
-                  aria-hidden="true"
-                />
-              </div>
+              <BibleTextPlaceholder
+                fontFamily={fontFamily}
+                fontSize={fontSize}
+                label={t('loadingVerseAriaLabel')}
+              />
             ) : (
               <ReuseShadowBoundary>
                 <BibleTextView
@@ -301,8 +303,8 @@ function VerseOfTheDayImplementation({
                   theme={theme}
                   reference={data?.passage_id || ''}
                   versionId={versionId}
-                  fontSize={size === 'default' ? 16 : 20}
-                  fontFamily={size === 'default' ? 'var(--yv-font-sans)' : 'var(--yv-font-serif)'}
+                  fontSize={fontSize}
+                  fontFamily={fontFamily}
                   showVerseNumbers={false}
                   passageState={{
                     passage,
@@ -316,13 +318,15 @@ function VerseOfTheDayImplementation({
             )}
           </AnimatedHeight>
 
-          {attribution ? (
+          {/* While loading, one empty line keeps the copyright's place. */}
+          {attribution || (isLoading && !errorPassage && !errorVerseOfTheDay) ? (
             <p
-              data-slot="copyright"
+              data-slot={attribution ? 'copyright' : undefined}
+              aria-hidden={attribution ? undefined : true}
               dir={resolvedScriptureDirection}
               className="yv:whitespace-pre-line yv:text-[0.625rem] yv:leading-[1.2] yv:font-semibold yv:text-muted-foreground"
             >
-              <bdi dir="auto">{attribution.text}</bdi>
+              <bdi dir="auto">{attribution?.text ?? '\u00a0'}</bdi>
             </p>
           ) : null}
 

@@ -7,6 +7,7 @@ export * from './types';
 // evaluate the whole core barrel. Types come from `./types`.
 export {
   ApiClient,
+  AudioBiblesClient,
   BIBLE_CONTAINER_ATTRIBUTES,
   BIBLE_CSS_STYLESHEET_URL,
   BOOK_CANON,
@@ -78,6 +79,7 @@ export {
   isValidStructuralUsfmReference,
   isVersionFilterActive,
   isVersionIdDecidablyUnusable,
+  parseUsfmReferenceWithIntro,
   parseDataExchangeCallback,
   parseGrantedPermissions,
   parseSearchLanguageRange,
@@ -101,12 +103,15 @@ export {
   usePassage,
   useVersion,
   useVersions,
+  useVideos,
   useYVAuth,
   type UsePassageProps,
   type UsePassageResult,
   type UseVersionResult,
   type UseVersionsOptions,
   type UseVersionsResult,
+  type UseVideosOptions,
+  type UseVideosResult,
   type UseYVAuthReturn,
 } from '@youversion/platform-react-hooks';
 

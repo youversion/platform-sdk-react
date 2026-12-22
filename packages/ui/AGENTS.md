@@ -8,6 +8,7 @@ Keep this file brief. Put task-specific guidance behind a pointer.
 
 - Public exports come from `src/index.ts`, including core and hooks re-exports. Core types flow through `src/types.ts` via `export type *`; core runtime values become public here only when `src/index.ts` explicitly re-exports them.
 - `src/components/ui/` primitives are internal except `Separator` and `Textarea`, which are public API. Treat changes to those exports as potential breaking changes.
+- Permissions can change between render and action. Same-tab changes in `YouVersionPlatformConfiguration` may not re-render `YouVersionAuthProvider`. Subscribe via `subscribeToAuthSessionChanges` (see `use-bible-reader-note.ts`) or check at event time. Recheck before writing.
 
 ## Localization
 
@@ -18,6 +19,7 @@ User-facing strings: read `docs/i18n-guidelines.md` at the repo root.
 - Fetch data through hooks, rather than raw HTTP or core API clients called from components. Reuse core types and runtime-agnostic helpers instead of implementing UI-local copies.
 - Use Radix primitives for low-level interactions and Tailwind classes with the `yv:` prefix. Use semantic theme tokens instead of arbitrary colors.
 - Keep component styles within the Tailwind build and React style injectors below, without global CSS files or module-load injection. Document-owned font resources are the exception: install them through React resources or commit-phase ref callbacks in the font helpers below.
+- Put shared Scripture structure in core's `transformBibleHtml` so React and standalone `getPassage` consumers receive the same markup. Keep React-only controls, portal anchors and presentation in UI.
 
 ## Styling
 
@@ -36,6 +38,7 @@ User-facing strings: read `docs/i18n-guidelines.md` at the repo root.
   `data-yv-shadow-host` instead.
 - Tailwind CSS classes must be prefixed with `yv:` to prevent class naming collision when someone uses our components in their app. For example, `mt-4` becomes `yv:mt-4`
 - Light/dark mode via CSS variables (`[data-yv-sdk]`)
+- Motion: animate `transform` and `opacity` where you can, with a `motion-reduce:` fallback. Exception: a content reveal may animate `height` (as `AnimatedHeight` does) if it is short (≤200ms) and turns off under reduced motion; reserve the loaded size first so only the remaining difference animates. Under reduced motion, keep fades and drop zoom, slide, and scale.
 - Build sub-steps are order-dependent: `build:css` (including `preserve-host-revert-layer.js`, which keeps `-webkit-appearance` through minification), then `build:js` (which embeds the sheets), then `build:types`. Always rebuild after CSS changes; never skip `build:css`.
 
 ## Usage

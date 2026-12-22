@@ -3,8 +3,11 @@ import type {
   GetHighlightsOptions,
   GetLanguagesOptions,
 } from '@youversion/platform-core';
-import type { UseApiDataOptions } from './useApiData';
+import type { useAudioBibleRecordings } from './useAudioBibleRecordings';
+import type { useAudioBibleClip } from './useAudioBibleClip';
+import type { SharedReadOptions, UseApiDataOptions } from './useApiData';
 import type { UseBooksResult } from './useBooks';
+import type { UseChapterNotesOptions, UseChapterNotesResult } from './useChapterNotes';
 import type { UseHighlightsResult } from './useHighlights';
 import type { UseLanguageResult } from './useLanguage';
 import type { UseLanguagesResult } from './useLanguages';
@@ -14,6 +17,7 @@ import type { UseBibleSearchProps, UseBibleSearchResult } from './useBibleSearch
 import type { UseUnifiedSearchProps, UseUnifiedSearchResult } from './useUnifiedSearch';
 import type { UseVersionResult } from './useVersion';
 import type { UseVersionsOptions, UseVersionsResult } from './useVersions';
+import type { useVideos } from './useVideos';
 import type { UseVerseOfTheDayResult } from './useVOTD';
 
 /**
@@ -23,7 +27,13 @@ import type { UseVerseOfTheDayResult } from './useVOTD';
  * not add or remove it between renders.
  */
 export type HookOverrides = {
+  useAudioBibleRecordings?: typeof useAudioBibleRecordings;
+  useAudioBibleClip?: typeof useAudioBibleClip;
   useBooks?: (versionId: number, options?: UseApiDataOptions) => UseBooksResult;
+  useChapterNotes?: (
+    options: UseChapterNotesOptions,
+    apiOptions?: UseApiDataOptions,
+  ) => UseChapterNotesResult;
   useFilteredVersions?: (
     versions: BibleVersion[],
     searchTerm: string,
@@ -47,7 +57,8 @@ export type HookOverrides = {
     apiOptions?: UseApiDataOptions,
   ) => UseUnifiedSearchResult;
   useTheme?: () => 'light' | 'dark';
-  useVersion?: (versionId: number, options?: UseApiDataOptions) => UseVersionResult;
+  useVideos?: typeof useVideos;
+  useVersion?: (versionId: number, options?: SharedReadOptions) => UseVersionResult;
   useVersions?: (
     languageRanges?: string | string[],
     licenseId?: string | number,
