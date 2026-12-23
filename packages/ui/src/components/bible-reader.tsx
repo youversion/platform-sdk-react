@@ -149,6 +149,7 @@ export type RootProps = BibleReaderSettingsProps & {
   /**
    * Set to false to hide the account menu and prevent Reader sign-in and
    * permission prompts. Existing grants and host-controlled highlights still work.
+   * Fixed at mount: change the Reader's `key` to apply a new value.
    * @default true
    */
   authenticationEnabled?: boolean;
@@ -311,7 +312,7 @@ function Root({
   languageId,
   defaultLanguageId,
   onLanguageChange,
-  authenticationEnabled = true,
+  authenticationEnabled: initialAuthenticationEnabled = true,
   onSignInPress,
   onSignOutPress,
   onCopy,
@@ -330,6 +331,8 @@ function Root({
   children,
 }: RootProps) {
   const interfaceDirection = useInterfaceDirection();
+  // Fixed at mount: a live flip could restore a pending Note or replay a Highlight.
+  const [authenticationEnabled] = useState(initialAuthenticationEnabled);
   // Latched at first mount: a transient `undefined` on a controlled reader must
   // render as "no highlights", never fall through to the self-contained path.
   const isHighlightsControlled = useHighlightsControlledLatch(highlights, 'BibleReader.Root');
@@ -747,6 +750,7 @@ function Content() {
   // Color row: controlled mode always shows it (YPE-3705 bypasses HIGHLIGHTS_LIVE).
   // Self-contained needs the live flag AND an auth provider — without a provider
   // the machine is inert (taps noop), so hide dead swatches for copy/share-only.
+  // With Reader authentication disabled it also needs an existing grant.
   // Copy / Share are always available.
   const highlightsEnabled = isHighlightsControlled || (isHighlightsLive() && highlightsInteractive);
   // Copy shown to the sign-in dialog. Falls back to a neutral label when the
@@ -1394,7 +1398,7 @@ function Content() {
           />
 
           <SignInDialog
-            open={authenticationEnabled && notes.flow?.phase === 'authorize'}
+            open={notes.flow?.phase === 'authorize'}
             onOpenChange={(open) => {
               if (!open) notes.cancelAuthorization();
             }}

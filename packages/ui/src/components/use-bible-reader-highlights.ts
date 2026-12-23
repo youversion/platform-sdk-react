@@ -20,7 +20,7 @@ import {
   YouVersionAuthContext,
 } from '@youversion/platform-react-hooks';
 import { useActorRef, useSelector } from '@xstate/react';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 export type { BibleReaderHighlightIntent as BibleReaderHighlightIntentPayload } from './bible-reader.types';
 
@@ -41,6 +41,7 @@ export type UseBibleReaderHighlightsOptions = {
   chapter: string;
   /** The chapter still painted during passage navigation. */
   retainedScope?: HighlightScope | null;
+  /** `false` never prompts or replays a pending highlight. Read once, at mount. */
   authenticationEnabled?: boolean;
   /** Retains legacy scopes when a host owns Reader sign-in. */
   hostOwnsSignIn?: boolean;
@@ -63,7 +64,8 @@ export type UseBibleReaderHighlightsReturn = {
    * optimistically (`'applied'`); otherwise it opens the sign-in dialog (signed
    * out) or the just-in-time permission dialog (signed in, no permission) and
    * returns `'flow'`. Returns `'noop'` when highlighting is inert (flag off, no
-   * verses, or no auth provider). The caller uses the outcome to decide whether
+   * verses, or no auth provider) or when it would need a prompt and
+   * `authenticationEnabled` is `false`. The caller uses the outcome to decide whether
    * to keep the verse selection: `'flow'` keeps it. The reader hides the verse
    * menu while the prompt is open and shows it again on cancel. Confirming the
    * prompt hides the menu and keeps the selection until the redirect starts.
@@ -80,8 +82,9 @@ export type UseBibleReaderHighlightsReturn = {
    * `YouVersionAuthProvider` is present so a color tap can enter the auth flow
    * and writes can reach the API. `false` for copy/share-only integrators (no
    * auth provider), where the machine sits in `disabled` and taps resolve to
-   * `noop`. The caller ANDs this with the feature flag to decide whether to
-   * render the (otherwise inert) color-swatch row.
+   * `noop`. Also `false` when `authenticationEnabled` is `false` and there is no
+   * session with the highlights permission. The caller ANDs this with the
+   * feature flag to decide whether to render the (otherwise inert) color-swatch row.
    */
   highlightsInteractive: boolean;
   /** Whether the just-in-time permission confirm dialog is open. */
@@ -216,11 +219,6 @@ export function useBibleReaderHighlights({
     startDataExchangeForHighlights,
   } = useHighlightAuthActions();
 
-  const canHighlight = useCallback(
-    () => authenticationEnabled || (isAuthenticated && hasHighlightsPermission()),
-    [authenticationEnabled, isAuthenticated, hasHighlightsPermission],
-  );
-
   const scope: HighlightScope = useMemo(
     () => ({ versionId, book, chapter }),
     [versionId, book, chapter],
@@ -282,6 +280,7 @@ export function useBibleReaderHighlights({
       flagOn,
       hasAuthProvider,
       isAuthenticated,
+      authenticationEnabled,
       userId,
     },
   });
@@ -365,13 +364,6 @@ export function useBibleReaderHighlights({
     state.matches({ enabled: { flow: 'permissionDialog' } }),
   );
 
-  // A pending redirect or a rejected write can request a prompt without a tap.
-  useEffect(() => {
-    if (!authenticationEnabled && (signInDialogOpen || permissionDialogOpen)) {
-      actorRef.send({ type: 'DISCARD_AUTHORIZATION' });
-    }
-  }, [actorRef, authenticationEnabled, signInDialogOpen, permissionDialogOpen]);
-
   const api = useMemo<
     Pick<
       UseBibleReaderHighlightsReturn,
@@ -397,7 +389,6 @@ export function useBibleReaderHighlights({
           );
           return 'applied';
         }
-        if (!canHighlight()) return 'noop';
         actorRef.send({ type: 'TAP_COLOR', color, verses });
         return actorRef.getSnapshot().context.lastTapOutcome;
       },
@@ -422,7 +413,6 @@ export function useBibleReaderHighlights({
           );
           return;
         }
-        if (!canHighlight()) return;
         actorRef.send({ type: 'REMOVE', color, verses });
       },
       onPermissionDialogOpenChange: (open) => {
@@ -436,7 +426,7 @@ export function useBibleReaderHighlights({
       cancelSignInDialog: () => actorRef.send({ type: 'DECLINE_SIGN_IN' }),
       discardPendingAuthorization: () => actorRef.send({ type: 'DISCARD_AUTHORIZATION' }),
     }),
-    [actorRef, scope, canHighlight],
+    [actorRef, scope],
   );
 
   return {
@@ -445,9 +435,12 @@ export function useBibleReaderHighlights({
       live && isDisplayingRetainedChapter
         ? parseServerColors(destinationHighlights, versionId, `${book}.${chapter}`)
         : highlightedVerses,
-    highlightsInteractive: hasAuthProvider && canHighlight(),
-    permissionDialogOpen: authenticationEnabled && permissionDialogOpen,
-    signInDialogOpen: authenticationEnabled && signInDialogOpen,
+    // Not gated on `isAuthenticated` by default: a signed-out tap enters the
+    // sign-in flow. Without prompts, only an existing grant makes a tap useful.
+    highlightsInteractive:
+      hasAuthProvider && (authenticationEnabled || (isAuthenticated && hasHighlightsPermission())),
+    permissionDialogOpen,
+    signInDialogOpen,
     ...api,
   };
 }

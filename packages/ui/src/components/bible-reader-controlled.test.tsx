@@ -1253,6 +1253,57 @@ it.each([
   },
 );
 
+it('reads authenticationEnabled at mount and applies a change with a new key', async () => {
+  const tree = (key: string, authenticationEnabled: boolean) => (
+    <YouVersionAuthContext.Provider
+      key={key}
+      value={{ userInfo: null, setUserInfo: vi.fn(), isLoading: false, error: null }}
+    >
+      {wrapReader({ authenticationEnabled })}
+    </YouVersionAuthContext.Provider>
+  );
+  const { container, rerender } = render(tree('child', false));
+  selectVerse(container, 1);
+  await screen.findByRole('button', { name: /^copy$/i });
+  expect(getApplyButtons()).toHaveLength(0);
+
+  rerender(tree('child', true));
+  expect(getApplyButtons()).toHaveLength(0);
+
+  rerender(tree('adult', true));
+  selectVerse(container, 1);
+  await screen.findByRole('button', { name: /^copy$/i });
+  expect(getApplyButtons()).not.toHaveLength(0);
+});
+
+it('keeps existing highlight and note grants usable without Reader authentication', async () => {
+  YouVersionPlatformConfiguration.saveUserInfo({ id: 'user-1' });
+  YouVersionPlatformConfiguration.saveAuthData('notes-token', 'refresh', null, {
+    userId: 'user-1',
+    scope: 'profile read_notes write_notes',
+  });
+  YouVersionPlatformConfiguration.saveGrantedPermissions(['highlights']);
+  const read = vi
+    .spyOn(NotesClient.prototype, 'getNotes')
+    .mockResolvedValue({ data: [], next_page_token: null });
+  onTestFinished(() => {
+    read.mockRestore();
+    YouVersionPlatformConfiguration.clearAuthTokens();
+    localStorage.clear();
+  });
+  const { container, createHighlight } = renderReaderWithHighlightAuth(mockUserInfo, {
+    authenticationEnabled: false,
+  });
+
+  selectVerse(container, 1);
+  fireEvent.click(await screen.findByRole('button', { name: 'Add yellow highlight' }));
+  await waitFor(() => expect(createHighlight).toHaveBeenCalledTimes(1));
+
+  selectVerse(container, 2);
+  fireEvent.click(await screen.findByRole('button', { name: /^save$/i }));
+  expect(await screen.findByRole('textbox')).toBeVisible();
+});
+
 it('keeps host-controlled highlights available without Reader authentication', async () => {
   const onHighlightApply = vi.fn();
   const { container } = renderReader({

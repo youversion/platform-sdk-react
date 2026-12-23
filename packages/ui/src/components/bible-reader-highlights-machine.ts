@@ -128,6 +128,8 @@ export type HighlightsMachineInput = {
   flagOn: boolean;
   hasAuthProvider: boolean;
   isAuthenticated: boolean;
+  /** `false`: never prompt, never replay a pending highlight. Fixed for the actor's life. */
+  authenticationEnabled?: boolean;
   /**
    * The id of the signed-in account (`null` when unidentified). A host can
    * swap `userInfo` from one signed-in user to another, and `isAuthenticated`
@@ -140,6 +142,7 @@ export type HighlightsMachineInput = {
 export type TapOutcome = 'applied' | 'flow' | 'noop';
 
 type HighlightsContext = {
+  authenticationEnabled: boolean;
   services: HighlightServicesRef;
   scope: HighlightScope;
   flagOn: boolean;
@@ -388,6 +391,7 @@ export const bibleReaderHighlightsMachine = setup({
       event.type === 'SCOPE_CHANGED' && !scopesEqual(context.scope, event.scope),
     queueHasWork: ({ context }) => context.queue.length > 0,
     signedOut: ({ context }) => !context.isAuthenticated,
+    authenticationDisabled: ({ context }) => !context.authenticationEnabled,
 
     // ── TAP_COLOR fork ──
     tapInert: ({ event }) =>
@@ -644,6 +648,11 @@ export const bibleReaderHighlightsMachine = setup({
       // `writeIntent`, so a write that settles after one owns nothing.
       const ownsAnyVerse = op.verses.some((verse) => context.writeIntent.get(verse) === op.token);
 
+      const permissionDenied = failures.some(isPermissionError);
+      // Without prompts a denial is final: drop the writes queued behind it.
+      const stopQueue =
+        permissionDenied && !context.authenticationEnabled && context.queue[0] === op;
+
       enqueue.assign(({ context: current }) => {
         const overlay = { ...current.overlay };
         const reconcile = new Map(current.reconcile);
@@ -663,25 +672,38 @@ export const bibleReaderHighlightsMachine = setup({
             writeIntent.delete(verse);
           }
         }
+        if (stopQueue) {
+          for (const queued of current.queue.slice(1)) {
+            for (const verse of queued.verses) {
+              if (writeIntent.get(verse) !== queued.token) continue;
+              delete overlay[verse];
+              writeIntent.delete(verse);
+            }
+          }
+          return { overlay, reconcile, writeIntent, queue: [op] };
+        }
         return { overlay, reconcile, writeIntent };
       });
 
-      // Exactly one GET per settled batch, success or failure — this is what
+      // Exactly one GET per settled batch, success or failure (except a denial
+      // without prompts, which sends nothing further) — this is what
       // reconciles partial successes to server truth now that the hooks layer no
       // longer auto-refetches per write.
-      enqueue(({ context: current }) => current.services.current.refetch());
+      if (!stopQueue) enqueue(({ context: current }) => current.services.current.refetch());
 
       if (failures.length === 0) return;
 
       enqueue(() => logWriteFailures(failures, op.color));
 
-      const permissionDenied = failures.some(isPermissionError);
       if (permissionDenied) {
         // Server says the permission is gone (or never applied): invalidate the
-        // optimistic cache. Server truth wins.
-        enqueue(({ context: current }) =>
-          current.services.current.invalidateHighlightsPermission(),
-        );
+        // optimistic cache. Server truth wins. Without prompts the Reader cannot
+        // restore a grant, so a 401 (often just an expired token) keeps it.
+        if (context.authenticationEnabled || failures.some((f) => extractStatus(f) === 403)) {
+          enqueue(({ context: current }) =>
+            current.services.current.invalidateHighlightsPermission(),
+          );
+        }
         // Only an apply keeps the pending highlight + re-prompts: a user apply
         // and a resume-applied pending both re-stash + re-open the permission
         // dialog so the original tap is never silently lost. Removes deliberately
@@ -691,7 +713,7 @@ export const bibleReaderHighlightsMachine = setup({
         // A disowned op belongs to a previous account, scope, or session — its
         // 401/403 must not stash the old account's highlight or open the
         // permission dialog over whoever is signed in now.
-        if (op.kind === 'apply' && ownsAnyVerse) {
+        if (op.kind === 'apply' && ownsAnyVerse && context.authenticationEnabled) {
           // Keep this highlight pending and re-prompt the just-in-time dialog.
           // Append (not replace): a sibling batch that already lost permission may
           // hold a different color/verses, and both intents must survive the grant.
@@ -738,6 +760,7 @@ export const bibleReaderHighlightsMachine = setup({
 }).createMachine({
   id: 'bibleReaderHighlights',
   context: ({ input }) => ({
+    authenticationEnabled: input.authenticationEnabled ?? true,
     services: input.services,
     scope: input.scope,
     flagOn: input.flagOn,
@@ -792,6 +815,7 @@ export const bibleReaderHighlightsMachine = setup({
             TAP_COLOR: [
               { guard: 'tapInert', actions: 'setOutcomeNoop' },
               { guard: 'tapCanWrite', target: '.idle', actions: 'startApplyWrite' },
+              { guard: 'authenticationDisabled', actions: 'setOutcomeNoop' },
               { guard: 'tapNeedsSignIn', target: '.signInDialog', actions: 'stashPendingTap' },
               { target: '.permissionDialog', actions: 'stashPendingTap' },
             ],
@@ -801,6 +825,8 @@ export const bibleReaderHighlightsMachine = setup({
             resuming: {
               entry: 'consumeDataExchangeOnce',
               always: [
+                // The grant is recorded on entry; the pending highlight is never replayed.
+                { guard: 'authenticationDisabled', target: 'idle' },
                 { guard: 'noPending', target: 'idle' },
                 { guard: 'pendingNotAuthed', target: 'awaitingAuth' },
                 {

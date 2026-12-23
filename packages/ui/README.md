@@ -54,10 +54,12 @@ Optional `locale` sets bundled UI copy (Verse of the Day heading, buttons, etc.)
 ### Embed a Reader without sign-in
 
 For child-directed or anonymous-first apps, set `authenticationEnabled={false}`
-on each Reader. It defaults to `true`. The Reader hides its account menu,
-ignores `onSignInPress`, and never prompts for sign-in or additional permissions.
+on each Reader. It defaults to `true` and is fixed at mount, so change the
+Reader's `key` to apply a new value. The Reader hides its account menu (including
+sign-out), ignores `onSignInPress`, and never prompts for sign-in or additional permissions.
 Highlight colors and Save are hidden when they would require authorization.
-Existing grants, host-controlled highlights, Copy, and Share still work.
+Existing grants, host-controlled highlights, Copy, and Share still work. A
+highlight or note left pending by another Reader is never resumed.
 This setting leaves sign-in elsewhere in your app unchanged.
 
 ```tsx
