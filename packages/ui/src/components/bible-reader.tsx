@@ -146,6 +146,12 @@ export type RootProps = BibleReaderSettingsProps & {
    */
   defaultLanguageId?: string;
   onLanguageChange?: (languageId: string) => void;
+  /**
+   * Set to false to hide the account menu and prevent Reader sign-in and
+   * permission prompts. Existing grants and host-controlled highlights still work.
+   * @default true
+   */
+  authenticationEnabled?: boolean;
   onSignInPress?: () => void;
   onSignOutPress?: () => void;
   /**
@@ -305,6 +311,7 @@ function Root({
   languageId,
   defaultLanguageId,
   onLanguageChange,
+  authenticationEnabled = true,
   onSignInPress,
   onSignOutPress,
   onCopy,
@@ -466,6 +473,7 @@ function Root({
     languageId,
     defaultLanguageId,
     onLanguageChange,
+    authenticationEnabled,
     onSignInPress,
     onSignOutPress,
     onCopy,
@@ -519,6 +527,7 @@ function Content() {
     onFootnotePress,
     onCopy,
     onShare,
+    authenticationEnabled,
     onSignInPress,
     highlights,
     isHighlightsControlled,
@@ -665,6 +674,7 @@ function Content() {
     book,
     chapter,
     retainedScope: isHighlightsControlled ? null : retainedChapter,
+    authenticationEnabled,
     hostOwnsSignIn: !!onSignInPress,
     controlled: isHighlightsControlled
       ? {
@@ -700,7 +710,7 @@ function Content() {
     listSelection: noteList?.selection,
     getSavedNote,
     enabled: notesEnabled,
-    allowSignIn: saveConfigured && !onSignInPress,
+    allowSignIn: authenticationEnabled && saveConfigured && !onSignInPress,
     persistHighlight: !isHighlightsControlled,
     onSaved: clearNoteSelection,
     onInvalidated: clearNoteSelection,
@@ -1384,7 +1394,7 @@ function Content() {
           />
 
           <SignInDialog
-            open={notes.flow?.phase === 'authorize'}
+            open={authenticationEnabled && notes.flow?.phase === 'authorize'}
             onOpenChange={(open) => {
               if (!open) notes.cancelAuthorization();
             }}

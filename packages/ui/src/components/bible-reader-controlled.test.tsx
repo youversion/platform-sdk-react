@@ -29,8 +29,12 @@ import {
   type BibleVersion,
   type Highlight,
 } from '@youversion/platform-core';
-import { YouVersionAuthContext, type HookOverrides } from '@youversion/platform-react-hooks';
-import { HookOverrideProvider } from '@/test/hook-overrides';
+import {
+  YouVersionAuthContext,
+  YouVersionContext,
+  type HookOverrides,
+} from '@youversion/platform-react-hooks';
+import { HookOverrideProvider, TestQueryClientProvider } from '@/test/hook-overrides';
 import {
   BibleReader,
   type BibleReaderRootProps,
@@ -1210,6 +1214,55 @@ it('reads Notes only when built-in markers or Save can display them', async () =
     await waitFor(() => expect(read).toHaveBeenCalledTimes(calls + 1));
     view.unmount();
   }
+});
+
+it.each([
+  { userInfo: null, authenticationEnabled: undefined },
+  { userInfo: null, authenticationEnabled: false },
+  { userInfo: mockUserInfo, authenticationEnabled: false },
+])(
+  'shows only available Reader actions with authenticationEnabled=$authenticationEnabled and user=$userInfo.userId',
+  async ({ userInfo, authenticationEnabled }) => {
+    const { container } = render(
+      <YouVersionContext.Provider
+        value={{ appKey: 'test', authEnabled: true, hookOverrides: defaultOverrides() }}
+      >
+        <YouVersionAuthContext.Provider
+          value={{
+            userInfo,
+            setUserInfo: vi.fn(),
+            isLoading: false,
+            error: null,
+            isHostControlled: false,
+          }}
+        >
+          <TestQueryClientProvider>
+            <ReuseShadowBoundary>{readerJsx({ authenticationEnabled })}</ReuseShadowBoundary>
+          </TestQueryClientProvider>
+        </YouVersionAuthContext.Provider>
+      </YouVersionContext.Provider>,
+    );
+
+    selectVerse(container, 1);
+    await screen.findByRole('button', { name: /^copy$/i });
+    expect(screen.getByRole('button', { name: /^share$/i })).toBeVisible();
+    const available = authenticationEnabled !== false;
+    expect(!!screen.queryByTestId('user-menu-trigger')).toBe(available);
+    expect(!!screen.queryByRole('button', { name: /^save$/i })).toBe(available);
+    expect(getApplyButtons().length > 0).toBe(available);
+  },
+);
+
+it('keeps host-controlled highlights available without Reader authentication', async () => {
+  const onHighlightApply = vi.fn();
+  const { container } = renderReader({
+    authenticationEnabled: false,
+    highlights: [],
+    onHighlightApply,
+  });
+  selectVerse(container, 1);
+  fireEvent.click(await screen.findByRole('button', { name: 'Add yellow highlight' }));
+  expect(onHighlightApply).toHaveBeenCalledTimes(1);
 });
 
 it('keeps Copy and the verse selection after No Thanks on highlight sign-in', async () => {

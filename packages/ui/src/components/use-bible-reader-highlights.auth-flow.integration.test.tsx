@@ -358,6 +358,23 @@ describe('highlight auth flow — write failure routing', () => {
     YouVersionPlatformConfiguration.saveGrantedPermissions(['highlights']);
   });
 
+  it('stops offering highlights without prompting when a grant is rejected and authentication is disabled', async () => {
+    vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    vi.spyOn(HighlightsClient.prototype, 'createHighlight').mockRejectedValue(httpError(403));
+    const { result } = renderHook(
+      () => useBibleReaderHighlights({ ...options, authenticationEnabled: false }),
+      { wrapper: Providers },
+    );
+
+    act(() => {
+      expect(result.current.apply('ffec5b', [16])).toBe('applied');
+    });
+    await waitFor(() => expect(result.current.highlightsInteractive).toBe(false));
+    expect(result.current.permissionDialogOpen).toBe(false);
+    expect(result.current.apply('ffec5b', [16])).toBe('noop');
+    expect(readPendingHighlights()).toEqual([]);
+  });
+
   it('401 invalidates the permission cache, keeps pending, and re-prompts', async () => {
     vi.spyOn(console, 'error').mockImplementation(vi.fn());
     vi.spyOn(HighlightsClient.prototype, 'createHighlight').mockRejectedValue(httpError(401));

@@ -144,6 +144,7 @@ export function Toolbar({
   const { t } = useTranslation(undefined, { i18n });
   const interfaceDirection = useInterfaceDirection();
   const {
+    authenticationEnabled,
     book,
     chapter,
     versionId,
@@ -239,6 +240,7 @@ export function Toolbar({
   const canNavigatePrevious = !booksLoading && prevResult !== null;
   const canNavigateNext = !booksLoading && nextResult !== null;
   const chapterButtonRef = useRef<HTMLButtonElement>(null);
+  const showUserMenu = authenticationEnabled && yvContext?.authEnabled;
   const showSearch = search !== 'none';
 
   return (
@@ -256,7 +258,7 @@ export function Toolbar({
           'yv:grid yv:w-full yv:items-center yv:sm:max-w-lg yv:max-w-[calc(100vw-2rem)] yv:gap-3',
           audio &&
             'yv:grid-flow-col yv:auto-cols-auto yv:max-sm:gap-1 yv:max-sm:max-w-full yv:max-[25rem]:[&>button:has(>svg)]:size-9 yv:max-[25rem]:[&>button:has(>svg)]:px-0 yv:max-[21.5rem]:gap-0',
-          yvContext?.authEnabled
+          showUserMenu
             ? showSearch
               ? 'yv:grid-cols-[auto_1fr_auto_auto_auto]'
               : 'yv:grid-cols-[auto_1fr_auto_auto]'
@@ -265,7 +267,7 @@ export function Toolbar({
               : 'yv:grid-cols-[1fr_auto_auto]',
         )}
       >
-        {yvContext?.authEnabled && <UserMenu />}
+        {showUserMenu && <UserMenu />}
 
         <ReuseShadowBoundary>
           <BibleChapterPicker.Root

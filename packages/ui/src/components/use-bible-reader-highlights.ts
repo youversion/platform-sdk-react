@@ -20,7 +20,7 @@ import {
   YouVersionAuthContext,
 } from '@youversion/platform-react-hooks';
 import { useActorRef, useSelector } from '@xstate/react';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 export type { BibleReaderHighlightIntent as BibleReaderHighlightIntentPayload } from './bible-reader.types';
 
@@ -41,6 +41,7 @@ export type UseBibleReaderHighlightsOptions = {
   chapter: string;
   /** The chapter still painted during passage navigation. */
   retainedScope?: HighlightScope | null;
+  authenticationEnabled?: boolean;
   /** Retains legacy scopes when a host owns Reader sign-in. */
   hostOwnsSignIn?: boolean;
   /** Presence selects controlled mode (latched by the caller at first mount). */
@@ -176,6 +177,7 @@ export function useBibleReaderHighlights({
   book,
   chapter,
   retainedScope,
+  authenticationEnabled = true,
   hostOwnsSignIn,
   controlled,
   onAuthRedirectStarted,
@@ -213,6 +215,11 @@ export function useBibleReaderHighlights({
     startSignInForHighlights,
     startDataExchangeForHighlights,
   } = useHighlightAuthActions();
+
+  const canHighlight = useCallback(
+    () => authenticationEnabled || (isAuthenticated && hasHighlightsPermission()),
+    [authenticationEnabled, isAuthenticated, hasHighlightsPermission],
+  );
 
   const scope: HighlightScope = useMemo(
     () => ({ versionId, book, chapter }),
@@ -358,6 +365,13 @@ export function useBibleReaderHighlights({
     state.matches({ enabled: { flow: 'permissionDialog' } }),
   );
 
+  // A pending redirect or a rejected write can request a prompt without a tap.
+  useEffect(() => {
+    if (!authenticationEnabled && (signInDialogOpen || permissionDialogOpen)) {
+      actorRef.send({ type: 'DISCARD_AUTHORIZATION' });
+    }
+  }, [actorRef, authenticationEnabled, signInDialogOpen, permissionDialogOpen]);
+
   const api = useMemo<
     Pick<
       UseBibleReaderHighlightsReturn,
@@ -383,6 +397,7 @@ export function useBibleReaderHighlights({
           );
           return 'applied';
         }
+        if (!canHighlight()) return 'noop';
         actorRef.send({ type: 'TAP_COLOR', color, verses });
         return actorRef.getSnapshot().context.lastTapOutcome;
       },
@@ -407,6 +422,7 @@ export function useBibleReaderHighlights({
           );
           return;
         }
+        if (!canHighlight()) return;
         actorRef.send({ type: 'REMOVE', color, verses });
       },
       onPermissionDialogOpenChange: (open) => {
@@ -420,7 +436,7 @@ export function useBibleReaderHighlights({
       cancelSignInDialog: () => actorRef.send({ type: 'DECLINE_SIGN_IN' }),
       discardPendingAuthorization: () => actorRef.send({ type: 'DISCARD_AUTHORIZATION' }),
     }),
-    [actorRef, scope],
+    [actorRef, scope, canHighlight],
   );
 
   return {
@@ -429,14 +445,9 @@ export function useBibleReaderHighlights({
       live && isDisplayingRetainedChapter
         ? parseServerColors(destinationHighlights, versionId, `${book}.${chapter}`)
         : highlightedVerses,
-    // Interactivity mirrors the machine's enabled/disabled gate: with no auth
-    // provider the machine is inert and the color row must not render. The flag
-    // is ANDed in by the caller. (`live` also folds in `isAuthenticated`, which
-    // we intentionally exclude here — a signed-out tap still enters the sign-in
-    // flow, so the row stays interactive.)
-    highlightsInteractive: hasAuthProvider,
-    permissionDialogOpen,
-    signInDialogOpen,
+    highlightsInteractive: hasAuthProvider && canHighlight(),
+    permissionDialogOpen: authenticationEnabled && permissionDialogOpen,
+    signInDialogOpen: authenticationEnabled && signInDialogOpen,
     ...api,
   };
 }
