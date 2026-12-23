@@ -81,7 +81,15 @@ keeps the grant and existing highlights visible. The host may need to refresh
 the session before the user tries again. A 403 clears the matching grant and
 hides server highlights in all mounted Readers with authentication disabled
 for that account. Those Readers show highlights again when the host saves a
-restored grant. No remount is needed.
+restored grant. No remount is needed. Successful changes in a partially
+failed batch are preserved. A Bible version restriction or failed metadata
+lookup leaves highlight access intact.
+
+Only a Reader using SDK-managed highlights processes a hosted highlight
+consent return. It records valid consent after mount. With authentication
+disabled, it skips replay and discards unclaimed signed-out taps. Signed-in
+taps expire after ten minutes and can resume only for the same account in
+a Reader with authentication enabled.
 
 If your app manages sign-in, passing `userInfo` to `YouVersionAuthProvider`
 alone does not populate the permission cache. Before mounting the Reader,
@@ -90,6 +98,14 @@ configure the user's access token and call
 `true`, call `YouVersionPlatformConfiguration.saveGrantedPermissions(permissions)`
 with only the permissions confirmed by the server for that user. Alternatively,
 pass `highlights` directly to `BibleReader.Root` to manage highlights yourself.
+
+When switching accounts, update the credentials and call
+`YouVersionPlatformConfiguration.saveUserInfo` with the matching profile
+before exposing the new account to the Reader. If the stored profile or
+OAuth session conflicts with the active account, the Reader skips the write,
+restores the previous color and logs a diagnostic. Hosts that override
+`useHighlights` and manage credentials externally can omit the stored profile
+and token. A conflicting stored account still blocks the write.
 
 The setting applies to this Reader instance. Any parent sign-in offered
 elsewhere in the host app can still establish a session. With controlled

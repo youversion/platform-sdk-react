@@ -26,21 +26,6 @@ The only local traces of highlight state are:
 - an optimistic localStorage cache of the *permission* grant (not highlight
   data), which the server can invalidate at any time via 401/403.
 
-### YPE-6897 amendment — optional Reader authentication
-
-Child-directed apps need to let a parent manage sign-in outside the Reader.
-A Reader mounted with `authenticationEnabled={false}` uses existing grants
-and never initiates authorization. An unauthorized tap does nothing. The
-SDK-managed Reader records a valid hosted-consent return without replaying
-pending highlights. [Controlled highlights](./YPE-3705-controlled-mode.md)
-remain host-owned.
-
-In this mode a 401 can indicate token expiry, so the Reader keeps the grant.
-A 403 still invalidates the matching grant. Both responses stop queued writes
-and suppress the follow-up fetch. Default Readers retain the 401/403
-reauthorization flow. Neither mode lets a late response revoke another
-account's grant or a replacement OAuth grant.
-
 ### Why
 
 - Highlights are account data. A browser-profile copy silently diverges from
@@ -65,3 +50,23 @@ account's grant or a replacement OAuth grant.
   conflicts, doubled state machine, data that still dies per-device.
 - **One-time migration of existing local highlights:** permanent code for
   transient data nobody has accumulated meaningfully.
+
+### YPE-6897 amendment — optional Reader authentication
+
+Child-directed apps need to let a parent manage sign-in outside the Reader.
+A Reader mounted with `authenticationEnabled={false}` uses existing grants
+and never initiates authorization. An unauthorized tap does nothing. The
+SDK-managed Reader records a valid hosted-consent return without replaying
+pending highlights. [Controlled highlights](./YPE-3705-controlled-mode.md)
+remain host-owned.
+
+In this mode a 401 can indicate token expiry, so the Reader keeps the grant.
+A 403 still invalidates the matching grant. Both responses stop queued writes
+and suppress the follow-up fetch. Default Readers retain the 401/403
+reauthorization flow. Neither mode lets a late response revoke another
+account's grant or a replacement OAuth grant.
+
+A signed-in tap belongs to the initiating account across redirects. An
+enabled Reader discards it if a different account returns. Only highlight
+mutation denials can invalidate the grant. Bible version filters and metadata
+requests cannot establish whether the user has highlight access.

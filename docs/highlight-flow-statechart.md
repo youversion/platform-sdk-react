@@ -5,6 +5,9 @@ machine: [`packages/ui/src/components/bible-reader-highlights-machine.ts`](../pa
 `useBibleReaderHighlights` is a thin adapter that feeds React-owned inputs (auth,
 the `HIGHLIGHTS_LIVE` flag, the fetched highlights, the scope) into the machine
 as events and reads back the dialog states + the rendered verse map.
+React starts the machine with the flag off and sends the actual value in
+`AUTH_CHANGED` after commit. Consuming a hosted consent return can notify
+other components, so it must happen outside render.
 
 The machine is authored with `setup()` and named guards/actions/actors so it is
 statically analyzable — paste the source into the [Stately visualizer](https://stately.ai/viz)
@@ -39,6 +42,12 @@ write; signed out → `signInDialog`; signed in without the permission →
 resolve to `noop` at the machine boundary (YPE-4494).
 Both dialog paths stash a pending highlight (10-min `sessionStorage` TTL) so the
 intent survives the full-page redirect and resumes on a granted return.
+Signed-in entries carry the initiating account ID. A different account clears
+the pending entries before any prompt or write. A signed-out tap has an explicit
+null owner until sign-in. If it needs additional consent, the permission dialog
+binds it to the account that signed in. A Reader with authentication disabled
+discards unclaimed taps and leaves account-bound entries for an enabled Reader.
+Legacy entries without an owner field are ignored.
 
 `DISCARD_AUTHORIZATION` clears the pending Highlight intent when another Reader
 action commits its own authorization handoff. In the enabled flow it returns to
@@ -48,16 +57,26 @@ The Notes handoff must be persisted successfully before this event is sent.
 ### Write ownership and recovery
 
 Each queued write keeps the account that initiated it. At dispatch the writer
-checks the stored account and captures the current OAuth grant. A host that
-supplies a profile and token without storing a profile can still remove
-highlights. A conflicting stored account blocks the write.
+checks the stored account and captures the current OAuth grant. The client
+selects the token before asynchronous Bible version validation. A conflicting
+profile, mismatched OAuth session or missing required permission skips the
+write, reverts its optimistic change and logs a diagnostic. A host-controlled
+profile can supply the account when there is no stored profile and the host
+provides a token or overrides `useHighlights`.
+
+SDK writes classify denials by their HTTP method. Only a POST for an apply or
+DELETE for a removal can trigger permission recovery. Local version exclusions
+and failed metadata GETs leave the grant intact. Hook overrides may report a
+write denial without method metadata.
 
 An account change clears the queue. A late response can only dequeue its own
 operation and invalidate the grant used to send it.
 
 With Reader authentication disabled, a 401 or 403 rolls back failed and queued
 changes without a follow-up fetch. A 401 preserves the grant, while a 403
-removes it. A later tap can start a fresh write when authorized.
+removes it. Successful parts of a batch remain visible in the same chapter
+even when the discarded queue included another change to those verses.
+A later tap can start a fresh write when authorized.
 
 By default, a 401 or 403 invalidates the matching grant. Only an apply that
 still owns a verse raises `PERMISSION_LOST`. A remove never prompts.
@@ -92,12 +111,14 @@ stateDiagram-v2
     state flow {
       [*] --> resuming
       resuming --> idle: Reader auth off or no pending
+      resuming --> idle: auth on & different account / clear pending
       resuming --> awaitingAuth: auth on & pending & not authed
       resuming --> idle: auth on & pending & authed & permission / applyPending
       resuming --> permissionDialog: auth on & pending & authed & no permission
 
-      awaitingAuth --> idle: authed & permission / applyPending
-      awaitingAuth --> permissionDialog: authed & no permission
+      awaitingAuth --> idle: different account / clear pending
+      awaitingAuth --> idle: matching account & permission / applyPending
+      awaitingAuth --> permissionDialog: matching account & no permission / bind pending
 
       idle --> idle: TAP_COLOR authorized / optimistic write
       idle --> idle: TAP_COLOR unauthorized & auth off / noop
@@ -108,6 +129,7 @@ stateDiagram-v2
       signInDialog --> idle: DECLINE_SIGN_IN / clear pending, keep selection
 
       permissionDialog --> idle: CONFIRM_PERMISSION / start data-exchange
+      permissionDialog --> idle: account changed / clear pending
       permissionDialog --> idle: CANCEL_PERMISSION / clear pending, keep selection
 
       idle --> permissionDialog: PERMISSION_LOST (auth on, owned apply, matching grant)

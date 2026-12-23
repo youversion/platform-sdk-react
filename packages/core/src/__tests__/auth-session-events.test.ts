@@ -322,7 +322,12 @@ it('keeps each highlight write on the credential selected before version validat
   const dom = new JSDOM('', { url: 'https://sdk.example' });
   vi.stubGlobal('window', dom.window);
   const config = YouVersionPlatformConfiguration;
+  const previousTags = config.permittedLanguageTags;
+  config.permittedLanguageTags = ['en'];
+  const metadata = deferred<void>();
   onTestFinished(() => {
+    metadata.resolve();
+    config.permittedLanguageTags = previousTags;
     vi.unstubAllGlobals();
     dom.window.close();
   });
@@ -330,7 +335,13 @@ it('keeps each highlight write on the credential selected before version validat
     new ApiClient({ appKey: 'fixture', apiHost: 'sdk.example' }),
   );
   const headers: (string | null)[] = [];
+  let lookups = 0;
   server.use(
+    http.get('https://sdk.example/v1/bibles/111', async () => {
+      lookups++;
+      await metadata.promise;
+      return HttpResponse.json({ id: 111, language_tag: 'en' });
+    }),
     http.post('https://sdk.example/v1/highlights', ({ request }) => {
       headers.push(request.headers.get('authorization'));
       return HttpResponse.json(
@@ -350,7 +361,10 @@ it('keeps each highlight write on the credential selected before version validat
     color: 'ffec5b',
   });
   const remove = highlights.deleteHighlight('JHN.3.17', { version_id: 111 });
+  await vi.waitFor(() => expect(lookups).toBe(2));
+  expect(headers).toEqual([]);
   config.saveAuthData('replacement', null, null);
+  metadata.resolve();
   await Promise.all([create, remove]);
   expect(headers).toEqual(['Bearer original', 'Bearer original']);
 });

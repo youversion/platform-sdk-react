@@ -15,6 +15,7 @@ import {
 const STORAGE_KEY = 'youversion-platform:pending-highlight';
 
 const base: PendingHighlight = {
+  userId: 'user-a',
   verses: [16, 17],
   color: 'ffec5b',
   versionId: 111,
@@ -190,4 +191,10 @@ describe('pending-highlight', () => {
       expect(sessionStorage.getItem(STORAGE_KEY)).toBe('{broken');
     });
   });
+});
+
+it('discards legacy highlight intents that cannot identify their owner', () => {
+  sessionStorage.setItem(STORAGE_KEY, JSON.stringify([{ ...base, userId: undefined }]));
+  expect(readPendingHighlights(base.timestamp)).toEqual([]);
+  expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
 });

@@ -257,6 +257,7 @@ export function useBibleReaderHighlights({
   // render's services and then kept current each render (the "latest ref"
   // pattern) so freshness holds without a null-hole or re-spawn.
   const services: HighlightServices = {
+    hostOverridesHighlights: !!highlightsOverride,
     createHighlight,
     deleteHighlight,
     refetch: () => {
@@ -298,7 +299,9 @@ export function useBibleReaderHighlights({
       services: servicesRef,
       scope,
       authenticationEnabled,
-      flagOn,
+      // Enter resuming from AUTH_CHANGED after commit. Consuming consent can
+      // notify mounted host components and must never run during render.
+      flagOn: false,
       hasAuthProvider,
       isAuthenticated,
       userId,

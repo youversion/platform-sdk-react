@@ -369,8 +369,8 @@ export class YouVersionPlatformConfiguration {
   /**
    * Optimistic cache of the data-exchange permissions the server told us are
    * granted (seeded from `granted_permissions` on the sign-in / data-exchange
-   * callbacks). It is optimistic only: the server is the source of truth, and a
-   * 401/403 on a permissioned request invalidates the relevant entry via
+   * callbacks). It is optimistic only: the server is the source of truth, and callers
+   * can invalidate a denied permission via
    * {@link removeGrantedPermission}.
    *
    * The cache is scoped to the signed-in user: it is persisted as
@@ -427,7 +427,7 @@ export class YouVersionPlatformConfiguration {
     this.writeStoredGrants(userId, [...merged]);
   }
 
-  /** Drops a single permission from the cache — used to honor a server 401/403. */
+  /** Drops one cached permission for the current user after a confirmed denial. */
   public static removeGrantedPermission(permission: string): void {
     const userId = this.currentUserId;
     if (!userId) return;

@@ -18,6 +18,8 @@
 import { getSessionStorage, removeStorageItem, setStorageItem } from '@youversion/platform-core';
 
 export type PendingHighlight = {
+  /** Null only for a tap that started signed out. Legacy entries without this field are unsafe. */
+  userId: string | null;
   /** Verse numbers to highlight. */
   verses: number[];
   /** Highlight color, 6-char lowercase hex without `#`. */
@@ -59,6 +61,8 @@ function isJsonObject(value: JsonValue): value is JsonObject {
 }
 
 function parsePendingHighlight(item: JsonObject): PendingHighlight | undefined {
+  const userId = item.userId;
+  if (userId !== null && (!isText(userId) || !userId)) return undefined;
   const verses = item.verses;
   const color = item.color;
   const book = item.book;
@@ -69,6 +73,7 @@ function parsePendingHighlight(item: JsonObject): PendingHighlight | undefined {
   if (!isText(color) || !isText(book) || !isText(chapter)) return undefined;
   if (!isFiniteNumber(versionId) || !isFiniteNumber(timestamp)) return undefined;
   return {
+    userId,
     verses,
     color,
     versionId,
@@ -142,6 +147,7 @@ export function appendPendingHighlight(pending: PendingHighlight, now: number = 
   const claimedVerses = new Set(pending.verses);
   const merged: PendingHighlight[] = [];
   for (const entry of existing) {
+    if (entry.userId !== pending.userId) continue;
     const remaining = entry.verses.filter((verse) => !claimedVerses.has(verse));
     if (remaining.length === 0) continue;
     merged.push({ ...entry, verses: remaining });
@@ -181,4 +187,12 @@ export function readPendingHighlights(now: number = Date.now()): PendingHighligh
 /** Discards all pending entries. Safe to call when there are none. */
 export function clearPendingHighlight(): void {
   removeStorageItem(getSessionStorage(), STORAGE_KEY);
+}
+
+/** Attach a signed-out tap to the account that reached the permission step. */
+export function bindPendingHighlights(userId: string): void {
+  const entries = readPendingHighlights();
+  if (entries.some((entry) => entry.userId === null)) {
+    writeEntries(entries.map((entry) => ({ ...entry, userId: entry.userId ?? userId })));
+  }
 }

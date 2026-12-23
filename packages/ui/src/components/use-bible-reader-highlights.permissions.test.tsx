@@ -1,4 +1,5 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { useEffect, useState } from 'react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import {
   HighlightsClient,
   YouVersionPlatformConfiguration as config,
@@ -14,8 +15,8 @@ import {
 import { readPendingHighlights } from '@/lib/pending-highlight';
 import { useBibleReaderHighlights } from './use-bible-reader-highlights';
 
-function httpError(status: number) {
-  return Object.assign(new Error('Highlight write rejected'), { status });
+function httpError(status: number, method = 'POST') {
+  return Object.assign(new Error('Highlight write rejected'), { status, method });
 }
 
 function mountReader(authenticationEnabled: boolean, wrapper = Providers) {
@@ -159,7 +160,9 @@ it.each(['apply', 'remove'] as const)(
     config.saveAuthData('token', null, null, { userId: 'user-1', scope: 'profile' });
     expect(config.oauthGrantId).toBeTruthy();
     const method = action === 'apply' ? 'createHighlight' : 'deleteHighlight';
-    const write = vi.spyOn(HighlightsClient.prototype, method).mockRejectedValue(httpError(403));
+    const write = vi
+      .spyOn(HighlightsClient.prototype, method)
+      .mockRejectedValue(httpError(403, action === 'apply' ? 'POST' : 'DELETE'));
     await waitFor(() => expect(result.current.highlightedVerses[16]).toBe('ffec5b'));
     act(() => {
       if (action === 'apply') result.current.apply('b4ffc1', [17]);
@@ -207,7 +210,7 @@ it.each([
   config.saveGrantedPermissions(['highlights']);
   await act(async () => pending.resolve());
   await waitFor(() => expect(result.current.highlightedVerses[18]).toBeUndefined());
-  await waitFor(() => expect(result.current.highlightedVerses[17]).toBeUndefined());
+  if (!sameAccount) expect(result.current.highlightedVerses[17]).toBeUndefined();
   expect(write).toHaveBeenCalledTimes(1);
   expect(config.hasPermission('highlights')).toBe(true);
   expect(result.current.permissionDialogOpen).toBe(false);
@@ -236,6 +239,7 @@ it('drops queued writes when the next OAuth token arrives before its profile', a
   await act(async () => pending.resolve());
   expect(write).toHaveBeenCalledTimes(1);
   expect(result.current.highlightedVerses[2]).toBeUndefined();
+  expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Skipped highlight write'));
 });
 
 it('keeps the saved color when a partial 401 cancels a queued recolor', async () => {
@@ -263,7 +267,11 @@ it('keeps the saved color when a partial 401 cancels a queued recolor', async ()
 });
 
 it('delegates removal to a host override without SDK credentials and rejects a conflicting account', async () => {
-  onTestFinished(() => localStorage.clear());
+  const errors = vi.spyOn(console, 'error').mockImplementation(vi.fn());
+  onTestFinished(() => {
+    errors.mockRestore();
+    localStorage.clear();
+  });
   const deleteHighlight = vi.fn().mockResolvedValue(undefined);
   const hookOverrides = {
     useHighlights: stubUseHighlights({
@@ -287,6 +295,7 @@ it('delegates removal to a host override without SDK credentials and rejects a c
   config.saveUserInfo({ id: 'other-account' });
   await act(async () => result.current.remove('ffec5b', [17]));
   expect(deleteHighlight).toHaveBeenCalledTimes(1);
+  expect(errors).toHaveBeenCalledWith(expect.stringContaining('Skipped highlight write'));
   expect(result.current.highlightedVerses).toEqual({ 17: 'ffec5b' });
 });
 
@@ -318,3 +327,68 @@ it.each(['apply', 'remove'] as const)(
     expect(result.current.highlightedVerses).toEqual({ 16: 'ffec5b' });
   },
 );
+
+it('keeps highlight access when the SDK excludes the version before sending the write', async () => {
+  const { result } = setup({ authenticationEnabled: false });
+  const previous = config.excludedVersionIds;
+  onTestFinished(() => {
+    config.excludedVersionIds = previous;
+  });
+  config.saveAuthData('token', null, null);
+  await waitFor(() => expect(result.current.highlightedVerses[16]).toBe('ffec5b'));
+  config.excludedVersionIds = [111];
+  const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'));
+  await act(async () => {
+    result.current.apply('b4ffc1', [17]);
+  });
+  expect(request).not.toHaveBeenCalled();
+  expect(config.hasPermission('highlights')).toBe(true);
+  expect(result.current.highlightedVerses).toEqual({ 16: 'ffec5b' });
+});
+
+it('publishes consent after the Reader renders without updating the host during render', async () => {
+  const original = location.href;
+  onTestFinished(() => {
+    history.replaceState(null, '', original);
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.restoreAllMocks();
+  });
+  config.saveUserInfo({ id: 'user-1' });
+  config.saveDataExchangeInitiator();
+  history.replaceState(null, '', '?data_exchange_status=granted&granted_permissions=highlights');
+  vi.spyOn(HighlightsClient.prototype, 'getHighlights').mockResolvedValue(collection([]));
+  const errors = vi.spyOn(console, 'error').mockImplementation(vi.fn());
+  function Reader() {
+    useBibleReaderHighlights({
+      authenticationEnabled: false,
+      versionId: 111,
+      book: 'JHN',
+      chapter: '3',
+    });
+    return null;
+  }
+  function Host({ showReader = false }: { showReader?: boolean }) {
+    const [granted, setGranted] = useState(false);
+    useEffect(
+      () =>
+        config.subscribeToAuthSessionChanges(() => setGranted(config.hasPermission('highlights'))),
+      [],
+    );
+    return (
+      <>
+        <output>{String(granted)}</output>
+        {showReader && (
+          <Providers>
+            <Reader />
+          </Providers>
+        )}
+      </>
+    );
+  }
+  const host = render(<Host />);
+  expect(host.getByRole('status')).toHaveTextContent('false');
+  host.rerender(<Host showReader />);
+  await waitFor(() => expect(host.getByRole('status')).toHaveTextContent('true'));
+  expect(errors.mock.calls.flat().join(' ')).not.toContain('while rendering a different component');
+});

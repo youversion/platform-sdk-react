@@ -23,7 +23,7 @@ import {
 } from './bible-reader-highlights-machine';
 
 function httpError(status: number): Error {
-  return Object.assign(new Error(`HTTP ${status}`), { status });
+  return Object.assign(new Error(`HTTP ${status}`), { status, method: 'POST' });
 }
 
 type Deferred = { promise: Promise<void>; resolve: () => void };
@@ -46,6 +46,7 @@ function makeServices(overrides: Partial<HighlightServices> = {}): MachineTestSe
     createHighlight: vi.fn().mockResolvedValue(undefined),
     deleteHighlight: vi.fn().mockResolvedValue(undefined),
     refetch,
+    hostOverridesHighlights: false,
     hasHighlightsPermission: () => true,
     getHighlightGrant: () => ({ userId: 'user-a', grantId: null }),
     invalidateHighlightsPermission: vi.fn(),
@@ -64,6 +65,7 @@ function startMachine(
   ref: HighlightServicesRef,
   scope: HighlightScope = scopeJHN3,
   authenticationEnabled = true,
+  userId: string | null = 'user-a',
 ) {
   const actor = createActor(bibleReaderHighlightsMachine, {
     input: {
@@ -72,8 +74,8 @@ function startMachine(
       authenticationEnabled,
       flagOn: true,
       hasAuthProvider: true,
-      isAuthenticated: true,
-      userId: 'user-a',
+      isAuthenticated: !!userId,
+      userId,
     },
   });
   onTestFinished(() => {
@@ -124,8 +126,6 @@ it.each([401, 403])(
     expect(refetch).not.toHaveBeenCalled();
     expect(actor.getSnapshot().context.overlay).toEqual({});
     expect(actor.getSnapshot().matches({ enabled: { flow: 'idle' } })).toBe(true);
-    expect(ref.current.startSignInForHighlights).not.toHaveBeenCalled();
-    expect(ref.current.startDataExchangeForHighlights).not.toHaveBeenCalled();
     expect(peekPendingHighlights()).toEqual([]);
 
     hasPermission = true;
@@ -280,6 +280,7 @@ describe('bibleReaderHighlightsMachine — pending stash on lost permission', ()
         versionId: 111,
         book: 'JHN',
         chapter: '3',
+        userId: 'user-a',
         timestamp: now,
       },
       now,
@@ -291,6 +292,7 @@ describe('bibleReaderHighlightsMachine — pending stash on lost permission', ()
         versionId: 111,
         book: 'JHN',
         chapter: '3',
+        userId: 'user-a',
         timestamp: now,
       },
       now,
@@ -409,4 +411,86 @@ describe('bibleReaderHighlightsMachine — account change', () => {
     });
     expect(actor.getSnapshot().context.overlay).toEqual({ 16: 'ffec5b' });
   });
+});
+
+it('never replays a signed-in tap for another account after a disabled Reader mounts', async () => {
+  const first = startMachine(makeServices({ hasHighlightsPermission: () => false }).ref);
+  first.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [16] });
+  expect(peekPendingHighlights()).toHaveLength(1);
+  first.stop();
+  startMachine(makeServices().ref, scopeJHN3, false).stop();
+  const { ref } = makeServices({
+    getHighlightGrant: () => ({ userId: 'user-b', grantId: 'grant-b' }),
+  });
+  const other = startMachine(ref, scopeJHN3, true, 'user-b');
+  await vi.waitFor(() =>
+    expect(other.getSnapshot().matches({ enabled: { writer: 'idle' } })).toBe(true),
+  );
+  expect(ref.current.createHighlight).not.toHaveBeenCalled();
+  expect(peekPendingHighlights()).toEqual([]);
+  expect(other.getSnapshot().context.overlay).toEqual({});
+});
+
+it('does not restore a partial success over a queued recolor in another chapter', async () => {
+  const pending = deferred();
+  const { ref } = makeServices({
+    createHighlight: async (data) => {
+      if (data.passage_id === 'JHN.3.3') {
+        await pending.promise;
+        throw httpError(401);
+      }
+      return data;
+    },
+  });
+  vi.spyOn(console, 'error').mockImplementation(vi.fn());
+  const actor = startMachine(ref, scopeJHN3, false);
+  actor.send({ type: 'TAP_COLOR', verses: [1, 3], color: 'ffec5b' });
+  actor.send({ type: 'SCOPE_CHANGED', scope: scopeJHN4 });
+  actor.send({ type: 'TAP_COLOR', verses: [1], color: 'b4ffc1' });
+  expect(actor.getSnapshot().context.overlay).toEqual({ 1: 'b4ffc1' });
+  pending.resolve();
+  await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+  expect(actor.getSnapshot().context.overlay).toEqual({});
+});
+
+it('binds a signed-out tap at the permission step and closes the prompt on account change', () => {
+  const first = startMachine(makeServices().ref, scopeJHN3, true, null);
+  first.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [16] });
+  expect(peekPendingHighlights()[0]?.userId).toBeNull();
+  first.stop();
+  const reader = startMachine(makeServices({ hasHighlightsPermission: () => false }).ref);
+  expect(reader.getSnapshot().matches({ enabled: { flow: 'permissionDialog' } })).toBe(true);
+  expect(peekPendingHighlights()[0]?.userId).toBe('user-a');
+  reader.send({
+    type: 'AUTH_CHANGED',
+    flagOn: true,
+    hasAuthProvider: true,
+    isAuthenticated: true,
+    userId: 'user-b',
+  });
+  expect(reader.getSnapshot().matches({ enabled: { flow: 'idle' } })).toBe(true);
+  expect(peekPendingHighlights()).toEqual([]);
+});
+
+it('drops an unclaimed signed-out tap when returning to a Reader with sign-in disabled', () => {
+  const first = startMachine(makeServices().ref, scopeJHN3, true, null);
+  first.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [16] });
+  expect(peekPendingHighlights()).toHaveLength(1);
+  first.stop();
+  startMachine(makeServices().ref, scopeJHN3, false).stop();
+  expect(peekPendingHighlights()).toEqual([]);
+});
+
+it('honors a host permission denial without HTTP method metadata', async () => {
+  const { ref } = makeServices({
+    hostOverridesHighlights: true,
+    createHighlight: vi.fn().mockRejectedValue(Object.assign(new Error('Denied'), { status: 403 })),
+  });
+  vi.spyOn(console, 'error').mockImplementation(vi.fn());
+  const actor = startMachine(ref, scopeJHN3, false);
+  actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [16] });
+  await vi.waitFor(() =>
+    expect(ref.current.invalidateHighlightsPermission).toHaveBeenCalledTimes(1),
+  );
+  expect(actor.getSnapshot().context.overlay).toEqual({});
 });

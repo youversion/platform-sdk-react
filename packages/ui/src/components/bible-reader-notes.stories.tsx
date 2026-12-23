@@ -4790,6 +4790,21 @@ export const ReaderAuthenticationIsFixedAtMount: Story = {
   },
 };
 
+async function verifyRejectedSave(
+  composer: ReturnType<typeof within>,
+  overlays: Awaited<ReturnType<typeof readerOverlays>>,
+  status: 401 | 403,
+) {
+  getWorker().use(http.post('*/v1/notes', () => HttpResponse.json({}, { status })));
+  await userEvent.type(composer.getByRole('textbox'), 'Rejected note');
+  const save = composer.getByRole('button', { name: english.notesSave });
+  await userEvent.click(save);
+  await waitFor(() => expect(composer.getByRole('alert')).toBeVisible());
+  await userEvent.click(save);
+  await expect(composer.getByRole('alert')).toBeVisible();
+  await expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull();
+}
+
 export const DisabledAuthenticationUsesExistingGrants: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   loaders: [prepareCallback],
@@ -4836,14 +4851,7 @@ export const DisabledAuthenticationUsesExistingGrants: Story = {
 
       await selectVerses(root, [2]);
       const { composer: rejected } = await openComposer(root, 'John 1:2');
-      getWorker().use(http.post('*/v1/notes', () => HttpResponse.json({}, { status: 403 })));
-      await userEvent.type(rejected.getByRole('textbox'), 'Rejected note');
-      await userEvent.click(rejected.getByRole('button', { name: 'Save' }));
-      await waitFor(() => expect(rejected.getByRole('alert')).toBeVisible());
-      await expect(createNote).toHaveBeenCalledTimes(2);
-      await userEvent.click(rejected.getByRole('button', { name: 'Save' }));
-      await expect(rejected.getByRole('alert')).toBeVisible();
-      await expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull();
+      await verifyRejectedSave(rejected, overlays, 403);
       await expect(signIn).not.toHaveBeenCalled();
       await expect(createNote).toHaveBeenCalledTimes(2);
 
@@ -4857,6 +4865,72 @@ export const DisabledAuthenticationUsesExistingGrants: Story = {
       await expect(signedOutActions.queryByRole('button', { name: 'Save' })).toBeNull();
     } finally {
       createNote.mockRestore();
+      signIn.mockRestore();
+    }
+  }),
+};
+
+export const DisabledAuthenticationRejectsExpiredNoteCreate: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: writableSession,
+  render: () => <StoryReader authenticationEnabled={false} />,
+  play: withWritableSession(async ({ canvasElement }) => {
+    const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockResolvedValue(undefined);
+    const create = spyOn(NotesClient.prototype, 'createNote');
+    try {
+      const root = await waitForShadowRoot(canvasElement);
+      await selectVerses(root, [1]);
+      const { composer, overlays } = await openComposer(root, 'John 1:1');
+      await verifyRejectedSave(composer, overlays, 401);
+      await expect(create).toHaveBeenCalledTimes(1);
+      await expect(signIn).not.toHaveBeenCalled();
+    } finally {
+      create.mockRestore();
+      signIn.mockRestore();
+    }
+  }),
+};
+
+export const DisabledAuthenticationKeepsDeniedEditsAndDeletesInPlace: Story = {
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
+  loaders: [prepareCallback],
+  parameters: sessionWithNotes(singleNote, rangeNote),
+  render: () => <StoryReader authenticationEnabled={false} />,
+  play: withWritableSession(async ({ canvasElement }) => {
+    const signIn = spyOn(YouVersionAPIUsers, 'signIn').mockResolvedValue(undefined);
+    const requests: string[] = [];
+    try {
+      getWorker().use(
+        http.delete('*/v1/notes/single', () => {
+          requests.push('delete');
+          return new HttpResponse(null, { status: 403 });
+        }),
+        http.patch('*/v1/notes/range', () => {
+          requests.push('edit');
+          return new HttpResponse(null, { status: 401 });
+        }),
+      );
+      const root = await waitForShadowRoot(canvasElement);
+      const { list, overlays, prompt } = await openVerseTwoDeletePrompt(root);
+      const confirmation = within(prompt);
+      await userEvent.click(confirmation.getByRole('button', { name: english.notesDelete }));
+      await expect(await confirmation.findByRole('alert')).toBeVisible();
+      await userEvent.click(confirmation.getByRole('button', { name: english.cancel }));
+      await expect(list.getByText(singleNote.content)).toBeVisible();
+      await userEvent.click(list.getByRole('button', { name: editRangeNoteName }));
+      const edit = within(await overlays.findByRole('dialog', { name: english.notesEdit }));
+      const editor = edit.getByRole<HTMLTextAreaElement>('textbox');
+      await fillEditor(editor, 'Keep this edit');
+      const save = edit.getByRole('button', { name: english.notesSave });
+      await userEvent.click(save);
+      await expect(await edit.findByRole('alert')).toBeVisible();
+      await userEvent.click(save);
+      await expect(editor).toHaveValue('Keep this edit');
+      await expect(requests).toEqual(['delete', 'edit']);
+      await expect(overlays.queryByRole('button', { name: 'Yes Please' })).toBeNull();
+      await expect(signIn).not.toHaveBeenCalled();
+    } finally {
       signIn.mockRestore();
     }
   }),
@@ -4878,6 +4952,7 @@ export const HighlightPermissionCannotReopenDisabledAuthentication: Story = {
       url.searchParams.set('reader_state', 'retained');
       history.replaceState(history.state, '', url);
       stashPendingHighlight({
+        userId: 'notes-story-user',
         versionId: 111,
         book: 'JHN',
         chapter: '1',
@@ -4980,23 +5055,18 @@ export const HighlightPermissionCannotReopenDisabledAuthentication: Story = {
 export const DisabledAuthenticationKeepsHostHighlights: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser'],
   render: function HostHighlights() {
-    const [signInRequested, setSignInRequested] = useState(false);
     const [highlights, setHighlights] = useState<Highlight[]>([]);
     return (
-      <>
-        {signInRequested && <output>Host sign-in requested</output>}
-        <StoryReader
-          authenticationEnabled={false}
-          highlights={highlights}
-          onSignInPress={() => setSignInRequested(true)}
-          onHighlightApply={({ passageIds, color, versionId }) =>
-            setHighlights(
-              passageIds.map((passage_id) => ({ passage_id, color, version_id: versionId })),
-            )
-          }
-          onHighlightRemove={() => setHighlights([])}
-        />
-      </>
+      <StoryReader
+        authenticationEnabled={false}
+        highlights={highlights}
+        onHighlightApply={({ passageIds, color, versionId }) =>
+          setHighlights(
+            passageIds.map((passage_id) => ({ passage_id, color, version_id: versionId })),
+          )
+        }
+        onHighlightRemove={() => setHighlights([])}
+      />
     );
   },
   play: async ({ canvasElement }) => {
@@ -5022,7 +5092,6 @@ export const DisabledAuthenticationKeepsHostHighlights: Story = {
       expect(actions.getAllByRole('button', { name: applyHighlightName })[0]).toBeVisible(),
     );
     await expect(actions.queryByRole('button', { name: removeHighlightName })).toBeNull();
-    await expect(within(canvasElement).queryByRole('status')).toBeNull();
   },
 };
 

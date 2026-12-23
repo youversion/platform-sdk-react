@@ -56,7 +56,7 @@ function setLocation(href: string) {
 }
 
 function httpError(status: number): Error {
-  return Object.assign(new Error(`HTTP ${status}`), { status });
+  return Object.assign(new Error(`HTTP ${status}`), { status, method: 'POST' });
 }
 
 beforeEach(() => {
@@ -211,6 +211,7 @@ describe('highlight auth flow — data-exchange return', () => {
     YouVersionPlatformConfiguration.saveDataExchangeInitiator();
     // Pre-stash a pending highlight as the confirm path would have.
     stashPendingHighlight({
+      userId: 'user-1',
       verses: [16],
       color: 'ffec5b',
       versionId: 111,
@@ -254,6 +255,7 @@ describe('highlight auth flow — data-exchange return', () => {
     // Record the initiator as the redirect leg would have (see test above).
     YouVersionPlatformConfiguration.saveDataExchangeInitiator();
     stashPendingHighlight({
+      userId: 'user-1',
       verses: [16],
       color: 'ffec5b',
       versionId: 111,
@@ -300,6 +302,7 @@ describe('highlight auth flow — data-exchange return', () => {
     signedIn = false;
     setLocation('https://host.example/read?data_exchange_status=cancel');
     stashPendingHighlight({
+      userId: 'user-1',
       verses: [16],
       color: 'ffec5b',
       versionId: 111,
@@ -328,6 +331,7 @@ describe('highlight auth flow — data-exchange return', () => {
     signedIn = false;
     setLocation('https://host.example/read?data_exchange_status=something-unexpected');
     stashPendingHighlight({
+      userId: 'user-1',
       verses: [16],
       color: 'ffec5b',
       versionId: 111,

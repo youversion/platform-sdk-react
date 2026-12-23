@@ -47,6 +47,7 @@ import { collapseVerseRuns, formatPassageId, type VerseRun } from '@/lib/usfm-ra
 import { isPaletteHighlightColor, type HighlightedVerses } from '@/lib/highlight-colors';
 import {
   appendPendingHighlight,
+  bindPendingHighlights,
   clearPendingHighlight,
   peekPendingHighlights,
   readPendingHighlights,
@@ -93,6 +94,7 @@ type QueuedWrite = WriteOp & { userId: string | null };
 
 type WriteResult = {
   op: QueuedWrite;
+  hostOverridesHighlights: boolean;
   grantId: string | null;
   skipped?: boolean;
   failures: BibleReaderHighlightError[];
@@ -119,6 +121,7 @@ export type HighlightServices = {
   }) => Promise<Highlight>;
   deleteHighlight: (passageId: string, options: { version_id: number }) => Promise<void>;
   refetch: () => void;
+  hostOverridesHighlights: boolean;
   hasHighlightsPermission: () => boolean;
   getHighlightGrant: () => { userId: string | null; grantId: string | null };
   invalidateHighlightsPermission: () => void;
@@ -235,8 +238,9 @@ function logWriteFailures(failures: BibleReaderHighlightError[], color: string):
   }
 }
 
-function opToPending(op: WriteOp): PendingHighlight {
+function opToPending(op: QueuedWrite): PendingHighlight {
   return {
+    userId: op.userId,
     verses: op.verses,
     color: op.color,
     versionId: op.scope.versionId,
@@ -310,9 +314,13 @@ const processWrite = fromPromise<WriteResult, HighlightWriteInput>(
     const { userId, grantId } = svc.getHighlightGrant();
     // Storage may switch accounts before React delivers AUTH_CHANGED.
     if (!userId || userId !== op.userId || !mayUseHighlights({ services, authenticationEnabled })) {
+      console.error(
+        '[YouVersion SDK] Skipped highlight write. Check the current account, credentials and highlights permission.',
+      );
       return {
         op,
         grantId,
+        hostOverridesHighlights: svc.hostOverridesHighlights,
         skipped: true,
         failures: [],
         failedVerses: op.verses,
@@ -376,7 +384,14 @@ const processWrite = fromPromise<WriteResult, HighlightWriteInput>(
       });
     }
 
-    return { op, grantId, failures, failedVerses, succeededVerses };
+    return {
+      op,
+      grantId,
+      hostOverridesHighlights: svc.hostOverridesHighlights,
+      failures,
+      failedVerses,
+      succeededVerses,
+    };
   },
 );
 
@@ -420,6 +435,11 @@ export const bibleReaderHighlightsMachine = setup({
     // ── resume fork ──
     // Guards must be pure, so they PEEK (never clear expired/malformed entries);
     // the clear-on-expiry/consume side effect stays in the actions/consume paths.
+    differentPendingAccount: ({ context }) =>
+      context.isAuthenticated &&
+      peekPendingHighlights().some(
+        (entry) => entry.userId !== null && entry.userId !== context.userId,
+      ),
     noPending: () => peekPendingHighlights().length === 0,
     pendingNotAuthed: ({ context }) =>
       peekPendingHighlights().length > 0 && !context.isAuthenticated,
@@ -553,6 +573,7 @@ export const bibleReaderHighlightsMachine = setup({
       if (event.type !== 'TAP_COLOR') return;
       if (!isPaletteHighlightColor(event.color)) return;
       stashPendingHighlight({
+        userId: context.userId,
         verses: event.verses,
         color: event.color.toLowerCase(),
         versionId: context.scope.versionId,
@@ -659,11 +680,14 @@ export const bibleReaderHighlightsMachine = setup({
       const settled = writeResultFromActionEvent(event);
       if (!settled) return;
       const { op, failures, failedVerses, succeededVerses } = settled;
-      // A version lookup GET can fail before a write is sent. Host overrides
-      // may report a write status without HTTP method metadata.
-      const statuses = failures.map(({ cause }) =>
-        getHttpStatus(cause, { method: 'GET' }) === undefined ? getHttpStatus(cause) : undefined,
-      );
+      // SDK version filters can reject locally with a methodless 403. Only a
+      // mutation response establishes a grant denial. Hosts may omit the method.
+      const method = op.kind === 'apply' ? 'POST' : 'DELETE';
+      const statuses = failures.map(({ cause }) => {
+        if (!settled.hostOverridesHighlights) return getHttpStatus(cause, { method });
+        if (getHttpStatus(cause, { method: 'GET' }) !== undefined) return undefined;
+        return getHttpStatus(cause);
+      });
       const forbidden = statuses.includes(403);
       const unauthorized = statuses.includes(401);
       const stopQueue =
@@ -787,6 +811,13 @@ export const bibleReaderHighlightsMachine = setup({
         },
       );
     },
+    discardUnclaimedTap: () => {
+      // An anonymous tap cannot be attributed to a later sign-in in another Reader.
+      if (peekPendingHighlights().some((entry) => entry.userId === null)) clearPendingHighlight();
+    },
+    bindPending: ({ context }) => {
+      if (context.userId) bindPendingHighlights(context.userId);
+    },
     clearPending: () => clearPendingHighlight(),
   },
 }).createMachine({
@@ -858,7 +889,8 @@ export const bibleReaderHighlightsMachine = setup({
               // Record completed consent even when this Reader cannot replay the pending tap.
               entry: 'consumeDataExchangeOnce',
               always: [
-                { guard: 'authenticationDisabled', target: 'idle' },
+                { guard: 'authenticationDisabled', target: 'idle', actions: 'discardUnclaimedTap' },
+                { guard: 'differentPendingAccount', target: 'idle', actions: 'clearPending' },
                 { guard: 'noPending', target: 'idle' },
                 { guard: 'pendingNotAuthed', target: 'awaitingAuth' },
                 {
@@ -873,6 +905,7 @@ export const bibleReaderHighlightsMachine = setup({
               // Wait for the authenticated flip, then resolve the pending intent.
               // No self-target: when still unauthenticated, none match and we stay.
               always: [
+                { guard: 'differentPendingAccount', target: 'idle', actions: 'clearPending' },
                 { guard: 'noPending', target: 'idle' },
                 {
                   guard: 'pendingAuthedHasPermission',
@@ -890,6 +923,7 @@ export const bibleReaderHighlightsMachine = setup({
               },
             },
             permissionDialog: {
+              entry: 'bindPending',
               // The host can sign the user out while this dialog is open. A
               // confirm would then start a data exchange that rejects
               // unauthenticated, so route back to idle and drop the pending
@@ -897,7 +931,10 @@ export const bibleReaderHighlightsMachine = setup({
               // AUTH_CHANGED updates isAuthenticated, then this always fires).
               // permissionDialog is only ever entered while authenticated, so
               // this guard never misfires on entry.
-              always: [{ guard: 'signedOut', target: 'idle', actions: 'clearPending' }],
+              always: [
+                { guard: 'signedOut', target: 'idle', actions: 'clearPending' },
+                { guard: 'differentPendingAccount', target: 'idle', actions: 'clearPending' },
+              ],
               on: {
                 CONFIRM_PERMISSION: { target: 'idle', actions: 'startDataExchange' },
                 CANCEL_PERMISSION: { target: 'idle', actions: 'clearPending' },
