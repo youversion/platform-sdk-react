@@ -11,6 +11,7 @@ import {
   isPaletteHighlightColor,
 } from '@/lib/highlight-colors';
 import { HighlightColorCircle } from './highlight-color-circle';
+import { NoteRequestButton, NoteRequestError } from './bible-reader-note-request';
 import { Button } from './ui/button';
 import { Textarea } from './ui/textarea';
 import { canSaveNoteDraft, type NoteDraft, type NoteDraftFields } from './use-bible-reader-note';
@@ -87,7 +88,7 @@ export function NoteVisibility({ draft, saving, onChange }: FieldProps): ReactEl
       onClick={() =>
         onChange({ visibility: draft.visibility === 'private' ? 'public' : 'private' })
       }
-      className="yv:inline-flex yv:h-7 yv:shrink-0 yv:cursor-pointer yv:items-center yv:gap-1.5 yv:rounded-full yv:border yv:border-input yv:bg-card yv:px-2 yv:text-xs yv:font-medium yv:transition-colors yv:hover:bg-secondary yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring yv:disabled:cursor-default yv:disabled:opacity-50"
+      className="yv:inline-flex yv:h-7 yv:shrink-0 yv:cursor-pointer yv:items-center yv:gap-1.5 yv:rounded-full yv:border yv:border-input yv:bg-card yv:px-2 yv:text-xs yv:font-medium yv:transition-colors yv:pointer-fine:hover:bg-secondary yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring yv:disabled:cursor-default yv:disabled:opacity-50"
     >
       {draft.visibility === 'private' ? (
         <svg
@@ -136,7 +137,7 @@ function NoteColors({
     <fieldset
       disabled={saving || controlledColors?.disabled}
       className={cn(
-        'yv:flex yv:flex-wrap yv:gap-2',
+        'yv:flex yv:flex-wrap yv:gap-2 yv:any-pointer-coarse:[&_button]:touch-hitbox',
         view === 'edit' &&
           'yv:@max-[14rem]:gap-[8px] yv:@max-[14rem]:[&>button]:size-[44px] yv:@max-[14rem]:[&_svg]:size-[28px]',
       )}
@@ -300,20 +301,18 @@ export function NoteForm({
           {editor}
         </>
       )}
-      {failed && (
-        <p role="alert" dir="auto" className="yv:text-sm yv:text-destructive-label">
-          {t('generic.requestErrorBody')}
-        </p>
-      )}
+      <NoteRequestError failed={failed} />
       <div className="yv:flex yv:flex-wrap yv:items-center yv:justify-between yv:gap-2">
         {editing ? remove : cancel}
-        <Button
+        <NoteRequestButton
           type="submit"
-          disabled={saving || !canSave}
+          pending={saving}
+          failed={failed}
+          disabled={!canSave}
           className="yv:ms-auto yv:[block-size:48px] yv:[min-inline-size:81px] yv:rounded-full yv:px-6 yv:text-base"
         >
           {t('notesSave')}
-        </Button>
+        </NoteRequestButton>
       </div>
     </form>
   );

@@ -293,6 +293,84 @@
   }
 }
 
+@utility reader-notes {
+  /* The dialog is centered, so clear the larger inset on each axis. */
+  --yv-notes-inset-y: max(1rem, env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px));
+  --yv-notes-inset-x: max(1rem, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  max-block-size: calc(100dvh - 2 * var(--yv-notes-inset-y));
+  max-inline-size: min(31.25rem, 100vw - 2 * var(--yv-notes-inset-x));
+
+  /* The SDK removes the browser tap flash. Give raw controls and shared
+     buttons the same press feedback without blocking note text selection. */
+  & button {
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    & [data-yv-editable-note]:hover:not(:has(button:hover)) {
+      --yv-note-surface: var(--yv-background);
+      @variant dark {
+        --yv-note-surface: var(--yv-card);
+      }
+      background-color: color-mix(in srgb, var(--yv-foreground) 7%, var(--yv-note-surface));
+    }
+
+    & [data-yv-editable-note]:active:not(:has(button:active)) {
+      opacity: 0.7;
+      transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
+    }
+  }
+
+  /* Only transition opacity on the way down. Release and cancellation
+     restore the control immediately, including shared Button instances. */
+  & button[data-slot='button'] {
+    transition-property: color, background-color, border-color, box-shadow, scale, transform;
+  }
+
+  & button:enabled:active:not(:focus-visible),
+  & button[data-yv-touch-pressed]:enabled,
+  & [data-yv-editable-note][data-yv-touch-pressed] {
+    opacity: 0.7;
+    transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  @media (any-pointer: coarse) {
+    /* Reserve touch targets in the layout so the switch cannot cover the editor. */
+    & button {
+      min-block-size: 44px;
+    }
+
+    & :where(button) {
+      min-inline-size: 44px;
+    }
+
+    /* Only swatches extend into the gap. Keep their centers at least 44px apart. */
+    & fieldset {
+      gap: max(8px, 0.5rem);
+    }
+
+    & fieldset button {
+      min-inline-size: 36px;
+      min-block-size: 36px;
+    }
+
+    /* Avoid iOS focus zoom, including on tablets with a trackpad. */
+    & textarea {
+      font-size: max(16px, 1rem);
+    }
+  }
+
+  /* Some coarse pointers advertise hover and leave a swatch enlarged. */
+  @media (pointer: coarse), (prefers-reduced-motion: reduce) {
+    & fieldset button:hover {
+      scale: none;
+    }
+  }
+}
+
 @utility card-content {
   width: 100%;
   max-width: 600px;
