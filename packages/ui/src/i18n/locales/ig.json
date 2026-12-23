@@ -149,10 +149,10 @@
   "highlightYellow": "odo odo ",
   "removeHighlightAriaLabel": "Wepụ {{color}} eji mee ka ọ pụta ìhè",
   "showMore": "Ihe Ndị Ọzọ",
-  "audio.previousVerse": "Amaokwu gara aga",
+  "audio.previousVerse": "Amaokwu nke ágáfèrè",
   "audio.nextVerse": "Amaokwu ná-esote",
-  "audio.playbackSpeed": "Ọsọ nkpọ́ghachi",
-  "audio.progress": "Ọganihu nkpọ́ghachi",
+  "audio.playbackSpeed": "Ọsọ nkpọ́ghàchí",
+  "audio.progress": "Ọganihu nkpọ́ghàchí",
   "audio.expandControls": "Gbasaa ihe njikwa-gasị ọdịyo",
   "audio.collapseControls": "Mechie ihe njikwa-gasị ọdịyo",
   "audio.dramatizedNarrator": "{{narrator}} (E merè ka ọ dị́ ka ihe nkiri)",
@@ -169,7 +169,7 @@
   "notesEdit": "Dezie",
   "notesVisibilityAriaLabel": "Ọ̀hụ́hụ́",
   "showLess": "Bèlátá",
-  "versionsInLanguages": "{{versions}} na {{languages}}",
+  "versionsInLanguages": "{{versions}} dị́ na {{languages}}",
   "versionsCount_other": "{{count, number}} Ụdị Nsụgharị Gasị",
   "languagesCount_other": "{{count, number}} Asụsụ-Gasị"
 }
