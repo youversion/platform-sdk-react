@@ -33,7 +33,7 @@
  *
  * Fix (this machine): `reconcileOverlay` NEVER retires remove-overlay entries.
  * A removed verse's optimistic `null` overlay is held until a reset path
- * (scope change, sign-out, or a newer write re-claiming the verse). Apply
+ * (scope change, sign-out, or a newer successful write on the verse). Apply
  * entries still retire on reflection, because the existing convergence tests
  * assert that after a fetch reflects an apply, later server-side changes to that
  * verse render (other-device convergence). Removes have no such convergence
@@ -256,25 +256,23 @@ export function scopesEqual(a: HighlightScope, b: HighlightScope): boolean {
 
 /**
  * Claims a set of verses for a write: stamps each with the op's ownership
- * `token`, drops any pending reconciliation (a newer write supersedes it), and
+ * `token`, keeps the last successful write for rollback, and
  * paints the optimistic overlay (`color` for an apply, `null` for a remove).
  * Shared by every write entry point so the claim shape stays in one place.
  */
 function claimVerses(
-  context: Pick<HighlightsContext, 'writeIntent' | 'reconcile' | 'overlay'>,
+  context: Pick<HighlightsContext, 'writeIntent' | 'overlay'>,
   verses: number[],
   token: WriteIntentToken,
   color: string | null,
-): Pick<HighlightsContext, 'writeIntent' | 'reconcile' | 'overlay'> {
+): Pick<HighlightsContext, 'writeIntent' | 'overlay'> {
   const writeIntent = new Map(context.writeIntent);
-  const reconcile = new Map(context.reconcile);
   const overlay = { ...context.overlay };
   for (const verse of verses) {
     writeIntent.set(verse, token);
-    reconcile.delete(verse);
     overlay[verse] = color;
   }
-  return { writeIntent, reconcile, overlay };
+  return { writeIntent, overlay };
 }
 
 /** The rendered verse→color map: server truth with the optimistic overlay applied. */
@@ -519,7 +517,8 @@ export const bibleReaderHighlightsMachine = setup({
         if (entry.op !== 'apply') continue; // remove entries never retire (vapor fix)
         if (serverColors[verse] === entry.color) {
           reconcile.delete(verse);
-          if (verse in overlay) {
+          // A read confirming the previous color must leave a pending edit visible.
+          if (!context.writeIntent.has(verse) && verse in overlay) {
             delete overlay[verse];
             changed = true;
           }
@@ -703,20 +702,22 @@ export const bibleReaderHighlightsMachine = setup({
         const overlay = { ...current.overlay };
         const reconcile = new Map(current.reconcile);
         const writeIntent = new Map(current.writeIntent);
-        // A discarded follow-up may own the verse. Restore the successful write
-        // beneath it, but never paint a result from a different chapter.
-        const discardingOverrides = stopQueue && scopesEqual(current.scope, op.scope);
-        for (const verse of succeededVerses) {
-          const owner = writeIntent.get(verse);
-          if (!owner || (owner !== op.token && !discardingOverrides)) continue;
-          overlay[verse] = op.kind === 'apply' ? op.color : null;
-          reconcile.set(verse, { op: op.kind, color: op.color });
-          writeIntent.delete(verse);
+        // Writes settle in order. Keep the latest success beneath a newer
+        // optimistic edit, even if the read following this write is stale.
+        if (current.queue[0] === op && op.paint && scopesEqual(current.scope, op.scope)) {
+          for (const verse of succeededVerses) {
+            const owner = writeIntent.get(verse);
+            if (!owner) continue;
+            reconcile.set(verse, { op: op.kind, color: op.color });
+            if (owner === op.token) writeIntent.delete(verse);
+          }
         }
         function rollback(verses: number[], token: WriteIntentToken) {
           for (const verse of verses) {
             if (writeIntent.get(verse) !== token) continue;
-            delete overlay[verse];
+            const saved = reconcile.get(verse);
+            if (saved) overlay[verse] = saved.op === 'apply' ? saved.color : null;
+            else delete overlay[verse];
             writeIntent.delete(verse);
           }
         }

@@ -204,13 +204,17 @@ describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
     expect(claimB).not.toBe(claimA);
     expect(actor.getSnapshot().context.overlay).toEqual({ 16: 'b4ffc1' });
 
-    // A settles: it must not delete B's claim or reconcile verse 16.
+    // A settles beneath B. Its confirming read must not clear B's color.
     first.resolve();
     await vi.waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
     const afterA = actor.getSnapshot().context;
     expect(afterA.writeIntent.get(16)).toBe(claimB);
-    expect(afterA.reconcile.has(16)).toBe(false);
+    expect(afterA.reconcile.get(16)).toEqual({ op: 'apply', color: 'ffcff8' });
     expect(afterA.overlay).toEqual({ 16: 'b4ffc1' });
+
+    actor.send({ type: 'HIGHLIGHTS_UPDATED', serverColors: { 16: 'ffcff8' } });
+    expect(actor.getSnapshot().context.reconcile.has(16)).toBe(false);
+    expect(actor.getSnapshot().context.overlay).toEqual({ 16: 'b4ffc1' });
 
     // B settles: it cleans up its own claim and registers its reconcile entry.
     await vi.waitFor(() => expect(createHighlight).toHaveBeenCalledTimes(2));
@@ -492,5 +496,21 @@ it('honors a host permission denial without HTTP method metadata', async () => {
   await vi.waitFor(() =>
     expect(ref.current.invalidateHighlightsPermission).toHaveBeenCalledTimes(1),
   );
+  expect(actor.getSnapshot().context.overlay).toEqual({});
+});
+
+it('restores the last saved color when a later tap fails before the first read returns', async () => {
+  const { ref, refetch } = makeServices({
+    createHighlight: vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(httpError(401)),
+  });
+  vi.spyOn(console, 'error').mockImplementation(vi.fn());
+  const actor = startMachine(ref, scopeJHN3, false);
+  actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [16] });
+  await vi.waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
+  actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [16] });
+  expect(actor.getSnapshot().context.overlay).toEqual({ 16: 'b4ffc1' });
+  await vi.waitFor(() => expect(actor.getSnapshot().context.overlay).toEqual({ 16: 'ffec5b' }));
+  expect(refetch).toHaveBeenCalledTimes(1);
+  actor.send({ type: 'HIGHLIGHTS_UPDATED', serverColors: { 16: 'ffec5b' } });
   expect(actor.getSnapshot().context.overlay).toEqual({});
 });

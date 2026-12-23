@@ -76,7 +76,10 @@ With Reader authentication disabled, a 401 or 403 rolls back failed and queued
 changes without a follow-up fetch. A 401 preserves the grant, while a 403
 removes it. Successful parts of a batch remain visible in the same chapter
 even when the discarded queue included another change to those verses.
-A later tap can start a fresh write when authorized.
+If a newer edit fails before a read reflects the last saved color or removal,
+the Reader restores that saved result. A read confirming an earlier color
+leaves the newer edit visible until it settles. A later tap can start a fresh
+write when authorized.
 
 By default, a 401 or 403 invalidates the matching grant. Only an apply that
 still owns a verse raises `PERMISSION_LOST`. A remove never prompts.

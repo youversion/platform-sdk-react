@@ -392,3 +392,43 @@ it('publishes consent after the Reader renders without updating the host during 
   await waitFor(() => expect(host.getByRole('status')).toHaveTextContent('true'));
   expect(errors.mock.calls.flat().join(' ')).not.toContain('while rendering a different component');
 });
+
+it.each(['highlight', 'removal'] as const)(
+  'restores the saved %s when a queued recolor returns 401 before reads catch up',
+  async (action) => {
+    const { result, read } = setup({ authenticationEnabled: false });
+    const first = deferred<void>();
+    const second = deferred<void>();
+    const write = vi
+      .spyOn(HighlightsClient.prototype, 'createHighlight')
+      .mockImplementation(async (data) => {
+        if (data.color === 'ffec5b') {
+          await first.promise;
+          return data;
+        }
+        await second.promise;
+        throw httpError(401);
+      });
+    const remove = vi
+      .spyOn(HighlightsClient.prototype, 'deleteHighlight')
+      .mockReturnValue(first.promise);
+    await waitFor(() => expect(result.current.highlightedVerses).toEqual({ 16: 'ffec5b' }));
+    const verse = action === 'highlight' ? 17 : 16;
+    act(() => {
+      if (action === 'highlight') result.current.apply('ffec5b', [verse]);
+      else result.current.remove('ffec5b', [verse]);
+      result.current.apply('b4ffc1', [verse]);
+    });
+    expect(write).toHaveBeenCalledTimes(action === 'highlight' ? 1 : 0);
+    expect(remove).toHaveBeenCalledTimes(action === 'removal' ? 1 : 0);
+    await act(async () => first.resolve());
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(result.current.highlightedVerses[verse]).toBe('b4ffc1');
+    await act(async () => second.resolve());
+    expect(result.current.highlightedVerses).toEqual(
+      action === 'highlight' ? { 16: 'ffec5b', 17: 'ffec5b' } : {},
+    );
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(config.hasPermission('highlights')).toBe(true);
+  },
+);
