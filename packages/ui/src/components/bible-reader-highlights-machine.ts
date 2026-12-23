@@ -90,12 +90,16 @@ type WriteOp = {
   paint: boolean;
 };
 
-type QueuedWrite = WriteOp & { userId: string | null };
+type QueuedWrite = WriteOp & {
+  userId: string | null;
+  // A disabled Reader cannot carry taps across a loss and restoration of access.
+  highlightGrantId: string | null;
+};
 
 type WriteResult = {
   op: QueuedWrite;
-  hostOverridesHighlights: boolean;
-  grantId: string | null;
+  permissionDenied: boolean;
+  promptForPermission: boolean;
   skipped?: boolean;
   failures: BibleReaderHighlightError[];
   failedVerses: number[];
@@ -123,7 +127,11 @@ export type HighlightServices = {
   refetch: () => void;
   hostOverridesHighlights: boolean;
   hasHighlightsPermission: () => boolean;
-  getHighlightGrant: () => { userId: string | null; grantId: string | null };
+  getHighlightGrant: () => {
+    userId: string | null;
+    oauthGrantId: string | null;
+  };
+  getHighlightGrantId: () => string | null;
   invalidateHighlightsPermission: () => void;
   consumeDataExchangeReturn: () => { status: DataExchangeStatus } | null;
   startSignInForHighlights: () => Promise<void>;
@@ -309,16 +317,22 @@ const processWrite = fromPromise<WriteResult, HighlightWriteInput>(
   async ({ input: { services, op, authenticationEnabled } }) => {
     const svc = services.current;
     // Keep the initiating account, but use the grant active at dispatch.
-    const { userId, grantId } = svc.getHighlightGrant();
+    const { userId, oauthGrantId } = svc.getHighlightGrant();
+    const highlightGrantId = svc.getHighlightGrantId();
     // Storage may switch accounts before React delivers AUTH_CHANGED.
-    if (!userId || userId !== op.userId || !mayUseHighlights({ services, authenticationEnabled })) {
+    if (
+      !userId ||
+      userId !== op.userId ||
+      (!authenticationEnabled && op.highlightGrantId !== highlightGrantId) ||
+      !mayUseHighlights({ services, authenticationEnabled })
+    ) {
       console.error(
         '[YouVersion SDK] Skipped highlight write. Check the current account, credentials and highlights permission.',
       );
       return {
         op,
-        grantId,
-        hostOverridesHighlights: svc.hostOverridesHighlights,
+        permissionDenied: false,
+        promptForPermission: false,
         skipped: true,
         failures: [],
         failedVerses: op.verses,
@@ -382,10 +396,38 @@ const processWrite = fromPromise<WriteResult, HighlightWriteInput>(
       });
     }
 
+    // SDK version filters can reject locally with a methodless 403. Only a
+    // mutation response establishes a grant denial. Hosts may omit the method.
+    const method = op.kind === 'apply' ? 'POST' : 'DELETE';
+    const statuses = failures.map(({ cause }) => {
+      if (!svc.hostOverridesHighlights) return getHttpStatus(cause, { method });
+      if (getHttpStatus(cause, { method: 'GET' }) !== undefined) return undefined;
+      return getHttpStatus(cause);
+    });
+    const forbidden = statuses.includes(403);
+    const unauthorized = statuses.includes(401);
+
+    // A dispatched request outlives its Reader. Settle shared permission here
+    // because a stopped actor will never deliver onDone to the UI.
+    let promptForPermission = false;
+    if (forbidden || (authenticationEnabled && unauthorized)) {
+      const current = services.current.getHighlightGrant();
+      if (current.userId === userId && current.oauthGrantId === oauthGrantId) {
+        const sameGrant = services.current.getHighlightGrantId() === highlightGrantId;
+        if (sameGrant) services.current.invalidateHighlightsPermission();
+        // A sibling may have already cleared the grant. A mounted default
+        // Reader can still recover its tap unless access has been restored.
+        promptForPermission =
+          authenticationEnabled &&
+          op.kind === 'apply' &&
+          (sameGrant || !services.current.hasHighlightsPermission());
+      }
+    }
+
     return {
       op,
-      grantId,
-      hostOverridesHighlights: svc.hostOverridesHighlights,
+      permissionDenied: unauthorized || forbidden,
+      promptForPermission,
       failures,
       failedVerses,
       succeededVerses,
@@ -653,7 +695,13 @@ export const bibleReaderHighlightsMachine = setup({
 
     enqueueOp: assign(({ context, event }) => {
       if (event.type !== 'ENQUEUE') return {};
-      const op = { ...event.op, userId: context.userId };
+      const op = {
+        ...event.op,
+        userId: context.userId,
+        highlightGrantId: context.authenticationEnabled
+          ? null
+          : context.services.current.getHighlightGrantId(),
+      };
       return { queue: [...context.queue, op] };
     }),
 
@@ -671,26 +719,16 @@ export const bibleReaderHighlightsMachine = setup({
      * verses revert (only if still owned by this op's token). An auth-enabled
      * Reader requests one refresh per batch. An auth-disabled Reader refreshes
      * only while it has a grant and the batch reports no permission error.
-     * Permission errors invalidate the grant and can prompt for authorization
-     * when enabled.
+     * The writer already handled shared grants. A disabled Reader keeps
+     * its grant on a 401 and never prompts.
      */
     settleWrite: enqueueActions(({ enqueue, context, event }) => {
       // Wired only to the processWrite `onDone`, which delivers WriteResult via output.
       const settled = writeResultFromActionEvent(event);
       if (!settled) return;
       const { op, failures, failedVerses, succeededVerses } = settled;
-      // SDK version filters can reject locally with a methodless 403. Only a
-      // mutation response establishes a grant denial. Hosts may omit the method.
-      const method = op.kind === 'apply' ? 'POST' : 'DELETE';
-      const statuses = failures.map(({ cause }) => {
-        if (!settled.hostOverridesHighlights) return getHttpStatus(cause, { method });
-        if (getHttpStatus(cause, { method: 'GET' }) !== undefined) return undefined;
-        return getHttpStatus(cause);
-      });
-      const forbidden = statuses.includes(403);
-      const unauthorized = statuses.includes(401);
       const stopQueue =
-        !context.authenticationEnabled && (unauthorized || forbidden) && context.queue[0] === op;
+        !context.authenticationEnabled && settled.permissionDenied && context.queue[0] === op;
 
       // Ownership must come from the context BEFORE the assign below runs —
       // the assign releases this op's claims, so a later read would always
@@ -723,10 +761,14 @@ export const bibleReaderHighlightsMachine = setup({
         }
         rollback(failedVerses, op.token);
         if (stopQueue) {
-          // Drop only work already waiting behind the rejected request. A later
-          // user action can try again with the host's refreshed session.
-          for (const queued of current.queue.slice(1)) rollback(queued.verses, queued.token);
-          return { overlay, reconcile, writeIntent, queue: [] };
+          // A sibling may have lost and regained access while this request
+          // was pending. Keep taps made under the restored permission.
+          const queue = current.queue.slice(1).filter((queued) => {
+            if (queued.highlightGrantId !== op.highlightGrantId) return true;
+            rollback(queued.verses, queued.token);
+            return false;
+          });
+          return { overlay, reconcile, writeIntent, queue };
         }
         return { overlay, reconcile, writeIntent };
       });
@@ -737,7 +779,7 @@ export const bibleReaderHighlightsMachine = setup({
       // only refresh while it still has permission.
       if (
         mayUseHighlights(context) &&
-        (context.authenticationEnabled || (!unauthorized && !forbidden))
+        (context.authenticationEnabled || !settled.permissionDenied)
       ) {
         enqueue(({ context: current }) => current.services.current.refetch());
       }
@@ -746,37 +788,11 @@ export const bibleReaderHighlightsMachine = setup({
 
       enqueue(() => logWriteFailures(failures, op.color));
 
-      // Default Readers still re-prompt on a 401, including token expiry.
-      // Without Reader auth, preserve the grant unless a 403 also occurred.
-      if (forbidden || (context.authenticationEnabled && unauthorized)) {
-        // Storage can change before React delivers AUTH_CHANGED. Check both
-        // the queue and the persisted owner, including a same-user regrant.
-        const grant = context.services.current.getHighlightGrant();
-        if (
-          context.queue[0] !== op ||
-          grant.userId !== op.userId ||
-          grant.grantId !== settled.grantId
-        )
-          return;
-        enqueue(({ context: current }) =>
-          current.services.current.invalidateHighlightsPermission(),
-        );
-        // Only an apply keeps the pending highlight + re-prompts: a user apply
-        // and a resume-applied pending both re-stash + re-open the permission
-        // dialog so the original tap is never silently lost. Removes deliberately
-        // don't re-prompt (fixing the old deferred wart): with no pending
-        // highlight, a re-prompt's post-grant resume was a no-op — invalidate the
-        // cache only, and the next apply re-enters the flow.
-        // A disowned op belongs to a previous account, scope, or session — its
-        // 401/403 must not stash the old account's highlight or open the
-        // permission dialog over whoever is signed in now.
-        if (context.authenticationEnabled && op.kind === 'apply' && ownsAnyVerse) {
-          // Keep this highlight pending and re-prompt the just-in-time dialog.
-          // Append (not replace): a sibling batch that already lost permission may
-          // hold a different color/verses, and both intents must survive the grant.
-          enqueue(() => appendPendingHighlight(opToPending(op)));
-          enqueue.raise({ type: 'PERMISSION_LOST' });
-        }
+      // Only a mounted Reader still owning this apply can resume it. Keep
+      // sibling intents when multiple queued writes lose permission.
+      if (settled.promptForPermission && context.queue[0] === op && ownsAnyVerse) {
+        enqueue(() => appendPendingHighlight(opToPending(op)));
+        enqueue.raise({ type: 'PERMISSION_LOST' });
       }
       // Network / 5xx must NOT clear the stash: a user apply that reaches the
       // queue via `startApplyWrite` never stashed anything of its own, so there

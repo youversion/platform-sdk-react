@@ -266,9 +266,10 @@ export function useBibleReaderHighlights({
       else refetch();
     },
     hasHighlightsPermission,
+    getHighlightGrantId: () => config.highlightGrantId,
     getHighlightGrant: () => {
       // OAuth credentials can arrive before the matching profile during an account switch.
-      if (config.hasMismatchedOAuthSession) return { userId: null, grantId: null };
+      if (config.hasMismatchedOAuthSession) return { userId: null, oauthGrantId: null };
       // A host override can manage credentials entirely outside SDK storage.
       // Never substitute that profile for a conflicting stored account.
       const storedId = config.storedUserInfo?.id;
@@ -276,7 +277,10 @@ export function useBibleReaderHighlights({
         authContext?.isHostControlled !== false && (highlightsOverride || config.accessToken)
           ? userId
           : null;
-      return { userId: storedId ?? hostId, grantId: config.oauthGrantId };
+      return {
+        userId: storedId ?? hostId,
+        oauthGrantId: config.oauthGrantId,
+      };
     },
     invalidateHighlightsPermission,
     consumeDataExchangeReturn,

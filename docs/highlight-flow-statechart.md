@@ -70,10 +70,16 @@ and failed metadata GETs leave the grant intact. Hook overrides may report a
 write denial without method metadata.
 
 An account change clears the queue. A late response can only dequeue its own
-operation and invalidate the grant used to send it.
+operation and invalidate the grant used to send it. The writer checks both
+the OAuth grant and the Highlights permission captured at dispatch. Restoring
+Highlights after a denial creates a new permission ID, even within the same
+OAuth session. Shared permission updates survive Reader unmount. Only a
+mounted Reader can roll back its overlay or open a permission dialog.
 
 With Reader authentication disabled, a 401 or 403 rolls back failed and queued
-changes without a follow-up fetch. A 401 preserves the grant, while a 403
+changes from the denied permission without a follow-up fetch. A tap queued
+before access was lost cannot run under a restored permission. New taps after
+restoration survive an earlier denial. A 401 preserves the grant, while a 403
 removes it. Successful parts of a batch remain visible in the same chapter
 even when the discarded queue included another change to those verses.
 If a newer edit fails before a read reflects the last saved color or removal,

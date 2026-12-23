@@ -64,7 +64,9 @@ In this mode a 401 can indicate token expiry, so the Reader keeps the grant.
 A 403 still invalidates the matching grant. Both responses stop queued writes
 and suppress the follow-up fetch. Default Readers retain the 401/403
 reauthorization flow. Neither mode lets a late response revoke another
-account's grant or a replacement OAuth grant.
+account's grant, a replacement OAuth grant or a restored Highlights permission.
+A matching denial updates shared permission even if the initiating Reader has
+unmounted.
 
 A signed-in tap belongs to the initiating account across redirects. An
 enabled Reader discards it if a different account returns. Only highlight

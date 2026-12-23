@@ -12,6 +12,7 @@ export type StatePermissionsStash = z.infer<typeof StatePermissionsStashSchema>;
 export const StoredGrantsSchema = object({
   userId: z.string(),
   permissions: z.array(z.string()),
+  highlightGrantId: z.optional(z.string()),
 });
 export type StoredGrants = z.infer<typeof StoredGrantsSchema>;
 

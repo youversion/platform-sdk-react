@@ -1,5 +1,6 @@
 import {
   StoredGrantsSchema,
+  type StoredGrants,
   StoredOAuthSessionSchema,
   type StoredOAuthSession,
 } from './schemas/auth';
@@ -373,8 +374,7 @@ export class YouVersionPlatformConfiguration {
    * can invalidate a denied permission via
    * {@link removeGrantedPermission}.
    *
-   * The cache is scoped to the signed-in user: it is persisted as
-   * `{ userId, permissions }` and only read back when `userId` matches the
+   * The cache is only read back when `userId` matches the
    * current {@link storedUserInfo}. This prevents one user's grants from leaking
    * to a later user who signs in without a {@link clearAuthTokens} in between.
    */
@@ -386,33 +386,35 @@ export class YouVersionPlatformConfiguration {
   }
 
   /**
-   * Reads the stored `{ userId, permissions }` entry, or `null` when absent,
+   * Reads the stored grants for the given user, or `null` when absent,
    * malformed, or in the legacy bare-array format (which is treated as absent).
    */
-  private static readStoredGrants(): { userId: string; permissions: string[] } | null {
+  private static readStoredGrants(userId: string | null): StoredGrants | null {
+    if (!userId) return null;
     const raw = getLocalStorage()?.getItem(this.grantedPermissionsKey);
     if (!raw) return null;
     try {
       const parsed = StoredGrantsSchema.safeParse(JSON.parse(raw));
-      return parsed.success ? parsed.data : null;
+      return parsed.success && parsed.data.userId === userId ? parsed.data : null;
     } catch {
       return null;
     }
   }
 
-  private static writeStoredGrants(userId: string, permissions: string[]): void {
+  private static writeStoredGrants(grants: StoredGrants): void {
     const storage = getLocalStorage();
-    const next = JSON.stringify({ userId, permissions });
+    const next = JSON.stringify(grants);
     if (storage?.getItem(this.grantedPermissionsKey) === next) return;
     if (setStorageItem(storage, this.grantedPermissionsKey, next)) notifyAuthSessionChanged();
   }
 
   public static get grantedPermissions(): string[] {
-    const userId = this.currentUserId;
-    if (!userId) return [];
-    const stored = this.readStoredGrants();
-    if (stored?.userId !== userId) return [];
-    return stored.permissions;
+    return this.readStoredGrants(this.currentUserId)?.permissions ?? [];
+  }
+
+  /** Identifies the current Highlights permission across tabs, or null for absent or legacy grants. */
+  public static get highlightGrantId(): string | null {
+    return this.readStoredGrants(this.currentUserId)?.highlightGrantId ?? null;
   }
 
   /**
@@ -423,16 +425,30 @@ export class YouVersionPlatformConfiguration {
   public static saveGrantedPermissions(permissions: string[]): void {
     const userId = this.currentUserId;
     if (!userId) return;
-    const merged = new Set([...this.grantedPermissions, ...permissions]);
-    this.writeStoredGrants(userId, [...merged]);
+    const stored = this.readStoredGrants(userId);
+    const merged = new Set([...(stored?.permissions ?? []), ...permissions]);
+    // Hosted consent can restore Highlights without replacing the OAuth session.
+    const restored = merged.has('highlights') && !stored?.permissions.includes('highlights');
+    this.writeStoredGrants({
+      userId,
+      permissions: [...merged],
+      highlightGrantId: restored
+        ? (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2))
+        : stored?.highlightGrantId,
+    });
   }
 
   /** Drops one cached permission for the current user after a confirmed denial. */
   public static removeGrantedPermission(permission: string): void {
     const userId = this.currentUserId;
     if (!userId) return;
-    const next = this.grantedPermissions.filter((entry) => entry !== permission);
-    this.writeStoredGrants(userId, next);
+    const stored = this.readStoredGrants(userId);
+    if (!stored?.permissions.includes(permission)) return;
+    this.writeStoredGrants({
+      userId,
+      permissions: stored.permissions.filter((entry) => entry !== permission),
+      highlightGrantId: permission === 'highlights' ? undefined : stored.highlightGrantId,
+    });
   }
 
   public static clearGrantedPermissions(): void {

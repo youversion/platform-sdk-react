@@ -29,7 +29,7 @@ function mountReader(authenticationEnabled: boolean, wrapper = Providers) {
         chapter: '3',
       }),
     { wrapper },
-  ).result;
+  );
 }
 
 function setup({ authenticationEnabled = true, granted = true, storedProfile = true } = {}) {
@@ -45,7 +45,7 @@ function setup({ authenticationEnabled = true, granted = true, storedProfile = t
   const read = vi
     .spyOn(HighlightsClient.prototype, 'getHighlights')
     .mockResolvedValue(collection([{ version_id: 111, passage_id: 'JHN.3.16', color: 'ffec5b' }]));
-  return { result: mountReader(authenticationEnabled), read };
+  return { ...mountReader(authenticationEnabled), read };
 }
 
 it('removes a server highlight for a host-provided account without a stored profile', async () => {
@@ -89,30 +89,98 @@ it('handles a queued write denial against the grant active when it started', asy
   expect(readPendingHighlights().map((entry) => entry.verses)).toEqual([[2]]);
 });
 
-it('updates both mounted Readers when a highlight grant is denied and restored', async () => {
-  const { result: first } = setup({ authenticationEnabled: false });
-  const second = mountReader(false);
+it.each(['succeeds', 'returns 403'] as const)(
+  'keeps only new taps after restoring access when a previous write %s',
+  async (outcome) => {
+    const { result: first } = setup({ authenticationEnabled: false });
+    const { result: second } = mountReader(false);
+    const delayed = deferred<void>();
+    const write = vi
+      .spyOn(HighlightsClient.prototype, 'createHighlight')
+      .mockImplementationOnce(async (data) => {
+        await delayed.promise;
+        if (outcome === 'returns 403') throw httpError(403);
+        return data;
+      })
+      .mockRejectedValueOnce(httpError(403))
+      .mockImplementation(async (data) => data);
+    for (const reader of [first, second]) {
+      await waitFor(() => expect(reader.current.highlightedVerses[16]).toBe('ffec5b'));
+    }
+    act(() => {
+      second.current.apply('ffec5b', [18]);
+      second.current.apply('b4ffc1', [19]);
+    });
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      first.current.apply('b4ffc1', [17]);
+    });
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(config.hasPermission('highlights')).toBe(false);
+    for (const reader of [first, second]) {
+      expect(reader.current.highlightedVerses).toEqual({});
+      expect(reader.current.highlightsInteractive).toBe(false);
+      expect(reader.current.permissionDialogOpen).toBe(false);
+    }
+    act(() => config.saveGrantedPermissions(['highlights']));
+    for (const reader of [first, second]) {
+      await waitFor(() => expect(reader.current.highlightedVerses[16]).toBe('ffec5b'));
+      expect(reader.current.highlightsInteractive).toBe(true);
+    }
+    // A host can restore Highlights without replacing the OAuth session.
+    act(() => {
+      second.current.apply('ffec5b', [20]);
+    });
+    expect(second.current.highlightedVerses[20]).toBe('ffec5b');
+    await act(async () => delayed.resolve());
+    expect(config.hasPermission('highlights')).toBe(true);
+    for (const reader of [first, second]) {
+      expect(reader.current.highlightsInteractive).toBe(true);
+      expect(reader.current.highlightedVerses[16]).toBe('ffec5b');
+    }
+    expect(write).toHaveBeenCalledTimes(3);
+    expect(write).toHaveBeenLastCalledWith(expect.objectContaining({ passage_id: 'JHN.3.20' }));
+    expect(second.current.highlightedVerses[19]).toBeUndefined();
+    expect(second.current.highlightedVerses[20]).toBe('ffec5b');
+  },
+);
+
+it('hides highlights in the remaining Reader when the writer unmounts before a 403', async () => {
+  const { result: writer, unmount } = setup({ authenticationEnabled: false });
+  const { result: sibling } = mountReader(false);
+  const { result: enabled } = mountReader(true);
+  const pending = deferred<void>();
+  const later = deferred<void>();
   const write = vi
     .spyOn(HighlightsClient.prototype, 'createHighlight')
-    .mockRejectedValue(httpError(403));
-  for (const reader of [first, second]) {
-    await waitFor(() => expect(reader.current.highlightedVerses[16]).toBe('ffec5b'));
-  }
-  await act(async () => {
-    first.current.apply('b4ffc1', [17]);
+    .mockImplementationOnce(async () => {
+      await pending.promise;
+      throw httpError(403);
+    })
+    .mockImplementationOnce(async () => {
+      await later.promise;
+      throw httpError(403);
+    });
+  await waitFor(() => expect(sibling.current.highlightedVerses[16]).toBe('ffec5b'));
+  act(() => {
+    writer.current.apply('b4ffc1', [17]);
   });
-  expect(write).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+  act(() => {
+    enabled.current.apply('ffec5b', [18]);
+  });
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+  unmount();
+  await act(async () => pending.resolve());
   expect(config.hasPermission('highlights')).toBe(false);
-  for (const reader of [first, second]) {
-    expect(reader.current.highlightedVerses).toEqual({});
-    expect(reader.current.highlightsInteractive).toBe(false);
-    expect(reader.current.permissionDialogOpen).toBe(false);
-  }
-  act(() => config.saveGrantedPermissions(['highlights']));
-  for (const reader of [first, second]) {
-    await waitFor(() => expect(reader.current.highlightedVerses[16]).toBe('ffec5b'));
-    expect(reader.current.highlightsInteractive).toBe(true);
-  }
+  expect(sibling.current.highlightsInteractive).toBe(false);
+  expect(sibling.current.highlightedVerses).toEqual({});
+  expect(sibling.current.permissionDialogOpen).toBe(false);
+
+  // The mounted default Reader can still recover its own denied tap.
+  await act(async () => later.resolve());
+  expect(enabled.current.permissionDialogOpen).toBe(true);
+  expect(readPendingHighlights().map((entry) => entry.verses)).toEqual([[18]]);
 });
 
 it('ignores a color tap without a grant when Reader authentication is disabled', () => {
@@ -282,7 +350,7 @@ it('delegates removal to a host override without SDK credentials and rejects a c
       deleteHighlight,
     }),
   };
-  const result = mountReader(true, ({ children }) => (
+  const { result } = mountReader(true, ({ children }) => (
     <Providers hookOverrides={hookOverrides}>{children}</Providers>
   ));
   expect(config.accessToken).toBeNull();

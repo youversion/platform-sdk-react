@@ -76,12 +76,15 @@ It hides Save without `write_notes`. If access is lost during a note or
 highlight write, the Reader does not prompt or redirect.
 
 If a highlight write returns 401 or 403, the Reader rolls back the failed
-change and discards queued writes without fetching highlights again. A 401
+change and discards writes queued under that permission without fetching
+highlights again. A 401
 keeps the grant and existing highlights visible. The host may need to refresh
 the session before the user tries again. A 403 clears the matching grant and
 hides server highlights in all mounted Readers with authentication disabled
 for that account. Those Readers show highlights again when the host saves a
-restored grant. No remount is needed. Successful changes in a partially
+restored grant. No remount is needed. A denial still takes effect if the
+Reader that started the write has closed. A delayed denial from before
+restoration leaves the restored grant and new taps intact. Successful changes in a partially
 failed batch are preserved. A Bible version restriction or failed metadata
 lookup leaves highlight access intact.
 

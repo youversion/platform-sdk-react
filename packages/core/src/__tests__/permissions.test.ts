@@ -79,13 +79,22 @@ describe('YouVersionPlatformConfiguration permission cache', () => {
     expect(YouVersionPlatformConfiguration.hasPermission('highlights')).toBe(false);
 
     YouVersionPlatformConfiguration.saveGrantedPermissions(['highlights']);
+    const grant = YouVersionPlatformConfiguration.highlightGrantId;
+    expect(grant).toBeTruthy();
     YouVersionPlatformConfiguration.saveGrantedPermissions(['highlights', 'votd']);
-
+    expect(YouVersionPlatformConfiguration.highlightGrantId).toBe(grant);
     expect(YouVersionPlatformConfiguration.grantedPermissions.sort()).toEqual([
       'highlights',
       'votd',
     ]);
     expect(YouVersionPlatformConfiguration.hasPermission('highlights')).toBe(true);
+
+    YouVersionPlatformConfiguration.removeGrantedPermission('votd');
+    expect(YouVersionPlatformConfiguration.highlightGrantId).toBe(grant);
+    YouVersionPlatformConfiguration.removeGrantedPermission('highlights');
+    expect(YouVersionPlatformConfiguration.highlightGrantId).toBeNull();
+    YouVersionPlatformConfiguration.saveGrantedPermissions(['highlights', 'votd']);
+    expect(YouVersionPlatformConfiguration.highlightGrantId).not.toBe(grant);
   });
 
   it('removeGrantedPermission honors a server 401/403 invalidation', () => {

@@ -48,7 +48,8 @@ function makeServices(overrides: Partial<HighlightServices> = {}): MachineTestSe
     refetch,
     hostOverridesHighlights: false,
     hasHighlightsPermission: () => true,
-    getHighlightGrant: () => ({ userId: 'user-a', grantId: null }),
+    getHighlightGrant: () => ({ userId: 'user-a', oauthGrantId: null }),
+    getHighlightGrantId: () => null,
     invalidateHighlightsPermission: vi.fn(),
     consumeDataExchangeReturn: () => null,
     startSignInForHighlights: vi.fn().mockResolvedValue(undefined),
@@ -381,7 +382,10 @@ describe('bibleReaderHighlightsMachine — account change', () => {
       userId: 'user-b',
     });
 
-    ref.current.getHighlightGrant = () => ({ userId: 'user-b', grantId: 'grant-b' });
+    ref.current.getHighlightGrant = () => ({
+      userId: 'user-b',
+      oauthGrantId: 'grant-b',
+    });
     actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [17] });
 
     // User A's write settles with a 401 under user B's session. The disowned
@@ -424,7 +428,10 @@ it('never replays a signed-in tap for another account after a disabled Reader mo
   first.stop();
   startMachine(makeServices().ref, scopeJHN3, false).stop();
   const { ref } = makeServices({
-    getHighlightGrant: () => ({ userId: 'user-b', grantId: 'grant-b' }),
+    getHighlightGrant: () => ({
+      userId: 'user-b',
+      oauthGrantId: 'grant-b',
+    }),
   });
   const other = startMachine(ref, scopeJHN3, true, 'user-b');
   await vi.waitFor(() =>
