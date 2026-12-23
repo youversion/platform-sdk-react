@@ -207,3 +207,51 @@ it.each([
   expect(result.current.permissionDialogOpen).toBe(false);
   expect(readPendingHighlights()).toEqual([]);
 });
+
+it('drops queued writes when the next OAuth token arrives before its profile', async () => {
+  const { result } = setup();
+  config.saveAuthData('first', null, null, { userId: 'user-1', scope: 'profile' });
+  const pending = deferred<void>();
+  const write = vi
+    .spyOn(HighlightsClient.prototype, 'createHighlight')
+    .mockImplementation(async (data) => {
+      await pending.promise;
+      return data;
+    });
+  act(() => {
+    result.current.apply('ffec5b', [1]);
+    result.current.apply('b4ffc1', [2]);
+  });
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(result.current.highlightedVerses[2]).toBe('b4ffc1');
+
+  config.saveAuthData('second', null, null, { userId: 'user-2', scope: 'profile' });
+  expect(config.hasMismatchedOAuthSession).toBe(true);
+  await act(async () => pending.resolve());
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(result.current.highlightedVerses[2]).toBeUndefined();
+});
+
+it('keeps the saved color when a partial 401 cancels a queued recolor', async () => {
+  const { result, read } = setup({ authenticationEnabled: false });
+  const pending = deferred<void>();
+  const write = vi
+    .spyOn(HighlightsClient.prototype, 'createHighlight')
+    .mockImplementation(async (data) => {
+      if (data.passage_id === 'JHN.3.3') {
+        await pending.promise;
+        throw httpError(401);
+      }
+      return data;
+    });
+  await waitFor(() => expect(result.current.highlightedVerses[16]).toBe('ffec5b'));
+  act(() => {
+    result.current.apply('ffec5b', [1, 3]);
+    result.current.apply('b4ffc1', [1]);
+  });
+  expect(result.current.highlightedVerses[1]).toBe('b4ffc1');
+  await act(async () => pending.resolve());
+  expect(result.current.highlightedVerses).toEqual({ 1: 'ffec5b', 16: 'ffec5b' });
+  expect(write).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(1);
+});

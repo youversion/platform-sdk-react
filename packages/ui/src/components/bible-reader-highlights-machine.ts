@@ -309,7 +309,7 @@ const processWrite = fromPromise<WriteResult, HighlightWriteInput>(
     // Keep the initiating account, but use the grant active at dispatch.
     const { userId, grantId } = svc.getHighlightGrant();
     // Storage may switch accounts before React delivers AUTH_CHANGED.
-    if (userId !== op.userId || !mayUseHighlights({ services, authenticationEnabled })) {
+    if (!userId || userId !== op.userId || !mayUseHighlights({ services, authenticationEnabled })) {
       return {
         op,
         grantId,
@@ -675,14 +675,15 @@ export const bibleReaderHighlightsMachine = setup({
         const overlay = { ...current.overlay };
         const reconcile = new Map(current.reconcile);
         const writeIntent = new Map(current.writeIntent);
+        // A discarded follow-up may own the verse. Restore the successful write
+        // beneath it, but never paint a result from a different chapter.
+        const discardingOverrides = stopQueue && scopesEqual(current.scope, op.scope);
         for (const verse of succeededVerses) {
-          if (current.writeIntent.get(verse) === op.token) {
-            reconcile.set(verse, { op: op.kind, color: op.color });
-            // Settled writes release their claim so intents can't accumulate
-            // until sign-out. A newer op has already re-claimed the verse (its
-            // token differs), so the guard leaves that fresher claim intact.
-            writeIntent.delete(verse);
-          }
+          const owner = writeIntent.get(verse);
+          if (!owner || (owner !== op.token && !discardingOverrides)) continue;
+          overlay[verse] = op.kind === 'apply' ? op.color : null;
+          reconcile.set(verse, { op: op.kind, color: op.color });
+          writeIntent.delete(verse);
         }
         function rollback(verses: number[], token: WriteIntentToken) {
           for (const verse of verses) {

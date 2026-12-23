@@ -264,15 +264,12 @@ export function useBibleReaderHighlights({
     },
     hasHighlightsPermission,
     getHighlightGrant: () => {
+      // OAuth credentials can arrive before the matching profile during an account switch.
+      if (config.hasMismatchedOAuthSession) return { userId: null, grantId: null };
       // A host can supply the profile through React and store only its token.
       // Never substitute that profile for a conflicting stored account.
       const storedId = config.storedUserInfo?.id;
-      const hostId =
-        authContext?.isHostControlled !== false &&
-        config.accessToken &&
-        !config.hasMismatchedOAuthSession
-          ? userId
-          : null;
+      const hostId = authContext?.isHostControlled !== false && config.accessToken ? userId : null;
       return { userId: storedId ?? hostId, grantId: config.oauthGrantId };
     },
     invalidateHighlightsPermission,
