@@ -4,7 +4,13 @@ import {
   YouVersionPlatformConfiguration as config,
 } from '@youversion/platform-core';
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { collection, deferred, mockUserInfo, Providers } from '@/test/highlights-test-utils';
+import {
+  collection,
+  deferred,
+  mockUserInfo,
+  Providers,
+  stubUseHighlights,
+} from '@/test/highlights-test-utils';
 import { readPendingHighlights } from '@/lib/pending-highlight';
 import { useBibleReaderHighlights } from './use-bible-reader-highlights';
 
@@ -12,7 +18,7 @@ function httpError(status: number) {
   return Object.assign(new Error('Highlight write rejected'), { status });
 }
 
-function mountReader(authenticationEnabled: boolean) {
+function mountReader(authenticationEnabled: boolean, wrapper = Providers) {
   return renderHook(
     () =>
       useBibleReaderHighlights({
@@ -21,7 +27,7 @@ function mountReader(authenticationEnabled: boolean) {
         book: 'JHN',
         chapter: '3',
       }),
-    { wrapper: Providers },
+    { wrapper },
   ).result;
 }
 
@@ -255,3 +261,60 @@ it('keeps the saved color when a partial 401 cancels a queued recolor', async ()
   expect(write).toHaveBeenCalledTimes(2);
   expect(read).toHaveBeenCalledTimes(1);
 });
+
+it('delegates removal to a host override without SDK credentials and rejects a conflicting account', async () => {
+  onTestFinished(() => localStorage.clear());
+  const deleteHighlight = vi.fn().mockResolvedValue(undefined);
+  const hookOverrides = {
+    useHighlights: stubUseHighlights({
+      highlights: collection([
+        { version_id: 111, passage_id: 'JHN.3.16', color: 'ffec5b' },
+        { version_id: 111, passage_id: 'JHN.3.17', color: 'ffec5b' },
+      ]),
+      deleteHighlight,
+    }),
+  };
+  const result = mountReader(true, ({ children }) => (
+    <Providers hookOverrides={hookOverrides}>{children}</Providers>
+  ));
+  expect(config.accessToken).toBeNull();
+  expect(config.storedUserInfo).toBeNull();
+  expect(result.current.highlightedVerses).toEqual({ 16: 'ffec5b', 17: 'ffec5b' });
+  await act(async () => result.current.remove('ffec5b', [16]));
+  expect(deleteHighlight).toHaveBeenCalledWith('JHN.3.16', { version_id: 111 });
+  expect(result.current.highlightedVerses).toEqual({ 17: 'ffec5b' });
+
+  config.saveUserInfo({ id: 'other-account' });
+  await act(async () => result.current.remove('ffec5b', [17]));
+  expect(deleteHighlight).toHaveBeenCalledTimes(1);
+  expect(result.current.highlightedVerses).toEqual({ 17: 'ffec5b' });
+});
+
+it.each(['apply', 'remove'] as const)(
+  'keeps the grant when the version lookup returns 403 before %s',
+  async (action) => {
+    const { result } = setup({ authenticationEnabled: false });
+    const previous = config.permittedLanguageTags;
+    onTestFinished(() => {
+      config.permittedLanguageTags = previous;
+    });
+    config.permittedLanguageTags = ['en'];
+    config.saveAuthData('token', null, null);
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(null, { status: 403 }));
+    await waitFor(() => expect(result.current.highlightedVerses[16]).toBe('ffec5b'));
+    await act(async () => {
+      if (action === 'apply') result.current.apply('b4ffc1', [17]);
+      else result.current.remove('ffec5b', [16]);
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(
+      expect.stringContaining('/v1/bibles/111'),
+      expect.objectContaining({ method: 'GET' }),
+    );
+    expect(config.hasPermission('highlights')).toBe(true);
+    expect(result.current.highlightsInteractive).toBe(true);
+    expect(result.current.highlightedVerses).toEqual({ 16: 'ffec5b' });
+  },
+);

@@ -21,6 +21,7 @@ import {
   useHighlightAuthActions,
   useHighlights,
   YouVersionAuthContext,
+  YouVersionContext,
 } from '@youversion/platform-react-hooks';
 import { useActorRef, useSelector } from '@xstate/react';
 import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -189,6 +190,7 @@ export function useBibleReaderHighlights({
   // auth provider is mounted. No provider and signed out are the same state
   // here for the self-contained path: no fetch, no writes, nothing rendered.
   const authContext = useContext(YouVersionAuthContext);
+  const highlightsOverride = useContext(YouVersionContext)?.hookOverrides?.useHighlights;
   const hasAuthProvider = authContext !== null;
   // A profile with no `userId` is not enough. `useHighlights` keys its cache by
   // account and does not fetch for an unidentified one, so treating this state
@@ -266,10 +268,13 @@ export function useBibleReaderHighlights({
     getHighlightGrant: () => {
       // OAuth credentials can arrive before the matching profile during an account switch.
       if (config.hasMismatchedOAuthSession) return { userId: null, grantId: null };
-      // A host can supply the profile through React and store only its token.
+      // A host override can manage credentials entirely outside SDK storage.
       // Never substitute that profile for a conflicting stored account.
       const storedId = config.storedUserInfo?.id;
-      const hostId = authContext?.isHostControlled !== false && config.accessToken ? userId : null;
+      const hostId =
+        authContext?.isHostControlled !== false && (highlightsOverride || config.accessToken)
+          ? userId
+          : null;
       return { userId: storedId ?? hostId, grantId: config.oauthGrantId };
     },
     invalidateHighlightsPermission,

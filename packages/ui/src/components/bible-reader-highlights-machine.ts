@@ -659,7 +659,11 @@ export const bibleReaderHighlightsMachine = setup({
       const settled = writeResultFromActionEvent(event);
       if (!settled) return;
       const { op, failures, failedVerses, succeededVerses } = settled;
-      const statuses = failures.map((failure) => getHttpStatus(failure.cause));
+      // A version lookup GET can fail before a write is sent. Host overrides
+      // may report a write status without HTTP method metadata.
+      const statuses = failures.map(({ cause }) =>
+        getHttpStatus(cause, { method: 'GET' }) === undefined ? getHttpStatus(cause) : undefined,
+      );
       const forbidden = statuses.includes(403);
       const unauthorized = statuses.includes(401);
       const stopQueue =
