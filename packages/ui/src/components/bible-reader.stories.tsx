@@ -1193,6 +1193,7 @@ export const RtlActionOverflow: Story = {
 
     await waitFor(async () => {
       await expect(dialog).toHaveAttribute('dir', 'rtl');
+      await expect(dialog.offsetWidth).toBeLessThanOrEqual(260);
       await expect(swatchRow.scrollWidth).toBeGreaterThan(swatchRow.clientWidth);
     });
 
@@ -1239,7 +1240,7 @@ export const EnterAndExitMotion: Story = {
   render: () => <EnterExitProbe />,
   play: async () => {
     const dialog = await screen.findByRole('dialog');
-    await expect(within(dialog).getByRole('group')).toBeInTheDocument();
+    const colors = within(dialog).getByRole('group');
     const openStyle = getComputedStyle(dialog);
     await expect(openStyle.animationDuration).toBe('0.18s');
     await expect(openStyle.animationTimingFunction).toBe('cubic-bezier(0.16, 1, 0.3, 1)');
@@ -1249,7 +1250,8 @@ export const EnterAndExitMotion: Story = {
       const closed = screen.getByRole('dialog');
       const closedStyle = getComputedStyle(closed);
       await expect(closed).toHaveAttribute('data-state', 'closed');
-      await expect(closed.querySelector('[role="group"]')).toBeNull();
+      await expect(closed).toContainElement(colors);
+      await expect(colors.closest('[inert]')).not.toBeNull();
       await expect(closedStyle.animationDuration).toBe('0.15s');
       await expect(closedStyle.animationTimingFunction).toBe('ease');
     });

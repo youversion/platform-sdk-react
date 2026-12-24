@@ -595,7 +595,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                 // resize. `min()` with a live `100vw` term keeps the cap honest when
                 // the viewport shrinks under an open popover (24px = 2×collisionPadding).
                 'yv:max-w-[min(var(--radix-popover-content-available-width),calc(100vw-24px))]',
-                view.scrollAllActions && 'yv:box-border',
+                'yv:box-border',
                 'yv:z-50 yv:outline-hidden',
                 'yv:overflow-visible yv:relative',
                 'yv:origin-(--radix-popover-content-transform-origin)',
@@ -698,8 +698,6 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                       />
                     );
                   }
-                  if (!highlightsEnabled) return null;
-
                   const divider = (
                     <div
                       className="yv:mx-2 yv:w-px yv:h-8 yv:shrink-0 yv:bg-border"
