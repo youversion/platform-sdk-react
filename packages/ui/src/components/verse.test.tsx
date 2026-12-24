@@ -293,6 +293,24 @@ it('keeps the Revelation 5:1 endnote out of Scripture and opens it with the pass
   );
 });
 
+it.each([1, 2])('shows verse %i in the note heading for a passage range', async (verse) => {
+  const passage = {
+    id: 'REV.5.1-2',
+    reference: 'NEJE KE DDUTU NDƆ TE 5:1-2',
+    content: `<div class="p">
+      <span class="yv-v" v="1"></span>First<span class="yv-n fe"><span class="ft">Endnote</span></span>.
+      <span class="yv-v" v="2"></span>Second<span class="yv-n f"><span class="ft">Footnote</span></span>.
+    </div>`,
+  };
+  const { container } = render(
+    <BibleTextView versionId={1485} reference={passage.id} passageState={{ passage }} />,
+  );
+
+  await userEvent.click(within(getVerseEl(container, verse)).getByRole('button'));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog.querySelector('bdi')?.textContent).toBe(`NEJE KE DDUTU NDƆ TE 5:${verse}`);
+});
+
 describe('Verse.Html - Footnotes', () => {
   it('should extract footnotes and create placeholders', async () => {
     const htmlWithFootnotes = `
