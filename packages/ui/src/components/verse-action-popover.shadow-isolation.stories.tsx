@@ -198,11 +198,13 @@ export const StandaloneSwatchUnderHostReset: Story = {
     if (__YV_STORYBOOK_VITEST__) {
       const { userEvent: pointer } = await import('vitest/browser');
       const row = within(popover).getByRole('group', { name: 'Highlight colors' });
+      await Promise.all(popover.getAnimations().map((animation) => animation.finished));
+      const restingWidth = swatch.getBoundingClientRect().width;
       await pointer.hover(swatch);
       await Promise.all(swatch.getAnimations().map((animation) => animation.finished));
-      await expect(swatch.getBoundingClientRect().left).toBeGreaterThanOrEqual(
-        row.getBoundingClientRect().left,
-      );
+      const hovered = swatch.getBoundingClientRect();
+      await expect(hovered.width).toBeGreaterThan(restingWidth);
+      await expect(hovered.left).toBeGreaterThanOrEqual(row.getBoundingClientRect().left);
     }
   },
 };
