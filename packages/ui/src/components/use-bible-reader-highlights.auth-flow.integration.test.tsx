@@ -26,23 +26,27 @@ import { useBibleReaderHighlights } from './use-bible-reader-highlights';
 
 let signedIn = false;
 
-function Providers({ children }: { children: ReactNode }) {
-  return (
-    <YouVersionContext.Provider value={{ appKey: 'test-app-key', apiHost: 'api.example.com' }}>
-      <YouVersionAuthContext.Provider
-        value={{
-          userInfo: signedIn ? mockUserInfo : null,
-          setUserInfo: vi.fn(),
-          isLoading: false,
-          error: null,
-          redirectUri: 'https://host.example/callback',
-        }}
-      >
-        <TestQueryClientProvider>{children}</TestQueryClientProvider>
-      </YouVersionAuthContext.Provider>
-    </YouVersionContext.Provider>
-  );
+function createProviders(isSignedIn: () => boolean) {
+  return function Providers({ children }: { children: ReactNode }) {
+    return (
+      <YouVersionContext.Provider value={{ appKey: 'test-app-key', apiHost: 'api.example.com' }}>
+        <YouVersionAuthContext.Provider
+          value={{
+            userInfo: isSignedIn() ? mockUserInfo : null,
+            setUserInfo: vi.fn(),
+            isLoading: false,
+            error: null,
+            redirectUri: 'https://host.example/callback',
+          }}
+        >
+          <TestQueryClientProvider>{children}</TestQueryClientProvider>
+        </YouVersionAuthContext.Provider>
+      </YouVersionContext.Provider>
+    );
+  };
 }
+
+const Providers = createProviders(() => signedIn);
 
 const options = { versionId: 111, book: 'JHN', chapter: '3' };
 
@@ -448,4 +452,95 @@ describe('highlight auth flow — operation queue', () => {
     // Settles to the last-issued operation's state.
     expect(result.current.highlightedVerses).toEqual({});
   });
+});
+
+it.each([
+  { status: 401, keepsGrant: true },
+  { status: 403, keepsGrant: false },
+])(
+  'with authentication disabled, a $status stops queued writes without prompting',
+  async ({ status, keepsGrant }) => {
+    YouVersionPlatformConfiguration.saveGrantedPermissions(['highlights']);
+    vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    const getHighlights = vi
+      .spyOn(HighlightsClient.prototype, 'getHighlights')
+      .mockResolvedValue({ data: [], next_page_token: null });
+    let deny!: (error: Error) => void;
+    const createHighlight = vi
+      .spyOn(HighlightsClient.prototype, 'createHighlight')
+      .mockImplementation(() => new Promise((_, reject) => (deny = reject)));
+    const { result } = renderHook(
+      () => useBibleReaderHighlights({ ...options, authenticationEnabled: false }),
+      { wrapper: createProviders(() => true) },
+    );
+
+    act(() => {
+      expect(result.current.apply('ffec5b', [16])).toBe('applied');
+      expect(result.current.apply('ffec5b', [17])).toBe('applied');
+    });
+    expect(result.current.highlightedVerses).toEqual({ 16: 'ffec5b', 17: 'ffec5b' });
+    await waitFor(() => expect(createHighlight).toHaveBeenCalledTimes(1));
+    const reads = getHighlights.mock.calls.length;
+
+    await act(async () => {
+      deny(httpError(status));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(result.current.highlightedVerses).toEqual({});
+    expect(createHighlight).toHaveBeenCalledTimes(1);
+    expect(getHighlights).toHaveBeenCalledTimes(reads);
+    expect(result.current.permissionDialogOpen).toBe(false);
+    expect(readPendingHighlights()).toEqual([]);
+
+    // An expired token must not cost the Reader a grant it cannot ask for again.
+    expect(result.current.highlightsInteractive).toBe(keepsGrant);
+    act(() => {
+      expect(result.current.apply('ffec5b', [16])).toBe(keepsGrant ? 'applied' : 'noop');
+    });
+  },
+);
+
+it('with authentication disabled, records a consent return without replaying the pending highlight', async () => {
+  setLocation(
+    'https://host.example/read?data_exchange_status=granted&granted_permissions=highlights',
+  );
+  YouVersionPlatformConfiguration.saveDataExchangeInitiator();
+  stashPendingHighlight({
+    verses: [16],
+    color: 'ffec5b',
+    versionId: 111,
+    book: 'JHN',
+    chapter: '3',
+    timestamp: Date.now(),
+  });
+  const signIn = vi.spyOn(YouVersionAPIUsers, 'signIn').mockResolvedValue(undefined);
+  const updateToken = vi
+    .spyOn(DataExchangeClient.prototype, 'updateToken')
+    .mockResolvedValue('dx-token');
+  const createHighlight = vi
+    .spyOn(HighlightsClient.prototype, 'createHighlight')
+    .mockResolvedValue({ version_id: 111, passage_id: 'JHN.3.16', color: 'ffec5b' });
+  let accountSignedIn = false;
+  const wrapper = createProviders(() => accountSignedIn);
+  const mountDisabled = () =>
+    renderHook(() => useBibleReaderHighlights({ ...options, authenticationEnabled: false }), {
+      wrapper,
+    });
+  const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+
+  const first = mountDisabled();
+  act(() => {
+    expect(first.result.current.apply('ffec5b', [17])).toBe('noop');
+  });
+  accountSignedIn = true;
+  first.rerender();
+  await settle();
+  expect(YouVersionPlatformConfiguration.hasPermission('highlights')).toBe(true);
+  first.unmount();
+
+  const remounted = mountDisabled();
+  await settle();
+  expect(remounted.result.current.highlightsInteractive).toBe(true);
+  expect(remounted.result.current.permissionDialogOpen).toBe(false);
+  for (const call of [signIn, updateToken, createHighlight]) expect(call).not.toHaveBeenCalled();
 });

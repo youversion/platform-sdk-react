@@ -40,6 +40,13 @@ action commits its own authorization handoff. In the enabled flow it returns to
 `idle`; the global handler also clears the stash when the flow is disabled.
 The Notes handoff must be persisted successfully before this event is sent.
 
+When the Reader sets `authenticationEnabled={false}` (fixed at mount), neither
+dialog is reachable. `resuming` still records a data-exchange grant but goes
+straight to `idle` without replaying the stash, and an unauthorized `TAP_COLOR`
+resolves to `noop`. A denied write (401/403) drops the writes queued behind it and
+skips the refetch. Only a 403 clears the cached grant, because this Reader cannot
+prompt to restore it after an expired token.
+
 The stash is a **list**, not a single slot: a fresh tap replaces it, but a queued
 optimistic write that loses permission (401/403) _appends_ its intent with
 verse-level last-wins. Two writes queued in different colors can each 401, and

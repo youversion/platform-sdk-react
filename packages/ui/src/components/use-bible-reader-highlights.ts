@@ -41,6 +41,8 @@ export type UseBibleReaderHighlightsOptions = {
   chapter: string;
   /** The chapter still painted during passage navigation. */
   retainedScope?: HighlightScope | null;
+  /** `false` never prompts or replays a pending highlight. Read once, at mount. */
+  authenticationEnabled?: boolean;
   /** Retains legacy scopes when a host owns Reader sign-in. */
   hostOwnsSignIn?: boolean;
   /** Presence selects controlled mode (latched by the caller at first mount). */
@@ -62,7 +64,8 @@ export type UseBibleReaderHighlightsReturn = {
    * optimistically (`'applied'`); otherwise it opens the sign-in dialog (signed
    * out) or the just-in-time permission dialog (signed in, no permission) and
    * returns `'flow'`. Returns `'noop'` when highlighting is inert (flag off, no
-   * verses, or no auth provider). The caller uses the outcome to decide whether
+   * verses, or no auth provider) or when it would need a prompt and
+   * `authenticationEnabled` is `false`. The caller uses the outcome to decide whether
    * to keep the verse selection: `'flow'` keeps it. The reader hides the verse
    * menu while the prompt is open and shows it again on cancel. Confirming the
    * prompt hides the menu and keeps the selection until the redirect starts.
@@ -79,8 +82,9 @@ export type UseBibleReaderHighlightsReturn = {
    * `YouVersionAuthProvider` is present so a color tap can enter the auth flow
    * and writes can reach the API. `false` for copy/share-only integrators (no
    * auth provider), where the machine sits in `disabled` and taps resolve to
-   * `noop`. The caller ANDs this with the feature flag to decide whether to
-   * render the (otherwise inert) color-swatch row.
+   * `noop`. Also `false` when `authenticationEnabled` is `false` and there is no
+   * session with the highlights permission. The caller ANDs this with the
+   * feature flag to decide whether to render the (otherwise inert) color-swatch row.
    */
   highlightsInteractive: boolean;
   /** Whether the just-in-time permission confirm dialog is open. */
@@ -176,6 +180,7 @@ export function useBibleReaderHighlights({
   book,
   chapter,
   retainedScope,
+  authenticationEnabled = true,
   hostOwnsSignIn,
   controlled,
   onAuthRedirectStarted,
@@ -275,6 +280,7 @@ export function useBibleReaderHighlights({
       flagOn,
       hasAuthProvider,
       isAuthenticated,
+      authenticationEnabled,
       userId,
     },
   });
@@ -429,12 +435,10 @@ export function useBibleReaderHighlights({
       live && isDisplayingRetainedChapter
         ? parseServerColors(destinationHighlights, versionId, `${book}.${chapter}`)
         : highlightedVerses,
-    // Interactivity mirrors the machine's enabled/disabled gate: with no auth
-    // provider the machine is inert and the color row must not render. The flag
-    // is ANDed in by the caller. (`live` also folds in `isAuthenticated`, which
-    // we intentionally exclude here — a signed-out tap still enters the sign-in
-    // flow, so the row stays interactive.)
-    highlightsInteractive: hasAuthProvider,
+    // Not gated on `isAuthenticated` by default: a signed-out tap enters the
+    // sign-in flow. Without prompts, only an existing grant makes a tap useful.
+    highlightsInteractive:
+      hasAuthProvider && (authenticationEnabled || (isAuthenticated && hasHighlightsPermission())),
     permissionDialogOpen,
     signInDialogOpen,
     ...api,
