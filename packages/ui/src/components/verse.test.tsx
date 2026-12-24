@@ -270,6 +270,29 @@ describe('Verse.Html - XSS Protection', () => {
   });
 });
 
+it('keeps the Revelation 5:1 endnote out of Scripture and opens it with the passage reference', async () => {
+  const passage = {
+    id: 'REV.5.1',
+    reference: 'NEJE KE DDUTU NDƆ TE 5:1',
+    content:
+      '<div class="p"><span class="yv-v" v="1"></span><span class="yv-vlbl">1</span>N̂-lete tae, loe siri<span class="yv-n fe"><span class="fr">5.1 </span><span class="ft">Daw n̂-lete ta ne</span></span>.</div>',
+  };
+  const props = { versionId: 1485, reference: passage.id, passageState: { passage } };
+  const { container, rerender } = render(<BibleTextView {...props} renderNotes={false} />);
+
+  expect(getCleanVerseText(container, 1)).toBe('N̂-lete tae, loe siri.');
+  expect(container).not.toHaveTextContent('Daw n̂-lete ta ne');
+  expect(container.querySelector('[data-show-notes="false"]')).toBeInTheDocument();
+
+  rerender(<BibleTextView {...props} renderNotes />);
+  await userEvent.click(await screen.findByRole('button'));
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog.querySelector('bdi')?.textContent).toBe(passage.reference);
+  expect(dialog.querySelector('[data-slot="yv-bible-note"]')).toHaveTextContent(
+    '5.1 Daw n̂-lete ta ne',
+  );
+});
+
 describe('Verse.Html - Footnotes', () => {
   it('should extract footnotes and create placeholders', async () => {
     const htmlWithFootnotes = `
