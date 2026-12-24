@@ -110,7 +110,10 @@ function FootnoteContentImplementation({
   scriptureDirection,
 }: FootnoteContentProps): React.ReactElement {
   const { t } = useTranslation(undefined, { i18n });
-  const verseReference = reference ? `${reference}:${verseNum}` : t('verseLabel', { verseNum });
+  const chapterReference = reference?.replace(/:\d+(?:[-–]\d+)?$/, '');
+  const verseReference = chapterReference
+    ? `${chapterReference}:${verseNum}`
+    : t('verseLabel', { verseNum });
   const showVerseContext = hasVerseContext ?? verseHtml.length > 0;
 
   return (
