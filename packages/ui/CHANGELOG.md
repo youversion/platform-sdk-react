@@ -1,5 +1,32 @@
 # @youversion/platform-react-ui
 
+## 3.7.0
+
+### Minor Changes
+
+- cd37701: Open saved Reader notes in a dedicated Edit view. Delete replaces Cancel beside Save. Back returns to the composer or saved-notes list, and Close dismisses the dialog. Selecting a note with a pointer slides and fades the editor into view, with a fade only under reduced motion.
+
+  The saved-notes list has a new header and spacing. During delete confirmation, use Cancel to return to the list. The list closes once the Reader confirms there are no saved notes.
+
+  Back restores focus to the selected note when available and uses the destination chapter’s highlight colors.
+
+### Patch Changes
+
+- 81143fd: Keep Unicode initials together on one line in `ProfileAvatar` and the signed-in Bible Reader toolbar when the profile photo is missing or fails to load.
+- 21dd8c7: Expose the current OAuth grant ID through `YouVersionPlatformConfiguration.oauthGrantId`. Dismiss stale saved-note confirmations when read access is lost. Ignore delayed Delete denials from an earlier permission grant so they cannot restart sign-in or offer a stale retry. If the token refreshes during Delete, show the failure and let the reader retry.
+- 360e287: Keep Reader note controls clear of screen cutouts, improve touch feedback and tap targets, and prevent the editor from zooming on focus on iOS. Delete confirmations now preview the passage and note text.
+
+  Save and Delete show progress for slow requests and keep the retry action in place after a failure.
+
+- d530591: Sync localization from platform-localization (ed1baac): update 1389 keys in af, ar, cs, cy, de, en, es, fi, fr, hu, ig, it, ja, ko, nl, no, pt, ro, ru, sr, sv, tr, uk, vi, zh.
+- 6a70e10: Readers with `read_notes` and `write_notes` can now add a note from a saved note marker even when a custom or empty `verseActionItems` list hides Save. Use `includeSave` to show Save in the action list.
+- Updated dependencies [cd37701]
+- Updated dependencies [050c144]
+- Updated dependencies [21dd8c7]
+- Updated dependencies [07ffdda]
+  - @youversion/platform-react-hooks@3.7.0
+  - @youversion/platform-core@3.7.0
+
 ## 3.6.0
 
 ### Minor Changes
