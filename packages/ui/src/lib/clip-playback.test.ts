@@ -260,6 +260,10 @@ it.each(['throws', 'ignores'])(
     });
     playback.toggle();
     expect(play).toHaveBeenCalledOnce();
+    // Pause and resume before metadata arrives. The first play promise is now stale.
+    playback.toggle();
+    playback.toggle();
+    expect(play).toHaveBeenCalledTimes(2);
     Object.defineProperty(media, 'readyState', { value: 1 });
     media.dispatchEvent(new Event('loadedmetadata'));
     expect(position).toBe(1);

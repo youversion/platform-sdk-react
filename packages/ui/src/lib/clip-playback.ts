@@ -334,7 +334,7 @@ export function createClipPlayback(
         media.muted = true;
       }
       if (isFresh) media.src = clip.url;
-      if (isFresh && media.readyState === 0) {
+      if (!hasPlayed && media.readyState === 0) {
         // Native HLS may ignore or reject a seek until metadata arrives.
         // Keep play() in the user gesture and verify the start on metadata.
         try {

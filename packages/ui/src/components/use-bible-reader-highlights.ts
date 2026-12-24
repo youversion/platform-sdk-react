@@ -352,10 +352,10 @@ export function useBibleReaderHighlights({
 
   // ── Dialog state + commands ─────────────────────────────────────────────────
   const signInDialogOpen = useSelector(actorRef, (state) =>
-    state.matches({ enabled: { flow: 'signInDialog' } }),
+    state.matches({ flow: { enabled: 'signInDialog' } }),
   );
   const permissionDialogOpen = useSelector(actorRef, (state) =>
-    state.matches({ enabled: { flow: 'permissionDialog' } }),
+    state.matches({ flow: { enabled: 'permissionDialog' } }),
   );
 
   const api = useMemo<

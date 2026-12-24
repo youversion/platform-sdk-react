@@ -71,7 +71,7 @@ export async function getVersions(
     isFilterActive: isVersionFilterActive,
     fetchPage: (pageToken) => {
       const pageParams = { ...params };
-      if (pageToken) {
+      if (pageToken !== undefined) {
         pageParams.page_token = pageToken;
       }
       return client.get<Collection<BibleVersion>>(`/v1/bibles`, pageParams);

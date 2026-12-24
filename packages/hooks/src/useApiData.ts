@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useRef } from 'react';
-import { keepPreviousData as keepPreviousDataPlaceholder, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useInternalQueryClient } from './internal/QueryClientContext';
 import { refreshQueries } from './internal/refreshQueries';
 
@@ -9,7 +9,7 @@ export type UseApiDataOptions = {
   enabled?: boolean;
   /**
    * Controls what `data` holds while a `queryKey` change is being fetched.
-   * `true` (the default) keeps the previous key's data on screen, with
+   * `true` (the default) keeps data within the same provider scope on screen, with
    * `loading: true`, until the new data lands — so navigating chapters shows
    * the current chapter under a loading treatment instead of a blank state.
    *
@@ -55,6 +55,8 @@ export function useApiData<TData>(
   queryKey: readonly unknown[],
   fetchFn: (context: { signal: AbortSignal }, discardCachedData: () => void) => Promise<TData>,
   options: SharedReadOptions & {
+    /** For consumers that commit a page once and stop observing it. */
+    requireFreshData?: boolean;
     loadingDuringRefresh?: boolean;
     restartInitialFetchOnRefetch?: boolean;
     structuralSharing?: boolean;
@@ -106,7 +108,8 @@ export function useApiData<TData>(
         : true,
       ...(options.refetchOnReconnect === false && { refetchOnReconnect: false }),
       ...(options.structuralSharing === false && { structuralSharing: false }),
-      placeholderData: keepPreviousData ? keepPreviousDataPlaceholder : undefined,
+      placeholderData: (previous, previousQuery) =>
+        keepPreviousData && previousQuery?.queryKey[0] === queryKey[0] ? previous : undefined,
     },
     queryClient,
   );
@@ -155,10 +158,14 @@ export function useApiData<TData>(
   // If `enabled` is false, `loading` is `false`.
   // TanStack Query keeps `isPending` true.
   return {
-    data: enabled ? (query.data ?? null) : null,
+    data:
+      enabled && !(options.requireFreshData && (query.isFetching || query.isError))
+        ? (query.data ?? null)
+        : null,
     loading:
       enabled &&
       (query.isPending ||
+        (options.requireFreshData === true && query.isFetching) ||
         (query.isPlaceholderData && query.isFetching) ||
         ((query.isError || options.loadingDuringRefresh === true) && query.isFetching)),
     error: enabled ? (query.error ?? null) : null,

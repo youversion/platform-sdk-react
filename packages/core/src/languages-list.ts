@@ -43,7 +43,7 @@ export async function getLanguages(
     isFilterActive: isLanguageFilterActive,
     fetchPage: (pageToken) => {
       const pageParams = { ...params };
-      if (pageToken) {
+      if (pageToken !== undefined) {
         pageParams.page_token = pageToken;
       }
       return client.get<Collection<Language>>(`/v1/languages`, pageParams);
