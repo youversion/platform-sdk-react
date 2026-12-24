@@ -571,13 +571,6 @@ describe('VerseActionPopover', () => {
       );
     });
 
-    it('makes the swatch row horizontally scrollable with a hidden scrollbar', () => {
-      render(<VerseActionPopover {...createDefaultProps()} />);
-      const swatchRow = screen.getByRole('group', { name: 'Highlight colors' });
-      expect(swatchRow.className).toContain('yv:overflow-x-auto');
-      expect(swatchRow.className).toContain('yv:scrollbar-hide');
-    });
-
     it('keeps swatches from squishing when the row is capped', () => {
       render(<VerseActionPopover {...createDefaultProps()} />);
       const applyButton = screen

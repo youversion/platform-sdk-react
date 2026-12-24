@@ -115,6 +115,17 @@ use a real app key when live API access is needed. Passing tests alone do not pr
 that all requests were mocked. Check the executed test count: a successful run with
 every test skipped does not verify the story.
 
+Firefox Vitest runs disable service workers so MSW intercepts fetch and XHR inside
+each preview. With a shared service worker, requests from the second story file
+could bypass its mocks. To check this across preview changes, run both files in
+one process and confirm both stories pass. Seed 1 runs the card first.
+
+```bash
+VITEST_BROWSER=firefox pnpm --filter @youversion/platform-react-ui exec vitest run --project storybook \
+  src/components/bible-card.stories.tsx src/components/bible-reader-notes.stories.tsx \
+  -t 'Loading Reserves Typical Height|Edit And Retry' --sequence.shuffle.files --sequence.seed=1
+```
+
 The shadow browser script discovers tagged story files instead of maintaining a file list.
 Use `shadow-recovery` for isolated recovery workflows and `shadow-fresh-process` when a
 Firefox journey needs a clean preview process. Firefox runs up to three separate Vitest

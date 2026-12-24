@@ -1,3 +1,4 @@
+import { checkMotionPreferences, checkSwatchHover } from '../test/storybook-motion';
 import { isBuiltInVerseAction } from './verse-action-popover';
 import i18n from '@/i18n';
 import { expandPassageId } from '@/lib/highlight-projection';
@@ -1209,6 +1210,17 @@ export const RtlActionOverflow: Story = {
     await expect(mask.length > 0).toBe(startHidden || endHidden);
     if (startHidden) await expect(mask).toContain('transparent 100%');
     if (endHidden) await expect(mask).toContain('transparent 0');
+
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+    await expect(getComputedStyle(swatchRow).scrollbarWidth).toBe('none');
+    await expect(getComputedStyle(swatchRow).overflowX).toBe('auto');
+    last.scrollIntoView({ inline: 'end', block: 'nearest' });
+    await waitFor(async () => {
+      const row = swatchRow.getBoundingClientRect();
+      const swatch = last.getBoundingClientRect();
+      await expect(swatch.left).toBeGreaterThanOrEqual(row.left - 1);
+      await expect(swatch.right).toBeLessThanOrEqual(row.right + 1);
+    });
   },
 };
 
@@ -1229,23 +1241,35 @@ export const NarrowLocalizedActions: Story = {
   ),
   play: async () => {
     const dialog = await screen.findByRole('dialog');
-    // A 320px viewport leaves 296px after Radix's collision padding.
-    dialog.style.width = '296px';
-    const colors = within(dialog).getByRole('group');
-    const [first] = within(colors).getAllByRole('button');
-    await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
-    const row = colors.getBoundingClientRect();
-    const swatch = first!.getBoundingClientRect();
-    await expect(swatch.left).toBeGreaterThanOrEqual(row.left);
-    await expect(swatch.right).toBeLessThanOrEqual(row.right);
-    const actions = within(dialog)
-      .getAllByRole('button')
-      .filter((button) => !colors.contains(button));
-    await expect(actions).toHaveLength(3);
-    for (const action of actions) {
-      const bounds = action.getBoundingClientRect();
-      await expect(bounds.left).toBeGreaterThanOrEqual(dialog.getBoundingClientRect().left);
-      await expect(bounds.right).toBeLessThanOrEqual(dialog.getBoundingClientRect().right);
+    const browser = __YV_STORYBOOK_VITEST__ ? await import('vitest/browser') : undefined;
+    const page = browser?.server.provider === 'playwright' ? browser.page : undefined;
+    const { innerWidth, innerHeight } = window;
+    if (page) await page.viewport(320, 640);
+    else dialog.style.width = '296px';
+    try {
+      await document.fonts.ready;
+      await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+      const colors = within(dialog).getByRole('group');
+      const actions = within(dialog)
+        .getAllByRole('button')
+        .filter((button) => !colors.contains(button));
+      await expect(actions).toHaveLength(3);
+      const menu = dialog.getBoundingClientRect();
+      await expect(menu.left).toBeGreaterThanOrEqual(0);
+      await expect(menu.right).toBeLessThanOrEqual(window.innerWidth);
+      for (const action of actions) {
+        const bounds = action.getBoundingClientRect();
+        await expect(bounds.top).toBeGreaterThanOrEqual(colors.getBoundingClientRect().bottom);
+        await expect(bounds.left).toBeGreaterThanOrEqual(menu.left);
+        await expect(bounds.right).toBeLessThanOrEqual(menu.right);
+        const label = within(action).getByText(action.getAttribute('aria-label')!);
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        await expect(range.getClientRects()).toHaveLength(1);
+      }
+      await checkSwatchHover(colors);
+    } finally {
+      await page?.viewport(innerWidth, innerHeight);
     }
   },
 };
@@ -1279,20 +1303,57 @@ export const EnterAndExitMotion: Story = {
   play: async () => {
     const dialog = await screen.findByRole('dialog');
     const colors = within(dialog).getByRole('group');
-    const openStyle = getComputedStyle(dialog);
-    await expect(openStyle.animationDuration).toBe('0.18s');
-    await expect(openStyle.animationTimingFunction).toBe('cubic-bezier(0.16, 1, 0.3, 1)');
+    const controls = [
+      colors,
+      within(dialog).getByRole('button', { name: 'Copy' }),
+      within(dialog).getByRole('button', { name: 'Share' }),
+    ];
+    // Freeze both animations so assertions don't race Radix unmounting the menu.
+    dialog.style.animationPlayState = 'paused';
+    const style = getComputedStyle(dialog);
+    await expect(style.animationDuration).toBe('0.18s');
+    await expect(style.animationTimingFunction).toBe('cubic-bezier(0.16, 1, 0.3, 1)');
 
+    async function sampleMotion(positions?: DOMRect[]) {
+      const [animation] = dialog.getAnimations();
+      if (!animation?.effect) throw new Error('Missing menu animation');
+      const midpoint = Number(animation.effect.getComputedTiming().endTime) / 2;
+      await checkMotionPreferences(async (reduced) => {
+        animation.currentTime = midpoint;
+        const transform = new DOMMatrixReadOnly(style.transform);
+        await expect(Number(style.opacity)).toBeGreaterThan(0);
+        await expect(Number(style.opacity)).toBeLessThan(1);
+        if (reduced) {
+          await expect(transform.isIdentity).toBe(true);
+        } else {
+          await expect(transform.a).toBeLessThan(1);
+          if (!positions) await expect(transform.f).not.toBe(0);
+        }
+        if (positions) {
+          // Compare mid-fade when stationary, or before the intentional exit zoom.
+          if (!reduced) animation.currentTime = 0;
+          for (const [index, control] of controls.entries()) {
+            await expect(dialog).toContainElement(control);
+            await expect(control.closest('[inert]')).not.toBeNull();
+            await expect(control.getBoundingClientRect().toJSON()).toEqual(
+              positions[index]!.toJSON(),
+            );
+          }
+        }
+      });
+      return animation;
+    }
+
+    const entrance = await sampleMotion();
+    entrance.finish();
+    const positions = controls.map((control) => control.getBoundingClientRect());
     await userEvent.click(screen.getByRole('button', { name: 'Close actions' }));
-    await waitFor(async () => {
-      const closed = screen.getByRole('dialog');
-      const closedStyle = getComputedStyle(closed);
-      await expect(closed).toHaveAttribute('data-state', 'closed');
-      await expect(closed).toContainElement(colors);
-      await expect(colors.closest('[inert]')).not.toBeNull();
-      await expect(closedStyle.animationDuration).toBe('0.15s');
-      await expect(closedStyle.animationTimingFunction).toBe('ease');
-    });
+    await expect(dialog).toHaveAttribute('data-state', 'closed');
+    await expect(style.animationDuration).toBe('0.15s');
+    await expect(style.animationTimingFunction).toBe('ease');
+    const exit = await sampleMotion(positions);
+    exit.finish();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
   },
 };
 

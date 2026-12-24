@@ -14,7 +14,14 @@ if (!['chromium', 'firefox', 'webkit', 'safari'].includes(browserName)) {
 const isSafari = browserName === 'safari';
 const browserProvider = isSafari
   ? (await import('@vitest/browser-webdriverio')).webdriverio()
-  : playwright();
+  : playwright({
+      // Firefox can keep a stale MSW service worker across Vitest preview frames.
+      // Use MSW's per-frame fetch/XHR fallback so each file owns its handlers.
+      launchOptions:
+        browserName === 'firefox'
+          ? { firefoxUserPrefs: { 'dom.serviceWorkers.enabled': false } }
+          : undefined,
+    });
 const storyTags = (process.env.VITEST_STORY_TAG ?? 'integration').split(',');
 const excludedStoryTags = (process.env.VITEST_STORY_EXCLUDE_TAG ?? '').split(',').filter(Boolean);
 const discoveryOnly = process.env.VITEST_STORY_DISCOVERY === '1';
@@ -87,6 +94,10 @@ export default defineConfig({
           browser: {
             enabled: !discoveryOnly,
             provider: browserProvider,
+            commands: {
+              setReducedMotion: ({ page }, reducedMotion: 'reduce' | 'no-preference' | null) =>
+                page.emulateMedia({ reducedMotion }),
+            },
             // SafariDriver controls the installed Safari application and does not
             // provide a headless mode. CI browsers remain headless Playwright.
             headless: !isSafari,

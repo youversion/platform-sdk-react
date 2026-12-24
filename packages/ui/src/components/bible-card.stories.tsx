@@ -1,3 +1,4 @@
+import { checkMotionPreferences } from '../test/storybook-motion';
 import i18n from '@/i18n';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { within, expect, fn, userEvent, waitFor } from 'storybook/test';
@@ -528,7 +529,26 @@ export const LoadingReservesTypicalHeight: Story = {
       }),
     );
 
-    releaseTypicalPassage();
+    const loader = cards[0]!.content.querySelector('div[role="status"] svg');
+    if (!loader) throw new globalThis.Error('Missing passage loader');
+    try {
+      await checkMotionPreferences(async (reduced) => {
+        await expect(loader).toBeVisible();
+        const animations = loader.getAnimations();
+        if (reduced) {
+          await expect(animations).toHaveLength(0);
+        } else {
+          const [spin] = animations;
+          await expect(spin?.playState).toBe('running');
+          await expect(spin?.effect?.getTiming().iterations).toBe(Infinity);
+          const initial = getComputedStyle(loader).transform;
+          await waitFor(() => expect(getComputedStyle(loader).transform).not.toBe(initial));
+        }
+      });
+    } finally {
+      releaseTypicalPassage();
+    }
+    await waitFor(() => expect(loader).not.toBeInTheDocument());
 
     for (const card of cards) {
       await within(card.content).findByText(/renew their strength/i);

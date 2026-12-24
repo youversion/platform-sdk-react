@@ -256,46 +256,42 @@ describe('BibleVersionPicker', () => {
     expect(onVersionPickerPress).toHaveBeenCalledWith({ versionId: 111, languageId: 'es' });
   });
 
+  it('shows the version-list spinner even with recent versions while versions load', async () => {
+    resetPickerTestEnvironment();
+    vi.spyOn(window.localStorage, 'getItem').mockImplementation((key) =>
+      key === RECENT_VERSIONS_KEY
+        ? JSON.stringify([{ id: 1588, title: 'Amplified Bible', localized_abbreviation: 'AMP' }])
+        : null,
+    );
+    renderPicker({ versionsLoading: true, filteredVersions: [] });
+    await openPicker();
+
+    await waitFor(() => {
+      const recentList = screen.getByTestId('recent-version-list');
+      expect(within(recentList).getByText('Amplified Bible')).toBeInTheDocument();
+      expect(within(screen.getByRole('dialog')).getByRole('status')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByText('No versions found')).toBeNull();
+  });
+
+  it('shows the empty state without a spinner once the version list finishes loading', async () => {
+    resetPickerTestEnvironment();
+    renderPicker({ versionsLoading: false, filteredVersions: [] });
+    await openPicker();
+
+    await waitFor(() => {
+      expect(screen.getByText('No versions found')).toBeInTheDocument();
+    });
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).queryByRole('status')).not.toBeInTheDocument();
+  });
+
   // Untouched cases keep suite-wide resets; new/edited workflows below use explicit setup only.
   describe('legacy', () => {
     beforeEach(() => {
       resetPickerTestEnvironment();
-    });
-
-    describe('loading state', () => {
-      it('shows the version-list spinner even with recent versions while versions load', async () => {
-        vi.spyOn(window.localStorage, 'getItem').mockImplementation((key) =>
-          key === RECENT_VERSIONS_KEY
-            ? JSON.stringify([
-                { id: 1588, title: 'Amplified Bible', localized_abbreviation: 'AMP' },
-              ])
-            : null,
-        );
-        renderPicker({ versionsLoading: true, filteredVersions: [] });
-        await openPicker();
-
-        await waitFor(() => {
-          const recentList = screen.getByTestId('recent-version-list');
-          expect(within(recentList).getByText('Amplified Bible')).toBeInTheDocument();
-          expect(within(screen.getByRole('dialog')).getByRole('status')).toBeInTheDocument();
-        });
-
-        expect(screen.queryByText('No versions found')).toBeNull();
-      });
-    });
-
-    describe('empty state', () => {
-      it('should show "No versions found" when not loading and results are empty', async () => {
-        renderPicker({ versionsLoading: false, filteredVersions: [] });
-        await openPicker();
-
-        await waitFor(() => {
-          expect(screen.getByText('No versions found')).toBeInTheDocument();
-        });
-
-        const dialog = screen.getByRole('dialog');
-        expect(within(dialog).queryByRole('status')).not.toBeInTheDocument();
-      });
     });
 
     describe('abbreviation tile', () => {
