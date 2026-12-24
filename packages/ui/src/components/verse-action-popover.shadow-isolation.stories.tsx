@@ -201,10 +201,11 @@ export const StandaloneSwatchUnderHostReset: Story = {
       await Promise.all(popover.getAnimations().map((animation) => animation.finished));
       const restingWidth = swatch.getBoundingClientRect().width;
       await pointer.hover(swatch);
-      await Promise.all(swatch.getAnimations().map((animation) => animation.finished));
-      const hovered = swatch.getBoundingClientRect();
-      await expect(hovered.width).toBeGreaterThan(restingWidth);
-      await expect(hovered.left).toBeGreaterThanOrEqual(row.getBoundingClientRect().left);
+      await waitFor(async () => {
+        const hovered = swatch.getBoundingClientRect();
+        await expect(hovered.width).toBeCloseTo(restingWidth * 1.1, 1);
+        await expect(hovered.left).toBeGreaterThanOrEqual(row.getBoundingClientRect().left);
+      });
     }
   },
 };
