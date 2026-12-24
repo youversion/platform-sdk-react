@@ -26,23 +26,27 @@ import { useBibleReaderHighlights } from './use-bible-reader-highlights';
 
 let signedIn = false;
 
-function Providers({ children }: { children: ReactNode }) {
-  return (
-    <YouVersionContext.Provider value={{ appKey: 'test-app-key', apiHost: 'api.example.com' }}>
-      <YouVersionAuthContext.Provider
-        value={{
-          userInfo: signedIn ? mockUserInfo : null,
-          setUserInfo: vi.fn(),
-          isLoading: false,
-          error: null,
-          redirectUri: 'https://host.example/callback',
-        }}
-      >
-        <TestQueryClientProvider>{children}</TestQueryClientProvider>
-      </YouVersionAuthContext.Provider>
-    </YouVersionContext.Provider>
-  );
+function createProviders(isSignedIn: () => boolean) {
+  return function Providers({ children }: { children: ReactNode }) {
+    return (
+      <YouVersionContext.Provider value={{ appKey: 'test-app-key', apiHost: 'api.example.com' }}>
+        <YouVersionAuthContext.Provider
+          value={{
+            userInfo: isSignedIn() ? mockUserInfo : null,
+            setUserInfo: vi.fn(),
+            isLoading: false,
+            error: null,
+            redirectUri: 'https://host.example/callback',
+          }}
+        >
+          <TestQueryClientProvider>{children}</TestQueryClientProvider>
+        </YouVersionAuthContext.Provider>
+      </YouVersionContext.Provider>
+    );
+  };
 }
+
+const Providers = createProviders(() => signedIn);
 
 const options = { versionId: 111, book: 'JHN', chapter: '3' };
 
@@ -456,7 +460,6 @@ it.each([
 ])(
   'with authentication disabled, a $status stops queued writes without prompting',
   async ({ status, keepsGrant }) => {
-    signedIn = true;
     YouVersionPlatformConfiguration.saveGrantedPermissions(['highlights']);
     vi.spyOn(console, 'error').mockImplementation(vi.fn());
     const getHighlights = vi
@@ -468,7 +471,7 @@ it.each([
       .mockImplementation(() => new Promise((_, reject) => (deny = reject)));
     const { result } = renderHook(
       () => useBibleReaderHighlights({ ...options, authenticationEnabled: false }),
-      { wrapper: Providers },
+      { wrapper: createProviders(() => true) },
     );
 
     act(() => {
@@ -517,9 +520,11 @@ it('with authentication disabled, records a consent return without replaying the
   const createHighlight = vi
     .spyOn(HighlightsClient.prototype, 'createHighlight')
     .mockResolvedValue({ version_id: 111, passage_id: 'JHN.3.16', color: 'ffec5b' });
+  let accountSignedIn = false;
+  const wrapper = createProviders(() => accountSignedIn);
   const mountDisabled = () =>
     renderHook(() => useBibleReaderHighlights({ ...options, authenticationEnabled: false }), {
-      wrapper: Providers,
+      wrapper,
     });
   const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
 
@@ -527,7 +532,7 @@ it('with authentication disabled, records a consent return without replaying the
   act(() => {
     expect(first.result.current.apply('ffec5b', [17])).toBe('noop');
   });
-  signedIn = true;
+  accountSignedIn = true;
   first.rerender();
   await settle();
   expect(YouVersionPlatformConfiguration.hasPermission('highlights')).toBe(true);
