@@ -1748,6 +1748,67 @@ export const WithoutAuth: Story = {
 };
 
 /**
+ * A signed-out Reader inside an auth-enabled provider, as a child-directed app would embed it.
+ */
+export const ReaderAuthenticationDisabled: Story = {
+  tags: ['integration'],
+  args: {
+    defaultVersionId: 111,
+    defaultBook: 'JHN',
+    defaultChapter: '1',
+    authenticationEnabled: false,
+  },
+  render: (args) => (
+    <div className="yv:h-screen yv:bg-background">
+      <BibleReader.Root {...args}>
+        <BibleReader.Content />
+        <BibleReader.Toolbar />
+      </BibleReader.Root>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const { root, reader } = await getReaderStory(canvasElement);
+    const settings = await reader.findByRole('button', { name: /settings/i });
+    const controls = settings.closest<HTMLElement>('section')?.firstElementChild;
+    if (!controls) throw new Error('reader toolbar controls not rendered');
+    const verse = await waitFor(() => {
+      const element = root.querySelector<HTMLElement>('.yv-v[v="1"]');
+      if (!element) throw new Error('reader verse not rendered');
+      return element;
+    });
+    await expect(reader.queryByTestId('user-menu-trigger')).toBeNull();
+
+    const browser = __YV_STORYBOOK_VITEST__ ? await import('vitest/browser') : undefined;
+    const page = browser?.server.provider === 'playwright' ? browser.page : undefined;
+    const { innerWidth, innerHeight } = window;
+    try {
+      for (const width of [390, 1280]) {
+        await page?.viewport(width, 800);
+        // Without the account menu, the remaining controls still fill the row.
+        await waitFor(async () => {
+          const row = controls.getBoundingClientRect();
+          const items = Array.from(controls.children, (item) => item.getBoundingClientRect());
+          await expect(Math.abs(items[0]!.left - row.left)).toBeLessThan(1);
+          await expect(Math.abs(items.at(-1)!.right - row.right)).toBeLessThan(1);
+          await expect(row.right).toBeLessThanOrEqual(window.innerWidth);
+        });
+      }
+    } finally {
+      await page?.viewport(innerWidth, innerHeight);
+    }
+
+    await userEvent.click(verse);
+    const overlay = await getReaderOverlay(root);
+    const actions = within(await overlay.findByRole('dialog', { name: 'Verse actions' }));
+    await expect(actions.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Copy',
+      'Share',
+    ]);
+    await expect(overlay.queryByRole('button', { name: 'Yes Please' })).toBeNull();
+  },
+};
+
+/**
  * Tests that the Bible version button in the toolbar shows a loading spinner
  * initially and then transitions to showing the version abbreviation once loaded.
  */

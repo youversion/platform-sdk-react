@@ -1304,6 +1304,74 @@ it('keeps existing highlight and note grants usable without Reader authenticatio
   expect(await screen.findByRole('textbox')).toBeVisible();
 });
 
+it.each([true, false])(
+  'after sign-in returns, only an auth-enabled Reader reopens a pending note (authenticationEnabled=%s)',
+  async (authenticationEnabled) => {
+    const signIn = vi
+      .spyOn(YouVersionAPIUsers, 'signIn')
+      .mockImplementation((_url, _scopes, _permissions, beforeRedirect) => {
+        beforeRedirect?.('note-state');
+        return Promise.resolve();
+      });
+    const read = vi
+      .spyOn(NotesClient.prototype, 'getNotes')
+      .mockResolvedValue({ data: [], next_page_token: null });
+    onTestFinished(() => {
+      signIn.mockRestore();
+      read.mockRestore();
+      YouVersionPlatformConfiguration.clearAuthTokens();
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    const tree = (props: Partial<BibleReaderRootProps>, returned: boolean) => (
+      <YouVersionContext.Provider
+        value={{ appKey: 'test', authEnabled: true, hookOverrides: defaultOverrides() }}
+      >
+        <YouVersionAuthContext.Provider
+          value={{
+            userInfo: returned ? mockUserInfo : null,
+            setUserInfo: vi.fn(),
+            isLoading: false,
+            error: null,
+            isHostControlled: false,
+            redirectUri: 'https://host.example/callback',
+            oauthCallbackState: returned ? 'note-state' : null,
+          }}
+        >
+          <TestQueryClientProvider>
+            <ReuseShadowBoundary>{readerJsx(props)}</ReuseShadowBoundary>
+          </TestQueryClientProvider>
+        </YouVersionAuthContext.Provider>
+      </YouVersionContext.Provider>
+    );
+
+    // A Reader with sign-in enabled leaves a note pending for the redirect.
+    const before = render(tree({}, false));
+    selectVerse(before.container, 1);
+    fireEvent.click(await screen.findByRole('button', { name: /^save$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^yes please$/i }));
+    await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
+    before.unmount();
+    before.container.remove();
+
+    // The page reloads signed in, with permission to write notes.
+    YouVersionPlatformConfiguration.saveUserInfo({ id: 'user-1' });
+    YouVersionPlatformConfiguration.saveAuthData('notes-token', 'refresh', null, {
+      userId: 'user-1',
+      scope: 'profile read_notes write_notes',
+    });
+    const after = render(tree({ authenticationEnabled }, true));
+    if (authenticationEnabled) {
+      expect(await screen.findByRole('textbox')).toBeVisible();
+      return;
+    }
+    // Save works, so the note stayed closed by choice rather than for lack of access.
+    selectVerse(after.container, 2);
+    expect(await screen.findByRole('button', { name: /^save$/i })).toBeVisible();
+    expect(screen.queryByRole('textbox', { hidden: true })).toBeNull();
+  },
+);
+
 it('keeps host-controlled highlights available without Reader authentication', async () => {
   const onHighlightApply = vi.fn();
   const { container } = renderReader({
