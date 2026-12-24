@@ -200,10 +200,13 @@ export const StandaloneSwatchUnderHostReset: Story = {
       const row = within(popover).getByRole('group', { name: 'Highlight colors' });
       await Promise.all(popover.getAnimations().map((animation) => animation.finished));
       const restingWidth = swatch.getBoundingClientRect().width;
+      const shouldGrow = window.matchMedia(
+        '(hover: hover) and (prefers-reduced-motion: no-preference)',
+      ).matches;
       await pointer.hover(swatch);
       await waitFor(async () => {
         const hovered = swatch.getBoundingClientRect();
-        await expect(hovered.width).toBeCloseTo(restingWidth * 1.1, 1);
+        await expect(hovered.width).toBeCloseTo(shouldGrow ? restingWidth * 1.1 : restingWidth, 1);
         await expect(hovered.left).toBeGreaterThanOrEqual(row.getBoundingClientRect().left);
       });
     }
