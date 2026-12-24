@@ -576,9 +576,6 @@ describe('VerseActionPopover', () => {
       const swatchRow = screen.getByRole('group', { name: 'Highlight colors' });
       expect(swatchRow.className).toContain('yv:overflow-x-auto');
       expect(swatchRow.className).toContain('yv:scrollbar-hide');
-      // `min-w-0` is what lets the flex child shrink so overflow-x engages
-      // instead of the pill just growing wider.
-      expect(swatchRow.className).toContain('yv:min-w-0');
     });
 
     it('keeps swatches from squishing when the row is capped', () => {

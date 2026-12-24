@@ -1212,6 +1212,44 @@ export const RtlActionOverflow: Story = {
   },
 };
 
+export const NarrowLocalizedActions: Story = {
+  tags: ['integration'],
+  parameters: { locale: 'ru' },
+  render: () => (
+    <VerseActionPopover
+      open
+      onOpenChange={fn()}
+      activeHighlights={new Set()}
+      onHighlight={fn()}
+      onClearHighlight={fn()}
+      onSave={fn()}
+      onCopy={fn()}
+      onShare={fn()}
+    />
+  ),
+  play: async () => {
+    const dialog = await screen.findByRole('dialog');
+    // A 320px viewport leaves 296px after Radix's collision padding.
+    dialog.style.width = '296px';
+    const colors = within(dialog).getByRole('group');
+    const [first] = within(colors).getAllByRole('button');
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+    const row = colors.getBoundingClientRect();
+    const swatch = first!.getBoundingClientRect();
+    await expect(swatch.left).toBeGreaterThanOrEqual(row.left);
+    await expect(swatch.right).toBeLessThanOrEqual(row.right);
+    const actions = within(dialog)
+      .getAllByRole('button')
+      .filter((button) => !colors.contains(button));
+    await expect(actions).toHaveLength(3);
+    for (const action of actions) {
+      const bounds = action.getBoundingClientRect();
+      await expect(bounds.left).toBeGreaterThanOrEqual(dialog.getBoundingClientRect().left);
+      await expect(bounds.right).toBeLessThanOrEqual(dialog.getBoundingClientRect().right);
+    }
+  },
+};
+
 function EnterExitProbe() {
   const [open, setOpen] = useState(true);
   return (
