@@ -604,6 +604,8 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                 'yv:data-[state=closed]:zoom-out-95 yv:data-[state=open]:zoom-in-95',
                 'yv:data-[side=bottom]:slide-in-from-top-2',
                 'yv:data-[side=top]:slide-in-from-bottom-2',
+                'yv:motion-reduce:[--tw-enter-scale:1]! yv:motion-reduce:[--tw-exit-scale:1]!',
+                'yv:motion-reduce:[--tw-enter-translate-y:0]!',
               )}
               style={open ? popoverMotionStyle : undefined}
             >
