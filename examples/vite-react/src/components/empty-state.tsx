@@ -1,5 +1,6 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { CircleAlert, RotateCw, WifiOff } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 const pill =
   'flex h-10 items-center gap-2 rounded-full px-5 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&_svg]:size-4';
@@ -27,7 +28,10 @@ export function EmptyState({
   return (
     <div
       role={role}
-      className={`flex flex-col items-center justify-center gap-5 px-6 py-12 text-center ${className}`}
+      className={cn(
+        'flex flex-col items-center justify-center gap-5 px-6 py-12 text-center',
+        className,
+      )}
     >
       <span className="grid size-16 place-items-center rounded-full bg-muted text-muted-foreground [&_svg]:size-7">
         {icon}

@@ -68,7 +68,7 @@ export function NavigationDemoPage({
   onReadInBible: (command: ReaderCommand) => void;
 }) {
   return (
-    <div className="flex max-w-[45rem] flex-col gap-5">
+    <div className="flex max-w-180 flex-col gap-5">
       <ul className="rounded-2xl border p-2">
         {presets.map((preset) => (
           <li key={`${preset.command.passageId}-${preset.command.kind}`}>

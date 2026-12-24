@@ -54,19 +54,6 @@ function updateTouchPress(event: PointerEvent<HTMLDivElement>) {
   control?.toggleAttribute('data-yv-touch-pressed', event.type === 'pointerdown');
 }
 
-function EmptySavedNotes({ status }: { status: 'loading' | 'unavailable' }) {
-  const { t } = useTranslation(undefined, { i18n });
-  return status === 'loading' ? (
-    <p role="status" className="yv:text-sm">
-      {t('loadingEllipsis')}
-    </p>
-  ) : (
-    <p role="alert" className="yv:text-sm yv:text-destructive-label">
-      {t('generic.requestErrorBody')}
-    </p>
-  );
-}
-
 function NotesDialogHeader({
   dialog,
   referenceId,
@@ -91,7 +78,7 @@ function NotesDialogHeader({
       t('notesSave')
     );
   const reference = view === 'create' && (
-    <p id={referenceId} className="yv:text-[13px] yv:font-medium yv:text-muted-foreground">
+    <p id={referenceId} className="yv:text-caption yv:font-medium yv:text-muted-foreground">
       <bdi dir="auto">{dialog.draft.selection.reference}</bdi>
     </p>
   );
@@ -163,6 +150,7 @@ export function BibleReaderNotesDialog({
   bookName,
   controlledColors,
 }: NotesDialogProps): ReactElement {
+  const { t } = useTranslation(undefined, { i18n });
   const referenceId = useId();
 
   const [animateEdit, setAnimateEdit] = useState(false);
@@ -289,7 +277,14 @@ export function BibleReaderNotesDialog({
             />
           </div>
         )}
-        {emptyListStatus && <EmptySavedNotes status={emptyListStatus} />}
+        <p role="status" className="yv:text-sm yv:empty:sr-only">
+          {emptyListStatus === 'loading' && t('loadingEllipsis')}
+        </p>
+        {emptyListStatus === 'unavailable' && (
+          <p role="alert" className="yv:text-sm yv:text-destructive-label">
+            {t('generic.requestErrorBody')}
+          </p>
+        )}
         {view !== 'edit' && savedNotes.length > 0 && (
           <div
             hidden={!!confirmation}

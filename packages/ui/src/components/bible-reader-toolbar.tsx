@@ -92,7 +92,7 @@ function UserMenu() {
       <PopoverContent
         aria-label={auth.isAuthenticated ? t('signOut') : t('signIn')}
         theme={yvContext?.theme}
-        className="yv:w-fit! yv:rounded-full"
+        className="yv:w-fit yv:rounded-full"
         sideOffset={16}
         showHeader={false}
       >
@@ -404,8 +404,8 @@ export function Toolbar({
           </Button>
         ) : (
           <Popover>
-            <PopoverTrigger asChild aria-label={t('settingsAriaLabel')}>
-              <Button size="sm" variant="secondary">
+            <PopoverTrigger asChild>
+              <Button size="sm" variant="secondary" aria-label={t('settingsAriaLabel')}>
                 <GearIcon className="yv:text-foreground" />
               </Button>
             </PopoverTrigger>

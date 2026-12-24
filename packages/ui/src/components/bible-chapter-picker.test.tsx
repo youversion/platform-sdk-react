@@ -1,8 +1,6 @@
 /**
  * @vitest-environment jsdom
  */
-// We stub ResizeObserver for jsdom (used by Radix/@floating-ui). The stub methods are intentionally no-ops.
-/* eslint-disable @typescript-eslint/no-empty-function */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { useEffect, useState, type ReactElement } from 'react';
@@ -408,7 +406,7 @@ describe('BibleChapterPicker.Content onSelect', () => {
       </BibleChapterPicker.Root>,
     );
 
-    const introButton = screen.getByTestId('intro-chapter-button');
+    const introButton = screen.getByRole('button', { name: 'Intro' });
     await user.click(introButton);
 
     expect(onSelect).toHaveBeenCalledTimes(1);

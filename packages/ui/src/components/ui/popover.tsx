@@ -156,7 +156,7 @@ function PopoverContent({
                 {heading}
               </h2>
               {headingDescription ? (
-                <p className="yv:text-[10px]! yv:font-medium! yv:leading-4 yv:text-muted-foreground">
+                <p className="yv:text-micro yv:font-medium yv:leading-4 yv:text-muted-foreground">
                   {headingDescription}
                 </p>
               ) : null}
@@ -167,7 +167,7 @@ function PopoverContent({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className={cn('yv:w-6 yv:h-6 yv:text-muted-foreground', closeButtonClassName)}
+                  className={cn('yv:size-6 yv:text-muted-foreground', closeButtonClassName)}
                 >
                   <XIcon className="yv:size-5" />
                   <span className="yv:sr-only">{t('close')}</span>

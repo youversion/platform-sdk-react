@@ -55,7 +55,7 @@ export const SignInDialog: FC<SignInDialogProps> = ({
           <YouVersionPlatformLogo
             theme={theme}
             aria-label={t('youVersionPlatformLogoAriaLabel')}
-            className="yv:h-4 yv:w-[11.875rem]"
+            className="yv:h-4 yv:w-47.5"
           />
         </div>
 

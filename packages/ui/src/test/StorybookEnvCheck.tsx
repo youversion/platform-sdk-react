@@ -19,7 +19,7 @@ export function StorybookEnvCheck({
   if (missingVars.length > 0) {
     return (
       <div className="p-8 max-w-2xl mx-auto space-y-4">
-        <div className="border-l-4 border-yellow-500 bg-yellow-50 dark:bg-yellow-900/20 p-4">
+        <div className="border-s-4 border-yellow-500 bg-yellow-50 dark:bg-yellow-900/20 p-4">
           <h2 className="text-lg font-semibold text-yellow-800 dark:text-yellow-200 mb-2">
             Missing Environment Variables
           </h2>

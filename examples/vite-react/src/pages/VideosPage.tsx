@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { cn } from '@/lib/utils';
 import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { BookOpen, ChevronLeft, CircleHelp, Play, Share2, SquarePlay } from 'lucide-react';
 import { parseUsfmReference, type ContentLibraryVideo } from '@youversion/platform-react-ui';
@@ -144,7 +145,7 @@ function Collections({ catalog }: { catalog: VideoCatalog }) {
                   />
                 </a>
                 <div className="flex flex-col items-start gap-3">
-                  <p className="text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
+                  <p className="text-label font-bold tracking-widest text-muted-foreground uppercase">
                     Featured collection
                   </p>
                   <h2 id="featured-collection" className="text-3xl font-bold tracking-tight">
@@ -211,6 +212,9 @@ function CollectionDetail({ catalog, playlistId }: { catalog: VideoCatalog; play
       <BackLink href={formatHash({ destination: 'content', view: { kind: 'videos' } })}>
         Videos
       </BackLink>
+      <span role="status" className="sr-only">
+        {partial && 'Loading videos'}
+      </span>
       <LoadState
         state={state}
         retry={retry}
@@ -314,11 +318,7 @@ function CollectionDetail({ catalog, playlistId }: { catalog: VideoCatalog; play
                   Videos
                 </h2>
                 {partial ? (
-                  <div
-                    role="status"
-                    aria-label="Loading videos"
-                    className="skeleton-in grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4"
-                  >
+                  <div className="skeleton-in grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
                     {Array.from({ length: 4 }, (_, index) => (
                       <div key={index} className="flex flex-col gap-2">
                         <Bone className="aspect-video w-full" />
@@ -664,7 +664,10 @@ export function Thumbnail({
       ) : null}
       <div
         style={sharedName === undefined ? undefined : { viewTransitionName: sharedName }}
-        className={`relative aspect-video overflow-hidden rounded-xl bg-muted ${sharedName === undefined ? '' : 'shared-art'}`}
+        className={cn(
+          'relative aspect-video overflow-hidden rounded-xl bg-muted',
+          sharedName !== undefined && 'shared-art',
+        )}
       >
         {video?.thumbnail?.url ? (
           <img
@@ -681,7 +684,7 @@ export function Thumbnail({
           </span>
         ) : null}
         {duration ? (
-          <span className="absolute end-2 bottom-2 rounded-full bg-black/80 px-2 py-0.5 text-[11px] text-white">
+          <span className="absolute end-2 bottom-2 rounded-full bg-black/80 px-2 py-0.5 text-label text-white">
             {duration}
           </span>
         ) : null}
@@ -721,7 +724,7 @@ function ShareButton({ title, url }: { title: string; url: string | null }) {
         <Share2 aria-hidden="true" />
         <span className="grid">
           {Object.entries(shareLabels).map(([key, label]) => (
-            <span key={key} className={`[grid-area:1/1] ${key === result ? '' : 'invisible'}`}>
+            <span key={key} className={cn('[grid-area:1/1]', key !== result && 'invisible')}>
               {label}
             </span>
           ))}
@@ -737,7 +740,7 @@ function ShareButton({ title, url }: { title: string; url: string | null }) {
 function BackLink({ href, children }: { href: string; children: string }) {
   return (
     <a href={href} className="inline-flex items-center gap-1 self-start text-sm hover:underline">
-      <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden="true" />
+      <ChevronLeft className="size-4 rtl:rotate-180 shrink-0" aria-hidden="true" />
       {children}
     </a>
   );

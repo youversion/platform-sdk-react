@@ -4,8 +4,6 @@
 // Controlled-mode (YPE-3705) tests for BibleReader highlights: pure projection
 // from the `highlights` prop, provable inertness (no highlight network or
 // localStorage traffic), intent events, and mode latching.
-// We stub ResizeObserver for jsdom (used by Radix/@floating-ui). The stub methods are intentionally no-ops.
-/* eslint-disable @typescript-eslint/no-empty-function */
 import {
   describe,
   it,
@@ -1719,6 +1717,8 @@ it('keeps failed clipboard actions retryable and clears feedback on navigation',
   });
   const onVerseSelect = verseSelectSpy();
   const { container, rerender } = renderReader({ highlights: [], onVerseSelect, chapter: '1' });
+  const feedback = container.querySelector('[data-slot="reader-feedback"]');
+  expect(feedback).toHaveRole('status');
 
   for (const action of ['Copy', 'Share']) {
     selectVerse(container, 1);
@@ -1735,14 +1735,14 @@ it('keeps failed clipboard actions retryable and clears feedback on navigation',
     expect(writes.at(-1)).toBe('“In the beginning was the Word.”\n\nJohn 1:1 NIV');
     expect(onVerseSelect).not.toHaveBeenCalled();
     expect(getVerseEl(container, 1)).toHaveClass('yv-v-selected');
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(en.unableToShare));
-    expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite');
-    expect(screen.getByRole('status')).toBeVisible();
+    await waitFor(() => expect(feedback).toHaveTextContent(en.unableToShare));
+    expect(feedback).toHaveAttribute('aria-live', 'polite');
+    expect(feedback).toBeVisible();
     expect(screen.getByRole('button', { name: /^copy$/i })).toBeVisible();
     expect(screen.getByRole('button', { name: /^share$/i })).toBeVisible();
 
     rerender(wrapReader({ highlights: [], onVerseSelect, chapter: '2' }));
-    await waitFor(() => expect(screen.getByRole('status')).toBeEmptyDOMElement());
+    await waitFor(() => expect(feedback).toBeEmptyDOMElement());
     rerender(wrapReader({ highlights: [], onVerseSelect, chapter: '1' }));
   }
 });
@@ -1770,10 +1770,11 @@ it.each([
     share: undefined,
   });
   const { container, rerender } = renderReader({ highlights: [], chapter: '1' });
+  const feedback = container.querySelector('[data-slot="reader-feedback"]');
   selectVerse(container, 1);
   fireEvent.click(await screen.findByRole('button', { name: /^copy$/i }));
   expect(writes).toHaveLength(1);
-  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  expect(feedback).toBeEmptyDOMElement();
 
   if (scenario === 'navigation') {
     rerender(wrapReader({ highlights: [], chapter: '2' }));
@@ -1793,9 +1794,9 @@ it.each([
     });
   }
   if (scenario === 'newer failure') {
-    expect(screen.getByRole('status')).toHaveTextContent(en.unableToShare);
+    expect(feedback).toHaveTextContent(en.unableToShare);
   } else {
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(feedback).toBeEmptyDOMElement();
   }
   if (scenario === 'new selection' || scenario === 'reselected same verse') {
     expect(getVerseEl(container, 1)).toHaveClass('yv-v-selected');
@@ -1807,9 +1808,9 @@ it.each([
     else writes[0]!.reject(new Error('Permission denied'));
   });
   if (scenario === 'newer failure') {
-    expect(screen.getByRole('status')).toHaveTextContent(en.unableToShare);
+    expect(feedback).toHaveTextContent(en.unableToShare);
   } else {
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(feedback).toBeEmptyDOMElement();
   }
   if (scenario === 'new selection' || scenario === 'reselected same verse') {
     expect(getVerseEl(container, 1)).toHaveClass('yv-v-selected');
@@ -1840,13 +1841,14 @@ it('keeps native Share cancellation retryable and falls back to copying other fa
   };
   vi.stubGlobal('navigator', browser);
   const { container } = renderReader({ highlights: [] });
+  const feedback = container.querySelector('[data-slot="reader-feedback"]');
   selectVerse(container, 1);
   fireEvent.click(await screen.findByRole('button', { name: /^share$/i }));
   await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
   expect(writes).toHaveLength(0);
   expect(getVerseEl(container, 1)).toHaveClass('yv-v-selected');
   expect(screen.getByRole('button', { name: /^share$/i })).toBeVisible();
-  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  expect(feedback).toBeEmptyDOMElement();
 
   shareError = new DOMException('Not permitted', 'NotAllowedError');
   fireEvent.click(screen.getByRole('button', { name: /^share$/i }));
@@ -1854,12 +1856,12 @@ it('keeps native Share cancellation retryable and falls back to copying other fa
   expect(writes[0]).toBe('“In the beginning was the Word.”\n\nJohn 1:1 NIV');
   await waitFor(() => expectVerseMenuAbsent());
   expect(getVerseEl(container, 1)).not.toHaveClass('yv-v-selected');
-  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  expect(feedback).toBeEmptyDOMElement();
 
   vi.stubGlobal('navigator', { ...browser, clipboard: undefined });
   selectVerse(container, 1);
   fireEvent.click(await screen.findByRole('button', { name: /^share$/i }));
-  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(en.unableToShare));
+  await waitFor(() => expect(feedback).toHaveTextContent(en.unableToShare));
   expect(screen.getByRole('button', { name: /^copy$/i })).toBeVisible();
   expect(getVerseEl(container, 1)).toHaveClass('yv-v-selected');
 
@@ -1867,7 +1869,7 @@ it('keeps native Share cancellation retryable and falls back to copying other fa
   fireEvent.click(screen.getByRole('button', { name: /^copy$/i }));
   await waitFor(() => expectVerseMenuAbsent());
   expect(getVerseEl(container, 1)).not.toHaveClass('yv-v-selected');
-  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  expect(feedback).toBeEmptyDOMElement();
   expect(writes).toHaveLength(2);
 
   shareError = null;
@@ -1875,7 +1877,7 @@ it('keeps native Share cancellation retryable and falls back to copying other fa
   fireEvent.click(await screen.findByRole('button', { name: /^share$/i }));
   await waitFor(() => expectVerseMenuAbsent());
   expect(getVerseEl(container, 1)).not.toHaveClass('yv-v-selected');
-  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  expect(feedback).toBeEmptyDOMElement();
   expect(writes).toHaveLength(2);
 });
 it.each([

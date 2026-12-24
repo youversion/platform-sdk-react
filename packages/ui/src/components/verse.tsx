@@ -36,13 +36,15 @@ import { useHighlightsControlledLatch, warnOnce } from '@/lib/use-highlights-con
 import { highlightFillColorMix, highlightMixP } from '@/lib/highlight-colors';
 import { useScriptureHighlightPaint } from '@/lib/use-scripture-highlight-paint';
 import { useInterfaceDirection } from '@/lib/direction';
-import { useHydrationSafeScriptureDirection } from '@/lib/scripture-direction';
+import {
+  useHydrationSafeScriptureDirection,
+  type ResolvedScriptureDirection,
+} from '@/lib/scripture-direction';
 import { ReuseShadowBoundary, ShadowIsolationBoundary } from '@/lib/shadow-isolation';
 import { isElementFromOwnerDocument } from '@/lib/shadow-root-host';
 import { getIndicatorVerse, useBibleNoteIndicators } from './use-bible-note-indicators';
 
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
-type ResolvedScriptureDirection = TextDirection | 'auto';
 
 function getFootnoteMarker(index: number): string {
   const base = LETTERS.length;
@@ -340,7 +342,7 @@ function VerseUnavailableMessage({ message }: { message: string }): React.ReactE
       className="yv:flex yv:items-center yv:justify-center yv:gap-2.5 yv:px-3 yv:py-2.5 yv:text-foreground"
     >
       <ExclamationCircle className="yv:size-5 yv:shrink-0 yv:text-foreground" aria-hidden="true" />
-      <p className="yv:m-0 yv:text-[13px] yv:font-medium yv:leading-tight">{message}</p>
+      <p className="yv:m-0 yv:text-caption yv:font-medium yv:leading-tight">{message}</p>
     </div>
   );
 }

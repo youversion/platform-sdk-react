@@ -62,7 +62,7 @@ function getStoredRecentVersions(): StoredRecentVersion[] {
 }
 
 const withLayout = (Story: React.ComponentType) => (
-  <div data-yv-sdk className="yv:h-screen yv:flex yv:justify-center yv:items-end yv:p-12">
+  <div data-yv-sdk className="yv:h-dvh yv:flex yv:justify-center yv:items-end yv:p-12">
     <Story />
   </div>
 );
@@ -290,7 +290,7 @@ export const WithCustomTrigger: Story = {
   render: (args) => (
     <BibleVersionPicker.Root versionId={args.versionId ?? 111} side={args.side}>
       <BibleVersionPicker.Trigger>
-        <Button size="icon">
+        <Button size="icon" aria-label={i18n.t('changeBibleVersionAriaLabel')}>
           <BookOpenIcon className="yv:w-4 yv:h-4" />
         </Button>
       </BibleVersionPicker.Trigger>
