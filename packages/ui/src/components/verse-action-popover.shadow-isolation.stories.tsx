@@ -195,6 +195,15 @@ export const StandaloneSwatchUnderHostReset: Story = {
         getColorChannels('rgba(18, 18, 18, 0.2)', doc),
       );
     });
+    if (__YV_STORYBOOK_VITEST__) {
+      const { userEvent: pointer } = await import('vitest/browser');
+      const row = within(popover).getByRole('group', { name: 'Highlight colors' });
+      await pointer.hover(swatch);
+      await Promise.all(swatch.getAnimations().map((animation) => animation.finished));
+      await expect(swatch.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+        row.getBoundingClientRect().left,
+      );
+    }
   },
 };
 

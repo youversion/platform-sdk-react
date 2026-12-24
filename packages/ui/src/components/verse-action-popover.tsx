@@ -712,17 +712,13 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                       {isLast && index > 0 && divider}
                       <div
                         ref={view.scrollAllActions ? undefined : setSwatchRow}
-                        // `min-w-0` lets this flex child actually shrink below its
-                        // content size so `overflow-x-auto` engages instead of widening
-                        // the pill. `py-1 -my-1` gives the hover:scale-110 swatches
-                        // vertical breathing room inside the (now-clipping) scroll box
-                        // without shifting the row's resting position. Scrollbar hidden;
-                        // the edge fade signals there's more to scroll.
+                        // Pad all sides of the scroll area so enlarged swatches and
+                        // focus rings fit. Negative margins keep the row in place.
                         className={cn(
                           'yv:flex yv:items-center yv:gap-2',
                           view.scrollAllActions
                             ? 'yv:shrink-0'
-                            : 'yv:min-w-0 yv:overflow-x-auto yv:scrollbar-hide yv:py-1 yv:-my-1',
+                            : 'yv:min-w-0 yv:overflow-x-auto yv:scrollbar-hide yv:p-1 yv:-m-1',
                         )}
                         style={view.scrollAllActions ? undefined : scrollFadeMask(scrollFade)}
                         role="group"
