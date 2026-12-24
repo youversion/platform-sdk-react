@@ -277,7 +277,7 @@ describe('BibleVersionPicker', () => {
         await waitFor(() => {
           const recentList = screen.getByTestId('recent-version-list');
           expect(within(recentList).getByText('Amplified Bible')).toBeInTheDocument();
-          expect(recentList.parentElement?.querySelector('svg.yv\\:animate-spin')).not.toBeNull();
+          expect(within(screen.getByRole('dialog')).getByRole('status')).toBeInTheDocument();
         });
 
         expect(screen.queryByText('No versions found')).toBeNull();
@@ -294,8 +294,7 @@ describe('BibleVersionPicker', () => {
         });
 
         const dialog = screen.getByRole('dialog');
-        const spinners = dialog.querySelectorAll('svg.yv\\:animate-spin');
-        expect(spinners).toHaveLength(0);
+        expect(within(dialog).queryByRole('status')).not.toBeInTheDocument();
       });
     });
 
@@ -668,12 +667,7 @@ describe('BibleVersionPicker', () => {
     expect(
       screen.queryByText("We're sorry, there are no results for this search."),
     ).not.toBeInTheDocument();
-    expect(
-      screen
-        .getByRole('textbox', { name: /search languages/i })
-        .closest('[data-yv-sdk]')
-        ?.querySelector('.yv\\:animate-spin'),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeInTheDocument();
   });
 
   it('clears language search when navigating back to bible versions', async () => {

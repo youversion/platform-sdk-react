@@ -1,15 +1,18 @@
 import type { ComponentProps, ReactElement } from 'react';
+import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
 
 export function LoaderIcon({
   'aria-label': ariaLabel,
+  className,
   ...props
 }: ComponentProps<'svg'>): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
 
   return (
     <svg
+      className={cn('yv:motion-safe:animate-spin', className)}
       role="status"
       aria-label={ariaLabel ?? t('loading')}
       width="24"

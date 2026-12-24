@@ -42,7 +42,7 @@ export function BibleTextPlaceholder({
         </section>
       </div>
       <LoaderIcon
-        className="yv:size-4 yv:animate-spin yv:text-muted-foreground yv:place-self-center yv:[grid-area:1/1]"
+        className="yv:size-4 yv:text-muted-foreground yv:place-self-center yv:[grid-area:1/1]"
         aria-hidden="true"
       />
     </div>
