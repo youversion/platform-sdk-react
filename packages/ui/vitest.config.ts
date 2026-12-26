@@ -14,15 +14,7 @@ if (!['chromium', 'firefox', 'webkit', 'safari'].includes(browserName)) {
 const isSafari = browserName === 'safari';
 const browserProvider = isSafari
   ? (await import('@vitest/browser-webdriverio')).webdriverio()
-  : playwright({
-      // Firefox can keep a stale MSW service worker across Vitest preview frames.
-      // Fresh processes have one file each. Keep MSW's worker there so it can
-      // intercept stylesheet links, which bypass the fetch/XHR fallback.
-      launchOptions:
-        browserName === 'firefox' && process.env.VITEST_STORY_TAG !== 'shadow-fresh-process'
-          ? { firefoxUserPrefs: { 'dom.serviceWorkers.enabled': false } }
-          : undefined,
-    });
+  : playwright();
 const storyTags = (process.env.VITEST_STORY_TAG ?? 'integration').split(',');
 const excludedStoryTags = (process.env.VITEST_STORY_EXCLUDE_TAG ?? '').split(',').filter(Boolean);
 const discoveryOnly = process.env.VITEST_STORY_DISCOVERY === '1';

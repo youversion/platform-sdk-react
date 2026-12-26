@@ -806,6 +806,11 @@ function SignedInPermissionReader(args: BibleReaderRootProps) {
   );
 }
 
+const signedInReaderHandlers = [
+  http.get('*/v1/highlights', () => HttpResponse.json({ data: [], next_page_token: null })),
+  ...globalHandlers,
+];
+
 export const SignedInReaderOverlayOwnership: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser', 'shadow-fresh-process'],
   args: {
@@ -813,14 +818,7 @@ export const SignedInReaderOverlayOwnership: Story = {
     defaultBook: 'JHN',
     defaultChapter: '1',
   },
-  parameters: {
-    msw: {
-      handlers: [
-        http.get('*/v1/highlights', () => HttpResponse.json({ data: [], next_page_token: null })),
-        ...globalHandlers,
-      ],
-    },
-  },
+  parameters: { msw: { handlers: signedInReaderHandlers } },
   render: (args) => <SignedInPermissionReader {...args} />,
   play: async ({ canvasElement }) => {
     await setupAuthenticatedUser();
@@ -1641,6 +1639,7 @@ export const SignOutFlow: Story = {
 
 export const AuthenticatedWithAvatar: Story = {
   tags: ['integration'],
+  parameters: { msw: { handlers: signedInReaderHandlers } },
   args: {
     defaultVersionId: 111,
     book: 'JHN',
@@ -1677,6 +1676,8 @@ export const AuthenticatedWithAvatar: Story = {
       const avatar = userMenuTrigger.querySelector('img');
       await expect(avatar).toBeInTheDocument();
       await expect(avatar?.getAttribute('src')).toContain('notion-avatar.app/image/avatar-1.jpg');
+      // The MSW avatar is a 200px SVG. A live image can also load successfully.
+      await expect(avatar?.naturalWidth).toBe(200);
     });
   },
 };

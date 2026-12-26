@@ -332,7 +332,7 @@ export const FootnoteInteraction: Story = {
       error: null,
     },
   },
-  tags: ['integration', 'shadow-dom', 'cross-browser', 'shadow-fresh-process'],
+  tags: ['integration', 'shadow-dom', 'cross-browser'],
   render: function IndicatorPassage(args) {
     const [showNext, setShowNext] = React.useState(false);
     const [rtl, setRtl] = React.useState(false);

@@ -1,5 +1,6 @@
 import { setProjectAnnotations } from '@storybook/react-vite';
-import { beforeEach } from 'vitest';
+import { afterAll, beforeEach } from 'vitest';
+import { server } from 'vitest/browser';
 import { isExpectedFontStylesheetEvent } from '../src/test/storybook-font-stylesheet';
 import * as previewAnnotations from './preview';
 
@@ -26,6 +27,17 @@ globalThis.addEventListener('unhandledrejection', (event) => {
     event.preventDefault();
   }
 });
+
+// Firefox can keep the previous preview's MSW registration across files.
+// Retire it before the next preview starts so native image and CSS loads stay mocked.
+if (server.browser === 'firefox') {
+  afterAll(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (registration?.active?.scriptURL === new URL('/mockServiceWorker.js', location.href).href) {
+      await registration.unregister();
+    }
+  });
+}
 
 beforeEach(() => {
   localStorage?.clear?.();

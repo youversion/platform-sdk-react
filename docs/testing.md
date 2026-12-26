@@ -115,20 +115,20 @@ use a real app key when live API access is needed. Passing tests alone do not pr
 that all requests were mocked. Check the executed test count: a successful run with
 every test skipped does not verify the story.
 
-Firefox can reuse a stale MSW service worker across previews, causing requests
-from the second story file to bypass its mocks. Firefox uses per-preview fetch
-and XHR interception by default. The `shadow-fresh-process` runs keep the service
-worker enabled so MSW can intercept font stylesheet links. Each file runs in
-its own process. To reproduce the font check locally, set
-`VITEST_STORY_TAG=shadow-fresh-process` when running the auth button isolation file.
+Firefox can reuse a stale MSW service worker across previews. The Vitest setup
+unregisters the MSW worker after each Firefox story file so the next preview
+starts with its own handlers. Keep service workers enabled for native image and
+stylesheet requests, which bypass fetch and XHR.
 
-To check mocks across preview changes, run both files below in one process and
-confirm both stories pass. Seed 1 runs the card first.
+To check API, avatar, and font mocks across previews, run these four stories in
+one process and confirm all four pass. Seed 1 runs the card first.
 
 ```bash
 VITEST_BROWSER=firefox pnpm --filter @youversion/platform-react-ui exec vitest run --project storybook \
   src/components/bible-card.stories.tsx src/components/bible-reader-notes.stories.tsx \
-  -t 'Loading Reserves Typical Height|Edit And Retry' --sequence.shuffle.files --sequence.seed=1
+  src/components/bible-reader.stories.tsx src/components/YouVersionAuthButton.shadow-isolation.stories.tsx \
+  -t 'Loading Reserves Typical Height|Edit And Retry|Authenticated With Avatar|Hostile Global Button Rule' \
+  --sequence.shuffle.files --sequence.seed=1
 ```
 
 The shadow browser script discovers tagged story files instead of maintaining a file list.
