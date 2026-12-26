@@ -52,8 +52,18 @@ const MULTIPLE_FOOTNOTE_SINGLE_VERSE_HTML = `
   </div>
 `;
 
+const INDENTED_PARAGRAPHS = [
+  { marker: 'pi', indent: 1, marginEnd: 0.6 },
+  { marker: 'pi1', indent: 1, marginEnd: 0.6 },
+  { marker: 'ipi', indent: 1, marginEnd: 0.6 },
+  { marker: 'pi2', indent: 2, marginEnd: 0 },
+  { marker: 'pi3', indent: 3, marginEnd: 0 },
+];
+
 function indentedParagraphs(text: string) {
-  return ['pi', 'pi1', 'ipi'].map((marker) => `<div class="${marker}">${text}</div>`).join('');
+  return INDENTED_PARAGRAPHS.map(
+    ({ marker }) => `<div class="${marker}">${marker}: ${text}</div>`,
+  ).join('');
 }
 
 const SWIFT_TYPOGRAPHY_FIXTURE_HTML = `
@@ -672,20 +682,26 @@ export const SwiftTypographyFixture: Story = {
 
     for (const reader of [ltr, rtl, standalone]) {
       const start = reader === rtl ? 'right' : 'left';
-      for (const marker of ['pi', 'pi1', 'ipi']) {
+      for (const { marker, indent, marginEnd } of INDENTED_PARAGRAPHS) {
         const paragraph = reader.querySelector(`.${marker}`)!;
         const css = getComputedStyle(paragraph);
         const em = parseFloat(css.fontSize);
         await expect(css.marginBlockStart).toBe('0px');
-        await expect(parseFloat(css.marginBlockEnd)).toBeCloseTo(0.6 * em);
+        await expect(parseFloat(css.marginBlockEnd)).toBeCloseTo(marginEnd * em);
 
         const range = document.createRange();
         range.selectNodeContents(paragraph);
-        const lines = range.getClientRects();
-        await expect(lines.length).toBeGreaterThan(1);
         const edge = paragraph.getBoundingClientRect()[start];
-        await expect(Math.abs(lines[0]![start] - edge)).toBeCloseTo(2 * em, 0);
-        await expect(Math.abs(lines[1]![start] - edge)).toBeCloseTo(em, 0);
+        // The Latin marker and Hebrew prose produce separate fragments on the same line.
+        const offsets = new Map<number, number>();
+        for (const rect of Array.from(range.getClientRects())) {
+          const offset = Math.abs(rect[start] - edge);
+          offsets.set(rect.top, Math.min(offsets.get(rect.top) ?? Infinity, offset));
+        }
+        await expect(offsets.size).toBeGreaterThan(1);
+        const [first, continuation] = offsets.values();
+        await expect(first).toBeCloseTo((indent + 1) * em, 0);
+        await expect(continuation).toBeCloseTo(indent * em, 0);
       }
     }
 

@@ -1094,7 +1094,7 @@
     text-indent: 0;
   }
 
-  /* Level 1 indented paragraphs in body text and introductions */
+  /* \pi, \pi1, \ipi - Indented paragraph (level 1) */
   & .pi,
   & .pi1,
   & .ipi {

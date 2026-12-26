@@ -116,9 +116,11 @@ describe('bible-reader Swift-aligned typography', () => {
       expect(paragraph).toContain('text-indent: 1em');
       expect(paragraph).toContain('margin-block-end: 0.6em');
     }
-    expect(rulesForExactClass('pi2')).toContain('padding-inline-start: 2em');
-    expect(rulesForExactClass('pi2')).toContain('text-indent: 1em');
-    expect(rulesForExactClass('pi3')).toContain('padding-inline-start: 3em');
+    for (const level of [2, 3]) {
+      const paragraph = rulesForExactClass(`pi${level}`);
+      expect(paragraph).toContain(`padding-inline-start: ${level}em`);
+      expect(paragraph).toContain('text-indent: 1em');
+    }
 
     expect(rulesForExactClass('pm')).toContain('padding-inline-start: 1em');
     expect(rulesForExactClass('pm')).toContain('margin-block-start: 0.5em');
