@@ -115,10 +115,15 @@ use a real app key when live API access is needed. Passing tests alone do not pr
 that all requests were mocked. Check the executed test count: a successful run with
 every test skipped does not verify the story.
 
-Firefox Vitest runs disable service workers so MSW intercepts fetch and XHR inside
-each preview. With a shared service worker, requests from the second story file
-could bypass its mocks. To check this across preview changes, run both files in
-one process and confirm both stories pass. Seed 1 runs the card first.
+Firefox can reuse a stale MSW service worker across previews, causing requests
+from the second story file to bypass its mocks. Firefox uses per-preview fetch
+and XHR interception by default. The `shadow-fresh-process` runs keep the service
+worker enabled so MSW can intercept font stylesheet links. Each file runs in
+its own process. To reproduce the font check locally, set
+`VITEST_STORY_TAG=shadow-fresh-process` when running the auth button isolation file.
+
+To check mocks across preview changes, run both files below in one process and
+confirm both stories pass. Seed 1 runs the card first.
 
 ```bash
 VITEST_BROWSER=firefox pnpm --filter @youversion/platform-react-ui exec vitest run --project storybook \
