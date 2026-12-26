@@ -91,7 +91,6 @@ describe('bible-reader Swift-aligned typography', () => {
     expect(rulesForExactClass('iq1')).toContain('padding-inline-start: 1em');
     expect(rulesForExactClass('iq1')).toContain('text-indent: 0');
     expect(rulesForExactClass('iex')).toContain('text-indent: 1em');
-    expect(rulesForExactClass('ipi')).toContain('padding-inline-start: 1em');
     expect(rulesForExactClass('im')).toContain('margin-block-start: 0.5em');
     expect(rulesForExactClass('qc')).toContain('text-align: center');
     expect(rulesForExactClass('qc')).toContain('margin-block-start: 0');
@@ -111,11 +110,12 @@ describe('bible-reader Swift-aligned typography', () => {
     expect(rulesForExactClass('ip')).toContain('margin-block-end: 0.6em');
     expect(rulesForExactClass('ip')).toContain('text-indent: 1em');
 
-    expect(rulesForExactClass('pi')).toContain('margin-block-start: 0.5em');
-    expect(rulesForExactClass('pi')).toContain('text-indent: 0');
-    expect(rulesForExactClass('pi1')).toContain('padding-inline-start: 1em');
-    expect(rulesForExactClass('pi1')).toContain('text-indent: 1em');
-    expect(rulesForExactClass('pi1')).toContain('margin-block-end: 0.6em');
+    for (const marker of ['pi', 'pi1', 'ipi']) {
+      const paragraph = rulesForExactClass(marker);
+      expect(paragraph).toContain('padding-inline-start: 1em');
+      expect(paragraph).toContain('text-indent: 1em');
+      expect(paragraph).toContain('margin-block-end: 0.6em');
+    }
     expect(rulesForExactClass('pi2')).toContain('padding-inline-start: 2em');
     expect(rulesForExactClass('pi2')).toContain('text-indent: 1em');
     expect(rulesForExactClass('pi3')).toContain('padding-inline-start: 3em');

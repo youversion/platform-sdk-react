@@ -633,14 +633,6 @@
     margin-block-end: 0.5em;
   }
 
-  /* \ipi - Indented introduction paragraph */
-  & .ipi {
-    display: block;
-    text-indent: 1em;
-    padding-inline-start: 1em;
-    margin-block-end: 0.6em;
-  }
-
   /* \imi - Indented introduction flush left paragraph — no first-line indent */
   & .imi {
     display: block;
@@ -1102,16 +1094,10 @@
     text-indent: 0;
   }
 
-  /* \pi - Indented paragraph (flush, no first-line indent) */
-  & .pi {
-    display: block;
-    text-indent: 0;
-    margin-block-start: 0.5em;
-    margin-block-end: 0.5em;
-  }
-
-  /* \pi1 - Indented paragraph (level 1) */
-  & .pi1 {
+  /* Level 1 indented paragraphs in body text and introductions */
+  & .pi,
+  & .pi1,
+  & .ipi {
     display: block;
     text-indent: 1em;
     padding-inline-start: 1em;
