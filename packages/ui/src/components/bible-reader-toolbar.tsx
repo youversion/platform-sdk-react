@@ -294,7 +294,7 @@ export function Toolbar({
                       }
                     }}
                   >
-                    <ChevronBackwardIcon className="yv:transition-transform yv:duration-100 yv:group-active:translate-y-px" />
+                    <ChevronBackwardIcon className="yv:transition-transform yv:duration-100 yv:motion-reduce:transition-none yv:motion-safe:group-active:translate-y-px" />
                   </Button>
 
                   <Button
@@ -306,7 +306,7 @@ export function Toolbar({
                     aria-label={t('changeBibleBookAndChapterAriaLabel')}
                   >
                     {loading ? (
-                      <LoaderIcon className="yv:size-4 yv:animate-spin yv:text-muted-foreground" />
+                      <LoaderIcon className="yv:size-4 yv:text-muted-foreground" />
                     ) : (
                       <>
                         <bdi dir="auto" className="yv:min-w-[3ch] yv:truncate">
@@ -333,7 +333,7 @@ export function Toolbar({
                     disabled={!canNavigateNext}
                     aria-label={t('nextChapterAriaLabel')}
                   >
-                    <ChevronForwardIcon className="yv:transition-transform yv:duration-100 yv:group-active:translate-y-px" />
+                    <ChevronForwardIcon className="yv:transition-transform yv:duration-100 yv:motion-reduce:transition-none yv:motion-safe:group-active:translate-y-px" />
                   </Button>
                 </div>
               )}
@@ -369,7 +369,7 @@ export function Toolbar({
                   {/* This div exists merely as a wrapper to minimize width layout shifting */}
                   <div className="yv:min-w-[3ch] yv:flex yv:justify-center">
                     {loading ? (
-                      <LoaderIcon className="yv:size-4 yv:animate-spin yv:text-muted-foreground" />
+                      <LoaderIcon className="yv:size-4 yv:text-muted-foreground" />
                     ) : (
                       <bdi dir="auto" className="yv:truncate">
                         {version?.localized_abbreviation || t('selectVersion')}

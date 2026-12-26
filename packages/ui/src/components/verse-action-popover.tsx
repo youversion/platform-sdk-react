@@ -221,7 +221,7 @@ function ActionButton({ icon, label, onClick, onClickCapture, description }: Act
       onClick={onClick}
       onClickCapture={onClickCapture}
       className={cn(
-        'yv:flex yv:max-w-full yv:shrink-0 yv:flex-col yv:items-center yv:gap-1 yv:px-2 yv:py-1',
+        'yv:flex yv:max-w-full yv:flex-col yv:items-center yv:gap-1 yv:px-2 yv:py-1',
         'yv:text-xs yv:text-foreground',
         'yv:rounded-md yv:transition-colors yv:hover:bg-muted',
         'yv:focus-visible:outline-none yv:focus-visible:ring-2 yv:focus-visible:ring-ring',
@@ -483,6 +483,111 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
     };
   }, [direction, swatchRow, swatchCount]);
 
+  const swatches = view.actionItems.includes('highlights') && (
+    <div
+      ref={view.scrollAllActions ? undefined : setSwatchRow}
+      // Pad all sides of the scroll area so enlarged swatches and
+      // focus rings fit. Negative margins keep the row in place.
+      className={cn(
+        'yv:flex yv:items-center yv:gap-2',
+        view.scrollAllActions
+          ? 'yv:shrink-0'
+          : 'yv:justify-center-safe yv:overflow-x-auto yv:scrollbar-hide yv:p-1 yv:-m-1',
+      )}
+      style={view.scrollAllActions ? undefined : scrollFadeMask(scrollFade)}
+      role="group"
+      aria-label={t('highlightColorsAriaLabel')}
+    >
+      {view.colorCircles.map(({ color, showRemove }) => (
+        <HighlightColorCircle
+          key={color}
+          color={color}
+          selected={showRemove}
+          theme={theme}
+          label={highlightSwatchLabel(t, color, showRemove)}
+          onClick={() => (showRemove ? onClearHighlight(color) : onHighlight(color))}
+        />
+      ))}
+    </div>
+  );
+
+  const actions = view.actionItems.map((item, index) => {
+    if (item === 'save') {
+      return (
+        <ActionButton
+          key={item}
+          icon={
+            <span className="yv:relative yv:inline-flex">
+              <BookmarkIcon className="yv:size-5" />
+              {savedNoteCountLabel && (
+                <span
+                  data-slot="saved-note-count"
+                  className="yv:absolute yv:[inset-block-start:-0.375rem] yv:[inset-inline-end:-0.5rem] yv:flex yv:h-4 yv:min-w-4 yv:items-center yv:justify-center yv:rounded-full yv:bg-foreground yv:px-1 yv:text-[10px] yv:leading-none yv:text-background"
+                >
+                  {savedNoteCountLabel}
+                </span>
+              )}
+            </span>
+          }
+          description={
+            savedNoteCountLabel ? (
+              <bdi>
+                {t('notesCount', {
+                  count: view.savedNoteCount,
+                  replace: { count: savedNoteCountLabel },
+                  fallbackLng: false,
+                  defaultValue: `${t('notesPreviouslySaved')} ${savedNoteCountLabel}`,
+                })}
+              </bdi>
+            ) : undefined
+          }
+          label={t('notesSave')}
+          onClick={() => onSave?.(focusRestoreTargetRef.current)}
+          onClickCapture={markOverlayAction}
+        />
+      );
+    }
+    if (item === 'copy' || item === 'share') {
+      return (
+        <ActionButton
+          key={item}
+          icon={
+            item === 'copy' ? (
+              <BoxStackIcon className="yv:size-5" />
+            ) : (
+              <Share className="yv:size-5" />
+            )
+          }
+          label={item === 'copy' ? t('copy') : t('share')}
+          onClick={item === 'copy' ? onCopy : onShare}
+        />
+      );
+    }
+    if (item !== 'highlights') {
+      return (
+        <ActionButton
+          key={`custom:${item.id}`}
+          icon={item.icon}
+          label={item.label}
+          onClick={item.onSelect}
+          onClickCapture={markOverlayAction}
+        />
+      );
+    }
+    if (!view.scrollAllActions) return null;
+    const divider = (
+      <div className="yv:mx-2 yv:w-px yv:h-8 yv:shrink-0 yv:bg-border" aria-hidden="true" />
+    );
+    const isLast = index === view.actionItems.length - 1;
+    return (
+      <Fragment key={item}>
+        {isLast && index > 0 && divider}
+        {swatches}
+        {!isLast && divider}
+      </Fragment>
+    );
+  });
+
   return (
     <>
       <YvComponentStyles />
@@ -585,7 +690,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
               collisionPadding={12}
               className={cn(
                 'yv:bg-card yv:text-popover-foreground',
-                'yv:rounded-full yv:drop-shadow-[0px_4.8432px_20px_rgba(0,0,0,0.19)]',
+                'yv:rounded-[2rem] yv:drop-shadow-[0px_4.8432px_20px_rgba(0,0,0,0.19)]',
                 'yv:px-4 yv:py-2',
                 'yv:flex yv:items-center yv:gap-1',
                 // Never wider than the viewport (minus collision padding). When the
@@ -595,7 +700,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                 // resize. `min()` with a live `100vw` term keeps the cap honest when
                 // the viewport shrinks under an open popover (24px = 2×collisionPadding).
                 'yv:max-w-[min(var(--radix-popover-content-available-width),calc(100vw-24px))]',
-                view.scrollAllActions && 'yv:box-border',
+                'yv:box-border',
                 'yv:z-50 yv:outline-hidden',
                 'yv:overflow-visible yv:relative',
                 'yv:origin-(--radix-popover-content-transform-origin)',
@@ -604,6 +709,8 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                 'yv:data-[state=closed]:zoom-out-95 yv:data-[state=open]:zoom-in-95',
                 'yv:data-[side=bottom]:slide-in-from-top-2',
                 'yv:data-[side=top]:slide-in-from-bottom-2',
+                'yv:motion-reduce:[--tw-enter-scale:1]! yv:motion-reduce:[--tw-exit-scale:1]!',
+                'yv:motion-reduce:[--tw-enter-translate-y:0]!',
               )}
               style={open ? popoverMotionStyle : undefined}
             >
@@ -623,126 +730,31 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                 </svg>
               )}
 
-              {/* Configured actions share one scroll strip. The default keeps
-                  Copy and Share pinned while the swatches scroll. */}
+              {/* Keep the default actions together. If a swatch and its edge fade
+                  no longer fit beside them, give the colors their own row. */}
               <div
                 inert={!portal.open}
                 className={
                   view.scrollAllActions
-                    ? 'yv:flex yv:min-w-0 yv:items-center yv:gap-1 yv:overflow-x-auto yv:p-1 yv:-m-1'
-                    : 'yv:contents'
+                    ? 'yv:flex yv:min-w-0 yv:items-center yv:gap-1 yv:overflow-x-auto yv:p-1 yv:-m-1 yv:[&>button]:shrink-0'
+                    : 'yv:flex yv:min-w-0 yv:flex-1 yv:flex-wrap yv:items-center yv:justify-center yv:gap-x-6 yv:gap-y-2 yv:overflow-clip yv:p-1 yv:-m-1'
                 }
               >
-                {view.actionItems.map((item, index) => {
-                  if (item === 'save') {
-                    return (
-                      <ActionButton
-                        key={item}
-                        icon={
-                          <span className="yv:relative yv:inline-flex">
-                            <BookmarkIcon className="yv:size-5" />
-                            {savedNoteCountLabel && (
-                              <span
-                                data-slot="saved-note-count"
-                                className="yv:absolute yv:[inset-block-start:-0.375rem] yv:[inset-inline-end:-0.5rem] yv:flex yv:h-4 yv:min-w-4 yv:items-center yv:justify-center yv:rounded-full yv:bg-foreground yv:px-1 yv:text-[10px] yv:leading-none yv:text-background"
-                              >
-                                {savedNoteCountLabel}
-                              </span>
-                            )}
-                          </span>
-                        }
-                        description={
-                          savedNoteCountLabel ? (
-                            <bdi>
-                              {t('notesCount', {
-                                count: view.savedNoteCount,
-                                replace: { count: savedNoteCountLabel },
-                                fallbackLng: false,
-                                defaultValue: `${t('notesPreviouslySaved')} ${savedNoteCountLabel}`,
-                              })}
-                            </bdi>
-                          ) : undefined
-                        }
-                        label={t('notesSave')}
-                        onClick={() => onSave?.(focusRestoreTargetRef.current)}
-                        onClickCapture={markOverlayAction}
-                      />
-                    );
-                  }
-                  if (item === 'copy' || item === 'share') {
-                    return (
-                      <ActionButton
-                        key={item}
-                        icon={
-                          item === 'copy' ? (
-                            <BoxStackIcon className="yv:size-5" />
-                          ) : (
-                            <Share className="yv:size-5" />
-                          )
-                        }
-                        label={item === 'copy' ? t('copy') : t('share')}
-                        onClick={item === 'copy' ? onCopy : onShare}
-                      />
-                    );
-                  }
-                  if (item !== 'highlights') {
-                    return (
-                      <ActionButton
-                        key={`custom:${item.id}`}
-                        icon={item.icon}
-                        label={item.label}
-                        onClick={item.onSelect}
-                        onClickCapture={markOverlayAction}
-                      />
-                    );
-                  }
-                  if (!highlightsEnabled) return null;
-
-                  const divider = (
+                {!view.scrollAllActions && swatches && (
+                  // The divider sits in the column gap and clips away when the row wraps.
+                  <div className="yv:relative yv:min-w-0 yv:flex-[1_0_4rem]">
+                    {swatches}
                     <div
-                      className="yv:mx-2 yv:w-px yv:h-8 yv:shrink-0 yv:bg-border"
                       aria-hidden="true"
+                      className="yv:absolute yv:inset-y-0 yv:-end-3 yv:w-px yv:bg-border"
                     />
-                  );
-                  const isLast = index === view.actionItems.length - 1;
-                  return (
-                    <Fragment key={item}>
-                      {isLast && index > 0 && divider}
-                      <div
-                        ref={view.scrollAllActions ? undefined : setSwatchRow}
-                        // `min-w-0` lets this flex child actually shrink below its
-                        // content size so `overflow-x-auto` engages instead of widening
-                        // the pill. `py-1 -my-1` gives the hover:scale-110 swatches
-                        // vertical breathing room inside the (now-clipping) scroll box
-                        // without shifting the row's resting position. Scrollbar hidden;
-                        // the edge fade signals there's more to scroll.
-                        className={cn(
-                          'yv:flex yv:items-center yv:gap-2',
-                          view.scrollAllActions
-                            ? 'yv:shrink-0'
-                            : 'yv:min-w-0 yv:overflow-x-auto yv:scrollbar-hide yv:py-1 yv:-my-1',
-                        )}
-                        style={view.scrollAllActions ? undefined : scrollFadeMask(scrollFade)}
-                        role="group"
-                        aria-label={t('highlightColorsAriaLabel')}
-                      >
-                        {view.colorCircles.map(({ color, showRemove }) => (
-                          <HighlightColorCircle
-                            key={color}
-                            color={color}
-                            selected={showRemove}
-                            theme={theme}
-                            label={highlightSwatchLabel(t, color, showRemove)}
-                            onClick={() =>
-                              showRemove ? onClearHighlight(color) : onHighlight(color)
-                            }
-                          />
-                        ))}
-                      </div>
-                      {!isLast && divider}
-                    </Fragment>
-                  );
-                })}
+                  </div>
+                )}
+                {view.scrollAllActions ? (
+                  actions
+                ) : (
+                  <div className="yv:flex yv:min-w-0 yv:items-center yv:gap-1">{actions}</div>
+                )}
               </div>
             </PopoverPrimitive.Content>
           </PopoverPrimitive.Portal>

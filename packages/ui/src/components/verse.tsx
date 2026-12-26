@@ -958,10 +958,7 @@ const BibleTextViewImplementation = forwardRef<HTMLDivElement, BibleTextViewImpl
             aria-label={t('loadingPassageAriaLabel')}
             className="yv:flex yv:grow yv:items-center yv:justify-center"
           >
-            <LoaderIcon
-              className="yv:size-4 yv:animate-spin yv:text-muted-foreground"
-              aria-hidden="true"
-            />
+            <LoaderIcon className="yv:size-4 yv:text-muted-foreground" aria-hidden="true" />
           </div>
         </>
       );

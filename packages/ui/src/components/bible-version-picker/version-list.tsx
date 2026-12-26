@@ -123,7 +123,7 @@ function VersionAbbreviationIcon({ text }: { text: string }) {
 function VersionCountBadge({ count, loading }: { count: number; loading: boolean }): ReactElement {
   return (
     <span className="yv:flex yv:shrink-0 yv:min-w-4 yv:items-center yv:justify-center yv:rounded-lg yv:bg-muted yv:px-1 yv:text-[10px]! yv:font-medium! yv:leading-4 yv:tabular-nums">
-      {loading ? <LoaderIcon aria-hidden="true" className="yv:size-3 yv:animate-spin" /> : count}
+      {loading ? <LoaderIcon aria-hidden="true" className="yv:size-3" /> : count}
     </span>
   );
 }
@@ -355,7 +355,7 @@ export function VersionList({
           </ItemGroup>
         ) : versionsLoading ? (
           <div className="yv:w-full yv:flex yv:items-center yv:justify-center yv:py-8 yv:text-center yv:text-muted-foreground yv:text-sm">
-            <LoaderIcon className="yv:size-6 yv:animate-spin yv:text-muted-foreground" />
+            <LoaderIcon className="yv:size-6 yv:text-muted-foreground" />
           </div>
         ) : !filteredRecentVersions.length ? (
           <div className="yv:w-full yv:flex yv:items-center yv:justify-center yv:py-8 yv:text-center yv:text-muted-foreground yv:text-sm">

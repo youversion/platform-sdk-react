@@ -364,7 +364,7 @@
   }
 
   /* Some coarse pointers advertise hover and leave a swatch enlarged. */
-  @media (pointer: coarse), (prefers-reduced-motion: reduce) {
+  @media (pointer: coarse) {
     & fieldset button:hover {
       scale: none;
     }

@@ -1249,7 +1249,7 @@ function Content() {
             </bdi>
           ) : (
             // Inline in the title's line box, so the line keeps its height when the title arrives.
-            <LoaderIcon className="yv:inline-block yv:align-middle yv:size-6 yv:animate-spin yv:text-muted-foreground" />
+            <LoaderIcon className="yv:inline-block yv:align-middle yv:size-6 yv:text-muted-foreground" />
           )}
         </span>
         <span className="yv:font-serif yv:leading-none yv:block yv:text-[2.5rem] yv:font-normal yv:tabular-nums">
@@ -1433,7 +1433,7 @@ function Content() {
                   top-1/2 would resolve to 50% of the tall passage container and strand the
                   spinner off-screen when scrolled (e.g. on version changes). */}
               <LoaderIcon
-                className="yv:sticky yv:top-[50vh] yv:mx-auto yv:block yv:size-6 yv:-translate-y-1/2 yv:animate-spin yv:text-muted-foreground"
+                className="yv:sticky yv:top-[50vh] yv:mx-auto yv:block yv:size-6 yv:-translate-y-1/2 yv:text-muted-foreground"
                 aria-hidden="true"
               />
             </div>

@@ -87,6 +87,10 @@ export default defineConfig({
           browser: {
             enabled: !discoveryOnly,
             provider: browserProvider,
+            commands: {
+              setReducedMotion: ({ page }, reducedMotion: 'reduce' | 'no-preference' | null) =>
+                page.emulateMedia({ reducedMotion }),
+            },
             // SafariDriver controls the installed Safari application and does not
             // provide a headless mode. CI browsers remain headless Playwright.
             headless: !isSafari,
