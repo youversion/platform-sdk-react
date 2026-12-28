@@ -583,6 +583,40 @@ export function BibleVersionPickerLanguageTrigger({
   );
 }
 
+function formatVersionsStatistics(
+  t: ReturnType<typeof useTranslation>['t'],
+  totalVersions: number,
+  totalLanguages: number,
+): string {
+  const versions = t('versionsCount', {
+    count: totalVersions,
+    fallbackLng: false,
+    defaultValue: '',
+  });
+  const languages = t('languagesCount', {
+    count: totalLanguages,
+    fallbackLng: false,
+    defaultValue: '',
+  });
+  const composed =
+    versions && languages
+      ? t('versionsInLanguages', {
+          versions,
+          languages,
+          fallbackLng: false,
+          defaultValue: '',
+        })
+      : '';
+
+  return (
+    composed ||
+    t('versionsStatistics', '{{versionsCount}} Versions in {{languagesCount}} Languages', {
+      versionsCount: totalVersions.toLocaleString(),
+      languagesCount: totalLanguages.toLocaleString(),
+    })
+  );
+}
+
 function Content({ open, onRequestClose }: BibleVersionPickerContentProps = {}) {
   const picker = useBibleVersionPickerContext();
   const { t } = useTranslation(undefined, { i18n });
@@ -687,10 +721,7 @@ function Content({ open, onRequestClose }: BibleVersionPickerContentProps = {}) 
           : t('bibleLanguagesHeading', 'Bible Languages');
     const headingDescription =
       view === 'versions'
-        ? t('versionsStatistics', '{{versionsCount}} Versions in {{languagesCount}} Languages', {
-            versionsCount: picker.totalVersions.toLocaleString(),
-            languagesCount: picker.totalLanguages.toLocaleString(),
-          })
+        ? formatVersionsStatistics(t, picker.totalVersions, picker.totalLanguages)
         : undefined;
 
     return (
