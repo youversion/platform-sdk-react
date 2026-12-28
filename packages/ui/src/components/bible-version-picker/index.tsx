@@ -583,6 +583,45 @@ export function BibleVersionPickerLanguageTrigger({
   );
 }
 
+// The plural strings in cs.json (wrong case after "v") and pt.json ("Versões em 5") are
+// incorrect. Drop each locale once its corrected strings sync from platform-localization.
+const LEGACY_STATISTICS_LOCALES = new Set(['cs', 'pt']);
+
+function formatVersionsStatistics(
+  t: ReturnType<typeof useTranslation>['t'],
+  totalVersions: number,
+  totalLanguages: number,
+): string {
+  const versions = t('versionsCount', {
+    count: totalVersions,
+    fallbackLng: false,
+    defaultValue: '',
+  });
+  const languages = t('languagesCount', {
+    count: totalLanguages,
+    fallbackLng: false,
+    defaultValue: '',
+  });
+  const hasUsablePlurals = !LEGACY_STATISTICS_LOCALES.has(i18n.resolvedLanguage ?? '');
+  const composed =
+    hasUsablePlurals && versions && languages
+      ? t('versionsInLanguages', {
+          versions,
+          languages,
+          fallbackLng: false,
+          defaultValue: '',
+        })
+      : '';
+
+  return (
+    composed ||
+    t('versionsStatistics', '{{versionsCount}} Versions in {{languagesCount}} Languages', {
+      versionsCount: totalVersions.toLocaleString(),
+      languagesCount: totalLanguages.toLocaleString(),
+    })
+  );
+}
+
 function Content({ open, onRequestClose }: BibleVersionPickerContentProps = {}) {
   const picker = useBibleVersionPickerContext();
   const { t } = useTranslation(undefined, { i18n });
@@ -687,10 +726,7 @@ function Content({ open, onRequestClose }: BibleVersionPickerContentProps = {}) 
           : t('bibleLanguagesHeading', 'Bible Languages');
     const headingDescription =
       view === 'versions'
-        ? t('versionsStatistics', '{{versionsCount}} Versions in {{languagesCount}} Languages', {
-            versionsCount: picker.totalVersions.toLocaleString(),
-            languagesCount: picker.totalLanguages.toLocaleString(),
-          })
+        ? formatVersionsStatistics(t, picker.totalVersions, picker.totalLanguages)
         : undefined;
 
     return (
