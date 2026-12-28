@@ -583,6 +583,10 @@ export function BibleVersionPickerLanguageTrigger({
   );
 }
 
+// The plural strings in cs.json (wrong case after "v") and pt.json ("Versões em 5") are
+// incorrect. Drop each locale once its corrected strings sync from platform-localization.
+const LEGACY_STATISTICS_LOCALES = new Set(['cs', 'pt']);
+
 function formatVersionsStatistics(
   t: ReturnType<typeof useTranslation>['t'],
   totalVersions: number,
@@ -598,9 +602,7 @@ function formatVersionsStatistics(
     fallbackLng: false,
     defaultValue: '',
   });
-  // pt.json's versionsCount_other is mistranslated ("Versões em 5"). Drop this check
-  // once the corrected Portuguese string syncs from platform-localization.
-  const hasUsablePlurals = i18n.resolvedLanguage !== 'pt';
+  const hasUsablePlurals = !LEGACY_STATISTICS_LOCALES.has(i18n.resolvedLanguage ?? '');
   const composed =
     hasUsablePlurals && versions && languages
       ? t('versionsInLanguages', {

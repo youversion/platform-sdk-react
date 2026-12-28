@@ -995,6 +995,11 @@ describe('BibleVersionPicker', () => {
         );
       }
 
+      // The shipped Czech languagesCount forms use the wrong grammatical case after "v"
+      for (const locale of ['cs', 'cs-CZ']) {
+        await assertHeaderStats(locale, 5, 5, '5 překladů v 5 jazycích', 'Překlady – 5 v 5 jazyků');
+      }
+
       // Exercise Arabic CLDR plural rules (one, two/dual, few) with distinct forms
       // so the test stays resilient to future Crowdin wording updates.
       i18n.removeResourceBundle('ar', 'translation');
