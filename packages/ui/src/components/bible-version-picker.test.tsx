@@ -964,6 +964,7 @@ describe('BibleVersionPicker', () => {
       versions: number,
       languages: number,
       expected: string,
+      unexpected?: string,
     ) => {
       await act(async () => {
         await i18n.changeLanguage(locale);
@@ -971,6 +972,9 @@ describe('BibleVersionPicker', () => {
       const { unmount } = renderPicker(makeCatalog(versions, languages));
       await openPicker();
       expect(screen.getByText(expected)).toBeInTheDocument();
+      if (unexpected) {
+        expect(screen.queryByText(unexpected)).not.toBeInTheDocument();
+      }
       unmount();
     };
 
@@ -979,6 +983,17 @@ describe('BibleVersionPicker', () => {
       await assertHeaderStats('en', 2, 1, '2 Versions in 1 Language');
       await assertHeaderStats('en', 2, 2, '2 Versions in 2 Languages');
       await assertHeaderStats('en', 5, 5, '5 Versions in 5 Languages');
+
+      // The shipped Portuguese bundle has a mistranslated versionsCount_other
+      for (const locale of ['pt', 'pt-BR']) {
+        await assertHeaderStats(
+          locale,
+          5,
+          2,
+          '5 versões em 2 idiomas',
+          'Versões em 5 em 2 Idiomas',
+        );
+      }
 
       // Exercise Arabic CLDR plural rules (one, two/dual, few) with distinct forms
       // so the test stays resilient to future Crowdin wording updates.
@@ -1002,6 +1017,26 @@ describe('BibleVersionPicker', () => {
       await assertHeaderStats('ar', 1, 1, 'إصدار واحد (1) في لغة واحدة (1)');
       await assertHeaderStats('ar', 2, 2, 'إصداران (2) في لغتان (2)');
       await assertHeaderStats('ar', 5, 5, '5 إصدارات في 5 لغات');
+      await assertHeaderStats('ar', 5, 2, '5 إصدارات في لغتان (2)');
+
+      // Fallback when only the requested languagesCount category (two) is missing
+      i18n.removeResourceBundle('ar', 'translation');
+      i18n.addResourceBundle(
+        'ar',
+        'translation',
+        {
+          bibleVersionsHeading: 'إصدارات الكتاب المقدس',
+          versionsStatistics: '{{versionsCount}} نسخة بـ {{languagesCount}} لغة',
+          versionsInLanguages: '{{versions}} في {{languages}}',
+          versionsCount_few: '{{count, number}} إصدارات',
+          languagesCount_one: 'لغة واحدة ({{count, number}})',
+          languagesCount_few: '{{count, number}} لغات',
+          languagesCount_other: '{{count, number}} لغة',
+        },
+        false,
+        true,
+      );
+      await assertHeaderStats('ar', 5, 2, '5 نسخة بـ 2 لغة');
 
       // Fallback when all three plural keys are missing (e.g. es awaiting Crowdin)
       i18n.removeResourceBundle('es', 'translation');

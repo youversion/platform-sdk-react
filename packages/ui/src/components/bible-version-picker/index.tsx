@@ -598,8 +598,11 @@ function formatVersionsStatistics(
     fallbackLng: false,
     defaultValue: '',
   });
+  // pt.json's versionsCount_other is mistranslated ("Versões em 5"). Drop this check
+  // once the corrected Portuguese string syncs from platform-localization.
+  const hasUsablePlurals = i18n.resolvedLanguage !== 'pt';
   const composed =
-    versions && languages
+    hasUsablePlurals && versions && languages
       ? t('versionsInLanguages', {
           versions,
           languages,
