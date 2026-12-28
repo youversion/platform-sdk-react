@@ -25,6 +25,25 @@ function createAdapters() {
   };
 }
 
+it('keeps mixed footnotes and endnotes in source order without extracting cross-references', () => {
+  const html = `<div class="p">
+    <span class="yv-v" v="1"></span>First<span class="yv-n fe"><span class="fr">5.1 </span><span class="ft" onclick="unused()">Endnote</span></span>
+    and second<span class="yv-n f"><span class="fr">5.1 </span><span class="ft">Footnote</span></span>.
+    <span class="yv-n x"><span class="xt">Rev 1:1</span></span>
+    <span class="yv-v" v="2"></span>Next verse<span class="yv-n fe"><span class="ft">Outside range</span></span>.
+  </div>`;
+
+  const doc = parse(transformBibleHtmlForBrowser(html).html);
+  const notes = doc.querySelectorAll('.yv-v[v="1"] [data-verse-footnote]');
+  expect(Array.from(notes, (note) => note.getAttribute('data-verse-footnote-content'))).toEqual([
+    '<span class="fr">5.1 </span><span class="ft">Endnote</span>',
+    '<span class="fr">5.1 </span><span class="ft">Footnote</span>',
+  ]);
+  expect(doc.querySelector('.yv-n.x .xt')?.textContent).toBe('Rev 1:1');
+  expect(Array.from(notes, (note) => note.getAttribute('data-verse-footnote'))).toEqual(['1', '1']);
+  expect(footnoteContent(doc, '2')).toBe('<span class="ft">Outside range</span>');
+});
+
 describe('transformBibleHtml - intro chapter footnotes', () => {
   it('should create data-verse-footnote anchors with intro keys for orphaned footnotes', () => {
     const html = `
