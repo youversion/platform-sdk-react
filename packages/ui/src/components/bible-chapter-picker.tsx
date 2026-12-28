@@ -546,7 +546,7 @@ function Content({ onRequestClose, onSelect }: BibleChapterPickerContentProps) {
             type="text"
             placeholder={t('search')}
             dir="auto"
-            className="yv:text-base yv:leading-normal"
+            className="yv:text-base yv:leading-normal yv:md:any-pointer-coarse:text-base"
             value={searchQuery}
             // Use the native input event so every browser-level edit updates the controlled query.
             onInput={(event) => setSearchQuery(event.currentTarget.value)}
