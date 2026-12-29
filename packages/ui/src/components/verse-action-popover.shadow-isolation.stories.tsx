@@ -11,6 +11,7 @@ import {
   waitForElement,
   waitForShadowRoot,
 } from '../test/storybook-dom';
+import { checkSwatchHover } from '../test/storybook-motion';
 import { VerseActionPopover } from './verse-action-popover';
 
 function IsolatedVerseActionPopover(): React.ReactNode {
@@ -195,21 +196,12 @@ export const StandaloneSwatchUnderHostReset: Story = {
         getColorChannels('rgba(18, 18, 18, 0.2)', doc),
       );
     });
-    if (__YV_STORYBOOK_VITEST__) {
-      const { userEvent: pointer } = await import('vitest/browser');
-      const row = within(popover).getByRole('group', { name: 'Highlight colors' });
-      await Promise.all(popover.getAnimations().map((animation) => animation.finished));
-      const restingWidth = swatch.getBoundingClientRect().width;
-      const shouldGrow = window.matchMedia(
-        '(hover: hover) and (prefers-reduced-motion: no-preference)',
-      ).matches;
-      await pointer.hover(swatch);
-      await waitFor(async () => {
-        const hovered = swatch.getBoundingClientRect();
-        await expect(hovered.width).toBeCloseTo(shouldGrow ? restingWidth * 1.1 : restingWidth, 1);
-        await expect(hovered.left).toBeGreaterThanOrEqual(row.getBoundingClientRect().left);
-      });
-    }
+    await Promise.all(popover.getAnimations().map((animation) => animation.finished));
+    // Constrain the row so checking both ends also exercises horizontal scrolling.
+    popover.style.width = '296px';
+    const row = within(popover).getByRole('group', { name: 'Highlight colors' });
+    await expect(row.scrollWidth).toBeGreaterThan(row.clientWidth);
+    await checkSwatchHover(row);
   },
 };
 

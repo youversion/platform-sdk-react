@@ -88,6 +88,7 @@ export default defineConfig({
             enabled: !discoveryOnly,
             provider: browserProvider,
             commands: {
+              setMouseButton: ({ page }, state: 'down' | 'up') => page.mouse[state](),
               setReducedMotion: ({ page }, reducedMotion: 'reduce' | 'no-preference' | null) =>
                 page.emulateMedia({ reducedMotion }),
             },

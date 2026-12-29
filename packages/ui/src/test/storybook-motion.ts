@@ -2,6 +2,7 @@ import { expect, waitFor, within } from 'storybook/test';
 
 declare module 'vitest/internal/browser' {
   interface BrowserCommands {
+    setMouseButton(state: 'down' | 'up'): Promise<void>;
     setReducedMotion(preference: 'reduce' | 'no-preference' | null): Promise<void>;
   }
 }
@@ -33,6 +34,9 @@ export async function checkSwatchHover(row: HTMLElement): Promise<void> {
     Promise.all(button.getAnimations().map((animation) => animation.finished));
   await checkMotionPreferences(async (reduced) => {
     for (const button of [buttons[0]!, buttons[buttons.length - 1]!]) {
+      if (row.scrollWidth > row.clientWidth) {
+        button.scrollIntoView({ inline: 'center', block: 'nearest' });
+      }
       const width = button.getBoundingClientRect().width;
       await userEvent.hover(button);
       await expect(button.matches(':hover')).toBe(true);

@@ -987,7 +987,7 @@ const BibleTextViewImplementation = forwardRef<HTMLDivElement, BibleTextViewImpl
           data-yv-sdk
           data-yv-theme={currentTheme}
           dir={interfaceDirection}
-          className={cn(fetchedLoading || currentLoading ? 'yv:animate-pulse' : '')}
+          className={cn(fetchedLoading || currentLoading ? 'yv:motion-safe:animate-pulse' : '')}
           aria-busy={currentLoading || undefined}
           style={currentLoading ? { pointerEvents: 'none' } : undefined}
         >

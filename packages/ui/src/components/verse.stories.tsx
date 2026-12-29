@@ -29,6 +29,7 @@ import { YvComponentStyles } from '@/lib/yv-styles-components';
 import { YvReaderStyles } from '@/lib/yv-styles-reader';
 import { ShadowRootHost } from '@/lib/shadow-root-host';
 import { ReuseShadowBoundary } from '@/lib/shadow-isolation';
+import { checkMotionPreferences } from '@/test/storybook-motion';
 import mockPassages from '@/test/mock-data/passages.json';
 
 // USFM format: BOOK.CHAPTER or BOOK.CHAPTER.VERSE or BOOK.CHAPTER.VERSE-VERSE
@@ -269,6 +270,27 @@ export const SingleVerse: Story = {
 
     await waitFor(async () => {
       await expect(await canvas.findByText(/for God so loved the world/i)).toBeInTheDocument();
+    });
+  },
+};
+
+export const RefreshingPassage: Story = {
+  tags: ['integration'],
+  args: {
+    reference: 'JHN.1.51',
+    versionId: 111,
+    passageState: { passage: mockPassages['JHN.1.51'], loading: true, error: null },
+  },
+  play: async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const passage = await waitForElement<HTMLElement>(
+      root,
+      '[aria-busy="true"]',
+      'Missing refreshing passage',
+    );
+    await expect(passage.querySelector('.yv-v')).toBeVisible();
+    await checkMotionPreferences(async (reduced) => {
+      await expect(getComputedStyle(passage).animationName).toBe(reduced ? 'none' : 'pulse');
     });
   },
 };

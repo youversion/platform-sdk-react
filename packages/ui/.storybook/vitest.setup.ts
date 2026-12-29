@@ -33,7 +33,9 @@ globalThis.addEventListener('unhandledrejection', (event) => {
 if (server.browser === 'firefox') {
   afterAll(async () => {
     const registration = await navigator.serviceWorker.getRegistration();
-    if (registration?.active?.scriptURL === new URL('/mockServiceWorker.js', location.href).href) {
+    if (!registration) return;
+    const worker = registration.active ?? registration.waiting ?? registration.installing;
+    if (worker?.scriptURL === new URL('/mockServiceWorker.js', location.href).href) {
       await registration.unregister();
     }
   });

@@ -734,10 +734,29 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                   no longer fit beside them, give the colors their own row. */}
               <div
                 inert={!portal.open}
+                onFocus={({ target, currentTarget }) => {
+                  // Firefox can leave a partly visible action clipped after Tab.
+                  // Do not move a button underneath an active pointer.
+                  if (
+                    target.matches(':focus-visible') &&
+                    currentTarget.scrollHeight > currentTarget.clientHeight
+                  ) {
+                    target.scrollIntoView({
+                      block: 'nearest',
+                      inline: 'nearest',
+                      behavior: 'instant',
+                    });
+                  }
+                }}
                 className={
                   view.scrollAllActions
                     ? 'yv:flex yv:min-w-0 yv:items-center yv:gap-1 yv:overflow-x-auto yv:p-1 yv:-m-1 yv:[&>button]:shrink-0'
-                    : 'yv:flex yv:min-w-0 yv:flex-1 yv:flex-wrap yv:items-center yv:justify-center yv:gap-x-6 yv:gap-y-2 yv:overflow-clip yv:p-1 yv:-m-1'
+                    : cn(
+                        'yv:flex yv:min-w-0 yv:flex-1 yv:flex-wrap yv:items-center yv:justify-center yv:gap-x-6 yv:gap-y-2 yv:p-1 yv:-m-1',
+                        // Leave room for the menu padding outside the negative margins.
+                        // Enlarged labels may need more rows than fit beside the verse.
+                        'yv:box-border yv:overflow-x-hidden yv:overflow-y-auto yv:max-h-[max(4rem,calc(var(--radix-popover-content-available-height)-0.5rem))]',
+                      )
                 }
               >
                 {!view.scrollAllActions && swatches && (
@@ -753,7 +772,9 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                 {view.scrollAllActions ? (
                   actions
                 ) : (
-                  <div className="yv:flex yv:min-w-0 yv:items-center yv:gap-1">{actions}</div>
+                  <div className="yv:flex yv:min-w-0 yv:flex-wrap yv:items-center yv:justify-center yv:gap-1 yv:max-[25rem]:[&>button]:px-1">
+                    {actions}
+                  </div>
                 )}
               </div>
             </PopoverPrimitive.Content>

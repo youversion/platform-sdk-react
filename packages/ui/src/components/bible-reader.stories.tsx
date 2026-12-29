@@ -236,6 +236,77 @@ export const Default: Story = {
   },
 };
 
+export const ChapterNavigationMotion: Story = {
+  ...Default,
+  tags: ['integration'],
+  decorators: [withShadowRecoveryProvider],
+  parameters: { msw: { handlers: [...bibleReaderRecovery.handlers, ...globalHandlers] } },
+  play: async ({ canvasElement }) => {
+    const { root, picker, trigger } = await getPickerQueries(
+      canvasElement,
+      /change bible book and chapter/i,
+    );
+    const browser = __YV_STORYBOOK_VITEST__ ? await import('vitest/browser') : undefined;
+    const next = picker.getByRole('button', { name: 'Next chapter' });
+    const previous = picker.getByRole('button', { name: 'Previous chapter' });
+    await waitFor(() => expect(next).toBeEnabled());
+
+    await checkMotionPreferences(async (reduced) => {
+      for (const [button, chapter] of [
+        [next, '2'],
+        [previous, '1'],
+      ] as const) {
+        if (browser?.server.provider === 'playwright') {
+          // Synthetic pointer events do not apply :active. Measure before releasing.
+          const arrow = button.querySelector('svg');
+          if (!arrow) throw new Error('Missing chapter arrow');
+          await browser.userEvent.hover(button);
+          const top = arrow.getBoundingClientRect().top;
+          await browser.commands.setMouseButton('down');
+          try {
+            await expect(button.matches(':active')).toBe(true);
+            await Promise.all(arrow.getAnimations().map((animation) => animation.finished));
+            await expect(arrow.getBoundingClientRect().top - top).toBeCloseTo(reduced ? 0 : 1, 1);
+          } finally {
+            await browser.commands.setMouseButton('up');
+          }
+        } else {
+          await userEvent.click(button);
+        }
+        await waitFor(() => expect(trigger).toHaveTextContent('John' + chapter));
+      }
+    });
+
+    await userEvent.click(trigger);
+    const overlay = await getPickerOverlay(root);
+    const book = await overlay.findByRole('button', { name: 'John' });
+    const chevron = book.querySelector('svg');
+    const list = book
+      .closest('[data-slot="accordion-item"]')
+      ?.querySelector('[data-slot="accordion-content"]');
+    if (!chevron || !list) throw new Error('Missing chapter controls');
+    await checkMotionPreferences(async (reduced) => {
+      for (const open of [false, true]) {
+        await userEvent.click(book);
+        await expect(book).toHaveAttribute('aria-expanded', String(open));
+        await expect(getComputedStyle(list).animationName).toBe(
+          reduced ? 'none' : open ? 'accordion-down' : 'accordion-up',
+        );
+        await expect(getComputedStyle(chevron).transitionProperty.includes('rotate')).toBe(
+          !reduced,
+        );
+        await Promise.all(
+          [...list.getAnimations(), ...chevron.getAnimations()].map(
+            (animation) => animation.finished,
+          ),
+        );
+        await expect(getComputedStyle(chevron).rotate).toBe(open ? '180deg' : 'none');
+        await waitFor(() => expect(list.checkVisibility()).toBe(open));
+      }
+    });
+  },
+};
+
 export const SettingsCloseShowsFocusThroughToolbar: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser', 'shadow-fresh-process'],
   args: {
@@ -1224,7 +1295,18 @@ export const RtlActionOverflow: Story = {
 
 export const NarrowLocalizedActions: Story = {
   tags: ['integration'],
-  parameters: { locale: 'ru' },
+  parameters: {
+    locale: 'ru',
+    msw: {
+      handlers: [
+        // Exercise the wider fallback labels while Inter is unavailable.
+        http.get('https://fonts.googleapis.com/*', () =>
+          HttpResponse.text('', { headers: { 'Content-Type': 'text/css' } }),
+        ),
+        ...globalHandlers,
+      ],
+    },
+  },
   render: () => (
     <VerseActionPopover
       open
@@ -1242,6 +1324,8 @@ export const NarrowLocalizedActions: Story = {
     const browser = __YV_STORYBOOK_VITEST__ ? await import('vitest/browser') : undefined;
     const page = browser?.server.provider === 'playwright' ? browser.page : undefined;
     const { innerWidth, innerHeight } = window;
+    const root = document.documentElement;
+    const originalFontSize = root.style.fontSize;
     if (page) await page.viewport(320, 640);
     else dialog.style.width = '296px';
     try {
@@ -1266,7 +1350,34 @@ export const NarrowLocalizedActions: Story = {
         await expect(range.getClientRects()).toHaveLength(1);
       }
       await checkSwatchHover(colors);
+
+      // At 250% text size, the buttons cannot share one line. A clipped
+      // button still has a layout box, so check its actual hit area.
+      if (!page || !browser) return;
+      await page.viewport(320, 480);
+      root.style.fontSize = '40px';
+      await waitFor(() =>
+        expect(dialog.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight),
+      );
+      within(colors).getAllByRole('button').at(-1)!.focus();
+      for (const action of actions) {
+        await browser.userEvent.keyboard('{Tab}');
+        await expect(action).toHaveFocus();
+        await waitFor(async () => {
+          const bounds = action.getBoundingClientRect();
+          const enlargedMenu = dialog.getBoundingClientRect();
+          await expect(bounds.left).toBeGreaterThanOrEqual(enlargedMenu.left);
+          await expect(bounds.right).toBeLessThanOrEqual(enlargedMenu.right);
+          await expect(bounds.top).toBeGreaterThanOrEqual(enlargedMenu.top);
+          await expect(bounds.bottom).toBeLessThanOrEqual(enlargedMenu.bottom);
+          const y = bounds.top + bounds.height / 2;
+          for (const x of [bounds.left + 1, bounds.right - 1]) {
+            await expect(action.contains(document.elementFromPoint(x, y))).toBe(true);
+          }
+        });
+      }
     } finally {
+      root.style.fontSize = originalFontSize;
       await page?.viewport(innerWidth, innerHeight);
     }
   },
