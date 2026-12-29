@@ -150,7 +150,7 @@ export function BibleCardPage({ active }: { active: boolean }) {
 function Option({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2.5">
-      <p className="text-[11px]/none font-bold tracking-[0.16em] text-muted-foreground uppercase">
+      <p className="text-label/none font-bold tracking-[0.16em] text-muted-foreground uppercase">
         {label}
       </p>
       {children}

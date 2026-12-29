@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { cn } from '@/lib/utils';
 
 /**
  * Long text clamped to four lines, with Show more when it overflows. The text expands and
@@ -24,7 +25,7 @@ export function ClampedText({ text, className = '' }: { text: string; className?
 
   return (
     <div className="flex flex-col items-start gap-1">
-      <p ref={paragraph} className={`${expanded ? '' : 'line-clamp-4'} ${className}`}>
+      <p ref={paragraph} className={cn(!expanded && 'line-clamp-4', className)}>
         {text}
       </p>
       {overflows || expanded ? (

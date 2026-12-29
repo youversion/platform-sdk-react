@@ -230,10 +230,10 @@ export function NoteForm({
       readOnly={saving}
       dir="auto"
       className={cn(
-        'yv:[min-block-size:3rem] yv:overflow-y-auto yv:resize-none yv:rounded-[8px] yv:border-0 yv:bg-secondary yv:p-3 yv:font-medium yv:leading-snug yv:shadow-none yv:focus-visible:ring-1',
+        'yv:[min-block-size:3rem] yv:overflow-y-auto yv:resize-none yv:rounded-control yv:border-0 yv:bg-secondary yv:p-3 yv:font-medium yv:leading-snug yv:shadow-none yv:focus-visible:ring-1',
         editing
           ? 'yv:[max-block-size:calc(6lh+1.5rem)] yv:md:text-base'
-          : 'yv:[max-block-size:calc(3lh+1.5rem)] yv:text-[13px] yv:md:text-[13px]',
+          : 'yv:[max-block-size:calc(3lh+1.5rem)] yv:text-caption yv:md:text-caption',
       )}
     />
   );

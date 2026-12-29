@@ -124,7 +124,7 @@ export function ReaderAudio({
             event.preventDefault();
             (playButtonRef.current ?? chapterButtonRef.current)?.focus({ preventScroll: true });
           }}
-          className="yv:flex yv:flex-col yv:w-full yv:max-w-lg yv:h-dvh yv:max-h-[56rem] yv:overflow-hidden yv:overscroll-contain yv:p-0 yv:bg-[var(--yv-lyrics-canvas)] yv:rounded-[28px]"
+          className="yv:flex yv:flex-col yv:w-full yv:max-w-lg yv:h-dvh yv:max-h-224 yv:overflow-hidden yv:overscroll-contain yv:p-0 yv:bg-[var(--yv-lyrics-canvas)] yv:rounded-[28px]"
         >
           {isLyricsOpen && (
             <Lyrics

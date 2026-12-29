@@ -1262,6 +1262,7 @@ function Content() {
       <div
         role="status"
         aria-live="polite"
+        data-slot="reader-feedback"
         className="yv:sticky yv:[inset-block-start:0] yv:z-20 yv:rounded-md yv:bg-background yv:px-4 yv:py-2 yv:empty:sr-only yv:text-center yv:text-destructive"
       >
         {clipboardFailed ? t('unableToShare') : null}
@@ -1423,21 +1424,24 @@ function Content() {
             />
           )}
 
-          {showLoadingOverlay ? (
-            <div
-              role="status"
-              aria-label={t('loadingPassageAriaLabel')}
-              className="yv:pointer-events-none yv:absolute yv:inset-0"
-            >
-              {/* top-[50vh] (viewport-relative) keeps the spinner centered in the scrollport.
-                  top-1/2 would resolve to 50% of the tall passage container and strand the
-                  spinner off-screen when scrolled (e.g. on version changes). */}
-              <LoaderIcon
-                className="yv:sticky yv:top-[50vh] yv:mx-auto yv:block yv:size-6 yv:-translate-y-1/2 yv:animate-spin yv:text-muted-foreground"
-                aria-hidden="true"
-              />
-            </div>
-          ) : null}
+          <div
+            aria-live="polite"
+            role="status"
+            data-slot="passage-loading"
+            className="yv:pointer-events-none yv:absolute yv:inset-0"
+          >
+            {showLoadingOverlay && (
+              <>
+                <span className="yv:sr-only">{t('loadingPassageAriaLabel')}</span>
+                {/* top-[50vh] keeps the spinner in the scrollport. Half the passage height
+                    can strand it off-screen when changing versions. */}
+                <LoaderIcon
+                  className="yv:sticky yv:top-[50vh] yv:mx-auto yv:block yv:size-6 yv:-translate-y-1/2 yv:animate-spin yv:text-muted-foreground"
+                  aria-hidden="true"
+                />
+              </>
+            )}
+          </div>
         </div>
       )}
 

@@ -8,6 +8,7 @@ import { Bone, LoadState, type Load } from '@/components/load-state';
 import { PassageLabel } from '@/components/passage-label';
 import { Thumbnail } from '@/pages/VideosPage';
 import { formatHash } from '@/routes';
+import { cn } from '@/lib/utils';
 import {
   createVideoCatalog,
   formatRuntime,
@@ -50,17 +51,13 @@ export function VideoCardsPage() {
   const loadMore = results.hasNextPage ? (
     results.isFetchingNextPage ? (
       // Same height as the button, so the list doesn't jump while the next page loads.
-      <div
-        role="status"
-        aria-label="Finding more videos"
-        className="flex h-9 items-center justify-center"
-      >
+      <div className="flex h-9 items-center justify-center">
         <LoaderCircle className="size-6 animate-spin text-muted-foreground" aria-hidden="true" />
       </div>
     ) : (
       <button
         type="button"
-        className={`${outlinePill} self-center`}
+        className={cn(outlinePill, 'self-center')}
         onClick={() => void results.fetchNextPage()}
       >
         {results.isFetchNextPageError ? 'Try again' : 'Load more videos'}
@@ -81,6 +78,9 @@ export function VideoCardsPage() {
 
   return (
     <ExamplePage>
+      <span role="status" className="sr-only">
+        {results.isFetchingNextPage && 'Finding more videos'}
+      </span>
       <ExampleHeader
         title="Video Cards"
         actions={
@@ -244,9 +244,9 @@ function VideoCard({ video }: { video: ContentLibraryVideo }) {
       >
         <Thumbnail video={video} runtime />
       </a>
-      <h2 className="text-[1.5625rem]/none font-bold tracking-tight">{video.title}</h2>
+      <h2 className="text-card-title/none font-bold tracking-tight">{video.title}</h2>
       {passageId ? (
-        <p className="text-[13px]/tight text-muted-foreground">
+        <p className="text-caption/tight text-muted-foreground">
           Related to <PassageLabel passageId={passageId} />
         </p>
       ) : null}

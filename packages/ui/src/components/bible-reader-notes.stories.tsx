@@ -49,7 +49,7 @@ const meta: Meta = {
   tags: ['shadow-fresh-process'],
   parameters: { layout: 'fullscreen' },
   render: () => (
-    <div className="yv:h-screen">
+    <div className="yv:h-dvh">
       <BibleReader.Root defaultBook="JHN" defaultChapter="1" defaultVersionId={111}>
         <BibleReader.Content />
         <BibleReader.Toolbar />
@@ -244,7 +244,7 @@ export const SavePassage: Story = {
         <button type="button" onClick={() => setIncludeSave(true)}>
           Include Save
         </button>
-        <div className="yv:h-screen">
+        <div className="yv:h-dvh">
           <BibleReader.Root
             defaultBook="JHN"
             defaultChapter="1"
@@ -1017,6 +1017,8 @@ export const WaitsForSavedNotesWhenReturningToCachedChapter: Story = {
     const overlays = await readerOverlays(root);
     const dialog = await overlays.findByRole('dialog', { name: 'John 1:4' });
     const list = within(dialog);
+    const status = list.getByRole('status');
+    await expect(status).toBeEmptyDOMElement();
     const listHeight = dialog.offsetHeight;
     await userEvent.click(list.getByRole('button', { name: editRangeNoteName }));
     const reload = delayedRangeNote();
@@ -1026,12 +1028,14 @@ export const WaitsForSavedNotesWhenReturningToCachedChapter: Story = {
       toggle.click();
       await reload.started;
       await userEvent.click(list.getByRole('button', { name: english.back }));
-      await expect(list.getByRole('status')).toBeVisible();
+      await expect(list.getByRole('status')).toBe(status);
+      await expect(status).toHaveTextContent(english.loadingEllipsis);
       await expect(dialog.offsetHeight).toBeGreaterThanOrEqual(listHeight);
     } finally {
       reload.release();
     }
     const restored = await list.findByRole('button', { name: editRangeNoteName });
+    await expect(status).toBeEmptyDOMElement();
     await waitFor(() => expect(root.activeElement).toBe(restored));
     await pressEscape();
     await waitFor(() => expect(overlays.queryByRole('dialog')).toBeNull());
@@ -1440,7 +1444,7 @@ export const SignOutClearsSavedNoteSourceSelection: Story = {
   render: function ReaderWithSignOut() {
     const { auth, signOut } = useYVAuth();
     return (
-      <div className="yv:h-screen">
+      <div className="yv:h-dvh">
         <button type="button" onClick={signOut} disabled={!auth.isAuthenticated}>
           Sign out
         </button>
@@ -2412,7 +2416,7 @@ function NotesReadHarness({
       <output aria-label="Notes read status">
         {query.loading ? 'Loading' : query.error ? 'Failed' : query.notes ? 'Ready' : 'Unavailable'}
       </output>
-      <div className="yv:h-screen">
+      <div className="yv:h-dvh">
         <BibleReader.Root book="JHN" chapter={chapter} versionId={versionId}>
           <BibleReader.Content />
         </BibleReader.Root>
@@ -2665,7 +2669,7 @@ function NotesMutationHarness() {
           </button>
         </>
       )}
-      <div className="yv:h-screen">
+      <div className="yv:h-dvh">
         <BibleReader.Root defaultBook="JHN" defaultChapter="1" defaultVersionId={111}>
           <BibleReader.Content />
         </BibleReader.Root>
@@ -3027,7 +3031,7 @@ export const HostSignInKeepsSavedNotesReadOnly: Story = {
   loaders: [prepareCallback],
   parameters: readOnlyNotesSession(singleNote),
   render: () => (
-    <div className="yv:h-screen">
+    <div className="yv:h-dvh">
       <BibleReader.Root
         defaultBook="JHN"
         defaultChapter="1"
@@ -3548,7 +3552,7 @@ export const ControlledHighlightsDuringSameChapterNavigation: Story = {
     return (
       <>
         <output aria-label="Applied highlight">{applied}</output>
-        <div className="yv:h-screen">
+        <div className="yv:h-dvh">
           <BibleReader.Root
             defaultBook="JHN"
             defaultChapter="1"
@@ -3604,7 +3608,7 @@ export const RefreshDisplayedChapterAfterNavigation: Story = {
   loaders: [prepareCallback, async () => ({ hostNavigation: new BibleReaderNavigation() })],
   parameters: writableSession,
   render: (_args, { loaded }) => (
-    <div className="yv:h-screen">
+    <div className="yv:h-dvh">
       <BibleReader.Root
         defaultBook="JHN"
         defaultChapter="1"
@@ -4120,7 +4124,7 @@ function ReloadableReader() {
       >
         <ReaderPage version={pageVersion} />
         <PendingSessionSignOut />
-        <div className="yv:h-screen">
+        <div className="yv:h-dvh">
           <BibleReader.Root defaultBook="JHN" defaultChapter="1" defaultVersionId={111}>
             <BibleReader.Content />
           </BibleReader.Root>
@@ -4600,7 +4604,7 @@ export const HostControlledSignIn: Story = {
       locale="en"
       includeAuth
     >
-      <div className="yv:h-screen">
+      <div className="yv:h-dvh">
         <BibleReader.Root defaultBook="JHN" defaultChapter="1" defaultVersionId={111}>
           <BibleReader.Content />
         </BibleReader.Root>
@@ -4634,8 +4638,8 @@ export const HostTakesOverSignIn: Story = {
         <button type="button" onClick={() => setHostOwnsSignIn(true)}>
           Use host sign-in
         </button>
-        {hostSignInRequested && <p role="status">Host sign-in requested</p>}
-        <div className="yv:h-screen">
+        <div role="status">{hostSignInRequested && <p>Host sign-in requested</p>}</div>
+        <div className="yv:h-dvh">
           <BibleReader.Root
             defaultBook="JHN"
             defaultChapter="1"

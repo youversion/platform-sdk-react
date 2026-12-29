@@ -168,7 +168,7 @@ export default function YouVersionAuthProvider({
       mounted = false;
       globalThis.window?.removeEventListener?.('storage', syncSession);
     };
-  }, [isHostControlled]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isHostControlled]); // eslint-disable-line react-hooks/exhaustive-deps -- Replaying initialization on config changes could process the OAuth callback twice.
 
   const value: AuthContextValue = {
     userInfo,

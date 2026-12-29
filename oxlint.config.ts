@@ -52,6 +52,7 @@ export default defineConfig({
   jsPlugins: [
     { name: 'anti-slop', specifier: './tools/oxlint/anti-slop/index.ts' },
     { name: 'i18next', specifier: 'eslint-plugin-i18next' },
+    { name: 'outtrue', specifier: 'outtrue' },
   ],
   categories: {
     correctness: 'error',
@@ -136,6 +137,25 @@ export default defineConfig({
               'Use `object` from `./schemas/object` so field doc comments survive in published types. To extend a schema, share a field object and spread it.',
           })),
         ],
+      },
+    },
+    {
+      files: ['packages/ui/src/**/*.tsx', 'examples/vite-react/src/**/*.tsx'],
+      rules: {
+        'outtrue/aria-label-needs-role': 'error',
+        'outtrue/dialog-needs-name': 'error',
+        'outtrue/icon-button-label': 'error',
+        'outtrue/image-needs-name': 'error',
+        'outtrue/label-in-name': 'error',
+        'outtrue/logical-properties': 'error',
+        'outtrue/no-hidden-focusable': 'error',
+        'outtrue/no-hidden-live-region': 'error',
+        'outtrue/no-squashed-icons': 'error',
+        'outtrue/no-transition-all': 'error',
+        'outtrue/reduced-motion-scroll': 'error',
+        'outtrue/reveal-on-focus': 'error',
+        'outtrue/stable-live-region': 'error',
+        'outtrue/visible-focus': 'error',
       },
     },
     {

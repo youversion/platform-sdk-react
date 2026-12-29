@@ -644,7 +644,7 @@ function SearchVerseRow({
   return (
     <button
       type="button"
-      className="yv:flex yv:w-[calc(100%+1rem)] yv:-mx-2 yv:px-2 yv:cursor-pointer yv:flex-col yv:gap-2 yv:rounded-[4px] yv:py-3 yv:text-start yv:hover:bg-muted yv:focus-visible:outline-2 yv:focus-visible:outline-ring yv:active:bg-muted"
+      className="yv:flex yv:w-[calc(100%+1rem)] yv:-mx-2 yv:px-2 yv:cursor-pointer yv:flex-col yv:gap-2 yv:rounded-cell yv:py-3 yv:text-start yv:hover:bg-muted yv:focus-visible:outline-2 yv:focus-visible:outline-ring yv:active:bg-muted"
       onClick={onSelect}
     >
       <span className="yv:text-base yv:font-semibold" dir="auto">

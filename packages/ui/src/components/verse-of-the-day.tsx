@@ -245,7 +245,7 @@ function VerseOfTheDayImplementation({
           <div className="yv:flex yv:flex-wrap yv:items-center yv:gap-2 yv:text-black yv:dark:text-white">
             {showSunIcon ? (
               <div data-slot="card-icon" className="yv:self-start">
-                <Votd className="yv:shrink-0 yv:h-10 yv:w-10" />
+                <Votd className="yv:shrink-0 yv:size-10" />
               </div>
             ) : null}
             <div className="yv:grow yv:basis-0 yv:min-w-0 yv:flex yv:flex-col yv:@max-[13rem]:order-last yv:@max-[13rem]:basis-full">
@@ -283,7 +283,7 @@ function VerseOfTheDayImplementation({
                   size="icon"
                   variant="ghost"
                 >
-                  <Share className="yv:h-6! yv:w-6!" />
+                  <Share className="yv:size-6" />
                 </Button>
               </div>
             ) : null}

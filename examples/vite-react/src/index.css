@@ -5,6 +5,11 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --text-label: 11px;
+  --text-caption: 13px;
+  --text-card-title: 1.5625rem;
+  --text-page-title: 2rem;
+  --radius-artwork: 1.25rem;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

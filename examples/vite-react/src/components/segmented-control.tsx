@@ -1,4 +1,5 @@
 import { useRef, type CSSProperties, type KeyboardEvent } from 'react';
+import { cn } from '@/lib/utils';
 
 export interface Segment<Value extends string> {
   readonly value: Value;
@@ -57,7 +58,10 @@ export function SegmentedControl<Value extends string>({
       aria-label={label}
       onKeyDown={onKeyDown}
       style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
-      className={`relative inline-grid h-9 rounded-full bg-muted p-1 text-[13px] font-semibold sm:text-sm ${className}`}
+      className={cn(
+        'relative inline-grid h-9 rounded-full bg-muted p-1 text-caption font-semibold sm:text-sm',
+        className,
+      )}
     >
       <span
         aria-hidden="true"
@@ -74,7 +78,10 @@ export function SegmentedControl<Value extends string>({
             aria-checked={checked}
             tabIndex={checked ? 0 : -1}
             onClick={() => onValueChange(item.value)}
-            className={`relative truncate rounded-full px-2 focus-visible:outline-2 focus-visible:outline-ring ${checked ? 'font-bold' : 'text-foreground/80 hover:text-foreground'}`}
+            className={cn(
+              'relative truncate rounded-full px-2 focus-visible:outline-2 focus-visible:outline-ring',
+              checked ? 'font-bold' : 'text-foreground/80 hover:text-foreground',
+            )}
           >
             {item.label}
           </button>

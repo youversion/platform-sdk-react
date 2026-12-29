@@ -644,7 +644,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                             {savedNoteCountLabel && (
                               <span
                                 data-slot="saved-note-count"
-                                className="yv:absolute yv:[inset-block-start:-0.375rem] yv:[inset-inline-end:-0.5rem] yv:flex yv:h-4 yv:min-w-4 yv:items-center yv:justify-center yv:rounded-full yv:bg-foreground yv:px-1 yv:text-[10px] yv:leading-none yv:text-background"
+                                className="yv:absolute yv:[inset-block-start:-0.375rem] yv:[inset-inline-end:-0.5rem] yv:flex yv:h-4 yv:min-w-4 yv:items-center yv:justify-center yv:rounded-full yv:bg-foreground yv:px-1 yv:text-micro yv:leading-none yv:text-background"
                               >
                                 {savedNoteCountLabel}
                               </span>

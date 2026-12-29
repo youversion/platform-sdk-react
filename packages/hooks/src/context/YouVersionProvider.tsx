@@ -183,7 +183,7 @@ function YouVersionProviderInner(
   const additionalHeadersKey = serializeAdditionalHeaders(additionalHeaders);
   const stableAdditionalHeaders = useMemo(
     () => additionalHeaders,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Equivalent headers must keep the same reference across renders.
     [additionalHeadersKey],
   );
 

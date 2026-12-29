@@ -216,12 +216,11 @@ export function ImagesPage({
           retry={() => void list.refetch()}
         />
       ) : null}
+      <span role="status" className="sr-only">
+        {loading && (items.length === 0 ? 'Loading images' : 'Loading more images')}
+      </span>
       {loading && items.length === 0 ? (
-        <div
-          role="status"
-          aria-label="Loading images"
-          className="skeleton-in grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-4 xl:grid-cols-6"
-        >
+        <div className="skeleton-in grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-4 xl:grid-cols-6">
           {Array.from({ length: 12 }, (_, index) => (
             <div key={index} className="flex flex-col gap-2">
               <Bone className="aspect-square w-full rounded-lg" />
@@ -287,11 +286,7 @@ export function ImagesPage({
       </ul>
       {loading && items.length > 0 ? (
         // Same height as Load more images, so the page doesn't jump while the next page loads.
-        <div
-          role="status"
-          aria-label="Loading more images"
-          className="flex h-9 items-center justify-center"
-        >
+        <div className="flex h-9 items-center justify-center">
           <LoaderCircle className="size-6 animate-spin text-muted-foreground" aria-hidden="true" />
         </div>
       ) : !loading && !listFailed && list.hasNextPage ? (
@@ -341,7 +336,7 @@ export function ImagesPage({
                     alt={`Verse artwork for ${readableReference(selected.passage_id)}`}
                     width={selected.width}
                     height={selected.height}
-                    className="absolute inset-0 m-auto h-auto max-h-full w-auto max-w-full rounded-xl"
+                    className="absolute inset-0 m-auto max-h-full size-auto max-w-full rounded-xl"
                   />
                 </div>
               )
@@ -367,12 +362,11 @@ export function ImagesPage({
                   </Button>
                 </Dialog.Close>
               </div>
+              <span role="status" className="sr-only">
+                {selected === null && !detail.isError && 'Loading image'}
+              </span>
               {selected === null && !detail.isError ? (
-                <div
-                  role="status"
-                  aria-label="Loading image"
-                  className="skeleton-in flex flex-col gap-5"
-                >
+                <div className="skeleton-in flex flex-col gap-5">
                   <div className="flex flex-col gap-3">
                     <Bone className="h-3 w-32" />
                     <Bone className="h-9 w-28 rounded-full" />
@@ -405,7 +399,7 @@ export function ImagesPage({
               ) : null}
               {selected ? (
                 <>
-                  <h3 className="-mb-2 text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
+                  <h3 className="-mb-2 text-label font-bold tracking-widest text-muted-foreground uppercase">
                     Verses in this image
                   </h3>
                   {parseUsfmReference(selected.passage_id) !== null ? (
@@ -414,7 +408,7 @@ export function ImagesPage({
                     // at its content height instead of growing to fill the column. On phones,
                     // where the actions sit under it, it keeps a typical verse's height while
                     // it loads, so Read in Bible and Share don't jump when the verse arrives.
-                    <div className="max-md:min-h-[16rem]">
+                    <div className="max-md:min-h-64">
                       <BibleCard
                         key={selected.id}
                         reference={selected.passage_id}

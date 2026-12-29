@@ -960,6 +960,7 @@ function VerseSelectionDemo(props: BibleTextViewProps) {
             </p>
             <Button
               disabled={!selectedVerses.length}
+              aria-label="Clear selection"
               type="button"
               size="icon"
               variant="outline"

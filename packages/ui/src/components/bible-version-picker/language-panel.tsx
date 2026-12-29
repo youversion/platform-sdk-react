@@ -27,9 +27,6 @@ import {
 } from './index';
 import { LanguageRow } from './language-row';
 
-const languageTabClassName =
-  'yv:rounded-full yv:p-0 yv:text-sm yv:font-bold yv:text-foreground! yv:data-[state=active]:bg-foreground! yv:data-[state=active]:text-background! yv:data-[state=active]:shadow-none!';
-
 function isInsideShadowRoot(node: HTMLElement): boolean {
   const root = node.getRootNode();
   const ShadowRootConstructor = node.ownerDocument.defaultView?.ShadowRoot;
@@ -110,7 +107,7 @@ export const LanguageSearchButton = forwardRef<HTMLButtonElement>(
         type="button"
         variant="ghost"
         size="icon"
-        className="yv:w-6 yv:h-6 yv:text-muted-foreground"
+        className="yv:size-6 yv:text-muted-foreground"
         aria-label={t('searchLanguages')}
         data-slot="language-search-open"
         onClick={() => setView('languageSearch')}
@@ -135,7 +132,7 @@ export const LanguageBackButton = forwardRef<
       onClick={onClick}
       variant="ghost"
       size="icon"
-      className="yv:w-6 yv:h-6 yv:text-muted-foreground"
+      className="yv:size-6 yv:text-muted-foreground"
       data-slot="language-back"
     >
       <ChevronBackwardIcon className="yv:size-5" />
@@ -298,21 +295,13 @@ export function BibleLanguagePickerContent({
             onValueChange={setLanguageTab}
           >
             <TabsList
-              className="yv:mx-4 yv:w-[calc(100%-4*var(--yv-spacing)*2)] yv:rounded-full yv:border yv:border-border yv:bg-transparent yv:p-0.5"
+              className="yv:mx-4 yv:w-[calc(100%-4*var(--yv-spacing)*2)]"
               onFocus={focusSelectedLanguageTabOnShadowEntry}
             >
-              <TabsTrigger
-                className={languageTabClassName}
-                value="suggested"
-                onKeyDown={handleShadowLanguageTabKeyDown}
-              >
+              <TabsTrigger value="suggested" onKeyDown={handleShadowLanguageTabKeyDown}>
                 {t('suggested')}
               </TabsTrigger>
-              <TabsTrigger
-                className={languageTabClassName}
-                value="all"
-                onKeyDown={handleShadowLanguageTabKeyDown}
-              >
+              <TabsTrigger value="all" onKeyDown={handleShadowLanguageTabKeyDown}>
                 {t('allLanguagesTab', { count: totalLanguages })}
               </TabsTrigger>
             </TabsList>

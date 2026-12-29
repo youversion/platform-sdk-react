@@ -500,7 +500,8 @@ function Content({ onRequestClose, onSelect }: BibleChapterPickerContentProps) {
                         variant="secondary"
                         size="icon"
                         data-testid="intro-chapter-button"
-                        className="yv:aspect-square yv:w-full yv:h-full yv:flex yv:items-center yv:justify-center yv:rounded-[4px]"
+                        aria-label={bookItem.intro.title.trim() || bookItem.intro.id}
+                        className="yv:aspect-square yv:size-full yv:flex yv:items-center yv:justify-center yv:rounded-cell"
                         onClick={() =>
                           handleChapterButtonClick(bookItem.id, bookItem.intro?.passage_id || '')
                         }
@@ -515,7 +516,7 @@ function Content({ onRequestClose, onSelect }: BibleChapterPickerContentProps) {
                           key={`${bookItem.id}-${chapterRef.passage_id}`}
                           variant="secondary"
                           size="icon"
-                          className="yv:aspect-square yv:w-full yv:h-full yv:flex yv:items-center yv:justify-center yv:rounded-[4px] yv:text-base yv:font-bold yv:leading-none yv:text-foreground"
+                          className="yv:aspect-square yv:size-full yv:flex yv:items-center yv:justify-center yv:rounded-cell yv:text-base yv:font-bold yv:leading-none yv:text-foreground"
                           onClick={() =>
                             handleChapterButtonClick(bookItem.id, chapterRef.passage_id)
                           }
@@ -534,7 +535,7 @@ function Content({ onRequestClose, onSelect }: BibleChapterPickerContentProps) {
             </AccordionItem>
           ))
         ) : (
-          <div className="yv:w-full yv:h-full yv:flex yv:items-center yv:justify-center yv:py-4 yv:text-center yv:text-balance yv:text-muted-foreground yv:text-sm">
+          <div className="yv:size-full yv:flex yv:items-center yv:justify-center yv:py-4 yv:text-center yv:text-balance yv:text-muted-foreground yv:text-sm">
             {t('noBibleSearchResults')}
           </div>
         )}

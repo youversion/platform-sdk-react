@@ -20,7 +20,7 @@ function InputGroup({ className, ...props }: React.ComponentProps<'div'>): React
         'yv:has-[>[data-align=block-end]]:h-auto yv:has-[>[data-align=block-end]]:flex-col yv:has-[>[data-align=block-end]]:[&>input]:pt-3',
 
         // Focus state.
-        'yv:has-[[data-slot=input-group-control]:focus-visible]:border-ring yv:has-[[data-slot=input-group-control]:focus-visible]:ring-ring/50 yv:has-[[data-slot=input-group-control]:focus-visible]:ring-[3px]',
+        'yv:has-[[data-slot=input-group-control]:focus-visible]:border-ring yv:has-[[data-slot=input-group-control]:focus-visible]:ring-ring/50 yv:has-[[data-slot=input-group-control]:focus-visible]:ring-3',
 
         // Error state.
         'yv:has-[[data-slot][aria-invalid=true]]:ring-destructive/20 yv:has-[[data-slot][aria-invalid=true]]:border-destructive yv:dark:has-[[data-slot][aria-invalid=true]]:ring-destructive/40',
