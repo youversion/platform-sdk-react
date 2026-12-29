@@ -314,9 +314,9 @@ function wrapVerseContent(doc: Document): void {
   verseMarkers.forEach(processVerseMarker);
 }
 
-function assignFootnoteKeys(doc: Document): void {
+function assignFootnoteKeys(footnotes: Element[]): void {
   let introIdx = 0;
-  doc.querySelectorAll('.yv-n.f').forEach((fn) => {
+  footnotes.forEach((fn) => {
     const verseNum = fn.closest('.yv-v[v]')?.getAttribute('v');
     fn.setAttribute(FOOTNOTE_KEY_ATTR, verseNum ?? `intro-${introIdx++}`);
   });
@@ -441,9 +441,9 @@ export function transformBibleHtml(
   }
 
   wrapVerseContent(doc);
-  assignFootnoteKeys(doc);
 
-  const footnotes = Array.from(doc.querySelectorAll('.yv-n.f'));
+  const footnotes = Array.from(doc.querySelectorAll('.yv-n.f, .yv-n.fe'));
+  assignFootnoteKeys(footnotes);
   replaceFootnotesWithAnchors(doc, footnotes);
 
   addNbspToVerseLabels(doc);
