@@ -131,8 +131,8 @@ export function stashPendingHighlight(pending: PendingHighlight): void {
 
 /**
  * Appends an intent (a queued write that lost permission), applying verse-level
- * last-wins so entries never overlap on verses: the new entry's verses are
- * removed from earlier entries, entries left with zero verses are dropped, then
+ * last-wins within a version, book, and chapter: the new entry's verses are
+ * removed from matching entries, entries left with zero verses are dropped, then
  * the new entry is appended last. Expired entries are dropped in the process.
  *
  * @param now Injectable clock for tests; defaults to `Date.now()`.
@@ -142,6 +142,14 @@ export function appendPendingHighlight(pending: PendingHighlight, now: number = 
   const claimedVerses = new Set(pending.verses);
   const merged: PendingHighlight[] = [];
   for (const entry of existing) {
+    if (
+      entry.versionId !== pending.versionId ||
+      entry.book !== pending.book ||
+      entry.chapter !== pending.chapter
+    ) {
+      merged.push(entry);
+      continue;
+    }
     const remaining = entry.verses.filter((verse) => !claimedVerses.has(verse));
     if (remaining.length === 0) continue;
     merged.push({ ...entry, verses: remaining });
