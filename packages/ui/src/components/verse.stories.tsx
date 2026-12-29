@@ -52,6 +52,20 @@ const MULTIPLE_FOOTNOTE_SINGLE_VERSE_HTML = `
   </div>
 `;
 
+const INDENTED_PARAGRAPHS = [
+  { marker: 'pi', indent: 1, marginEnd: 0.6 },
+  { marker: 'pi1', indent: 1, marginEnd: 0.6 },
+  { marker: 'ipi', indent: 1, marginEnd: 0.6 },
+  { marker: 'pi2', indent: 2, marginEnd: 0 },
+  { marker: 'pi3', indent: 3, marginEnd: 0 },
+];
+
+function indentedParagraphs(text: string) {
+  return INDENTED_PARAGRAPHS.map(
+    ({ marker }) => `<div class="${marker}">${marker}: ${text}</div>`,
+  ).join('');
+}
+
 const SWIFT_TYPOGRAPHY_FIXTURE_HTML = `
   <div class="imt1">The Gospel According to John</div><div class="imt2">The Word Became Flesh</div>
   <div class="imte2">Introduction ending</div><div class="imt3">The witness of John</div><div class="is1">Jesus, the Lamb of God</div>
@@ -90,6 +104,7 @@ const SWIFT_TYPOGRAPHY_FIXTURE_HTML = `
   <div class="mt">mt: Main title</div><div class="cd">cd: Chapter description</div><div class="yv-h cd">yv-h cd: Heading description</div>
   <div class="iot">Outline</div><div class="io">io: Outline</div><div class="io1">io1: Outline 1</div><div class="io2">io2: Outline 2</div>
   <div class="io3">io3: Outline 3</div><div class="io4">io4: Outline 4</div>
+  ${indentedParagraphs('This indented paragraph continues onto another line so the first line and the remaining lines can be compared at every reading width.')}
   <div class="imi">imi: Indented introduction paragraph that wraps onto a second line to show the indent.</div>
   <div class="ipq">ipq: Introduction quote that wraps onto a second line to show the first-line indent.</div>
   <div class="ipr">ipr: Right-aligned introduction</div><div class="pr">pr: Right-aligned paragraph</div>
@@ -105,6 +120,7 @@ const SWIFT_TYPOGRAPHY_RTL_HTML = `
   <div class="mt1">בְּרֵאשִׁית</div><div class="p"><span class="yv-v" v="1"><span class="yv-vlbl">1</span><span class="va">1א</span>
   בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ׃</span></div>
   <div class="io1">io1: רָאשֵׁי פְּרָקִים</div><div class="io2">io2: רָאשֵׁי פְּרָקִים</div>
+  ${indentedParagraphs('הפסקה הזאת ארוכה מספיק כדי להמשיך לשורה נוספת וכך אפשר להשוות את תחילת השורה הראשונה לתחילת השורות הבאות בכל רוחב קריאה.')}
   <div class="imi">imi: הַקְדָּמָה מוּזַחַת שֶׁנִּמְשֶׁכֶת לְשׁוּרָה שְׁנִיָּה כְּדֵי לְהַרְאוֹת אֶת הַהֲזָחָה</div>
   <div class="ipq">ipq: צִיטוּט בַּהַקְדָּמָה שֶׁנִּמְשָׁךְ לְשׁוּרָה שְׁנִיָּה כְּדֵי לְהַרְאוֹת הֲזָחַת שׁוּרָה רִאשׁוֹנָה</div>
   <div class="lim1">lim1: פְּרִיט רְשִׁימָה</div>
@@ -605,7 +621,13 @@ export const SwiftTypographyFixture: Story = {
   parameters: { layout: 'padded' },
   tags: ['integration'],
   play: async ({ canvasElement }) => {
-    const readers = canvasElement.querySelectorAll<HTMLElement>('[data-slot="yv-bible-renderer"]');
+    const readers = await waitFor(() => {
+      const elements = canvasElement.querySelectorAll<HTMLElement>(
+        '[data-slot="yv-bible-renderer"]',
+      );
+      if (elements.length !== 2) throw new Error('Expected both LTR and RTL readers to mount');
+      return elements;
+    });
     const ltr = readers[0]!;
     const rtl = readers[1]!;
     const style = (selector: string) => getComputedStyle(ltr.querySelector<HTMLElement>(selector)!);
@@ -657,6 +679,31 @@ export const SwiftTypographyFixture: Story = {
     await expect(getComputedStyle(standalone.querySelector('.imt1')!).marginTop).toBe('24px');
     await expect(getComputedStyle(standalone.querySelector('.is1 .rq')!).fontSize).toBe('19.92px');
     await expect(getComputedStyle(standalone.querySelector('.is1 .va')!).fontSize).toBe('15.6px');
+
+    for (const reader of [ltr, rtl, standalone]) {
+      const start = reader === rtl ? 'right' : 'left';
+      for (const { marker, indent, marginEnd } of INDENTED_PARAGRAPHS) {
+        const paragraph = reader.querySelector(`.${marker}`)!;
+        const css = getComputedStyle(paragraph);
+        const em = parseFloat(css.fontSize);
+        await expect(css.marginBlockStart).toBe('0px');
+        await expect(parseFloat(css.marginBlockEnd)).toBeCloseTo(marginEnd * em);
+
+        const range = document.createRange();
+        range.selectNodeContents(paragraph);
+        const edge = paragraph.getBoundingClientRect()[start];
+        // The Latin marker and Hebrew prose produce separate fragments on the same line.
+        const offsets = new Map<number, number>();
+        for (const rect of Array.from(range.getClientRects())) {
+          const offset = Math.abs(rect[start] - edge);
+          offsets.set(rect.top, Math.min(offsets.get(rect.top) ?? Infinity, offset));
+        }
+        await expect(offsets.size).toBeGreaterThan(1);
+        const [first, continuation] = offsets.values();
+        await expect(first).toBeCloseTo((indent + 1) * em, 0);
+        await expect(continuation).toBeCloseTo(indent * em, 0);
+      }
+    }
 
     for (const reader of [ltr, standalone]) {
       const indented = reader.querySelector('[data-indent-fixture]')!;

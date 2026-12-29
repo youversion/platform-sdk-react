@@ -250,6 +250,7 @@ export function VersionList({
           <InputGroup className="yv:h-auto yv:rounded-full yv:border-0 yv:bg-muted yv:py-1 yv:shadow-none">
             <InputGroupInput
               aria-label={t('searchVersions')}
+              className="yv:md:any-pointer-coarse:text-base"
               type="text"
               placeholder={t('searchVersions')}
               dir="auto"

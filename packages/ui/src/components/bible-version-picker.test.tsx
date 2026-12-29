@@ -85,6 +85,8 @@ type OverrideSetup = {
   languagesLoading?: boolean;
   versionsLanguageInfoLoading?: boolean;
   filteredVersions?: BibleVersion[];
+  allVersions?: BibleVersion[];
+  languages?: Language[];
 };
 
 function defaultOverrides({
@@ -92,6 +94,8 @@ function defaultOverrides({
   languagesLoading = false,
   versionsLanguageInfoLoading = false,
   filteredVersions = mockVersions,
+  allVersions,
+  languages = mockLanguages,
 }: OverrideSetup = {}): HookOverrides {
   return {
     useVersions: (languageId) => {
@@ -100,16 +104,18 @@ function defaultOverrides({
           versions: versionsLanguageInfoLoading
             ? null
             : {
-                data: mockLanguages.map((language, index) => ({
-                  ...mockVersions[0]!,
-                  id: language.id === 'en' ? 111 : language.id === 'es' ? 222 : 333,
-                  language_tag: language.id,
-                  localized_abbreviation: language.id,
-                  abbreviation: language.id,
-                  title: language.language,
-                  localized_title: language.language,
-                  youversion_deep_link: `https://bible.com/versions/${index}`,
-                })),
+                data:
+                  allVersions ??
+                  languages.map((language, index) => ({
+                    ...mockVersions[0]!,
+                    id: language.id === 'en' ? 111 : language.id === 'es' ? 222 : 333 + index,
+                    language_tag: language.id,
+                    localized_abbreviation: language.id,
+                    abbreviation: language.id,
+                    title: language.language,
+                    localized_title: language.language,
+                    youversion_deep_link: `https://bible.com/versions/${index}`,
+                  })),
                 next_page_token: null,
               },
           loading: versionsLanguageInfoLoading,
@@ -135,7 +141,7 @@ function defaultOverrides({
       languages: languagesLoading
         ? null
         : {
-            data: params && 'country' in params ? [mockLanguages[0]!] : mockLanguages,
+            data: params && 'country' in params ? languages.slice(0, 1) : languages,
             next_page_token: null,
           },
       loading: languagesLoading,
@@ -143,7 +149,7 @@ function defaultOverrides({
       refetch: () => undefined,
     }),
     useLanguage: () => ({
-      language: mockLanguages[0]!,
+      language: languages[0] ?? mockLanguages[0]!,
       loading: false,
       error: null,
       refetch: () => undefined,
@@ -920,6 +926,168 @@ describe('BibleVersionPicker', () => {
 
     expect(screen.getByRole('tab', { name: /suggested/i })).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: /search languages/i })).not.toBeInTheDocument();
+  });
+
+  it('pluralizes version and language counts and falls back to versionsStatistics when plural keys are missing', async () => {
+    resetPickerTestEnvironment();
+    const previousLanguage = i18n.language;
+    const previousAr: unknown = i18n.getResourceBundle('ar', 'translation');
+    const previousEs: unknown = i18n.getResourceBundle('es', 'translation');
+
+    const makeCatalog = (versionCount: number, languageCount: number): OverrideSetup => {
+      const languages: Language[] = Array.from({ length: languageCount }, (_, index) => ({
+        id: `lang-${index}`,
+        language: `Language ${index}`,
+        display_names: { en: `Language ${index}` },
+        speaking_population: 1000,
+      }));
+      const allVersions: BibleVersion[] = Array.from({ length: versionCount }, (_, index) => ({
+        ...mockVersions[0]!,
+        id: 1000 + index,
+        language_tag: languages[index % languageCount]!.id,
+      }));
+      return { allVersions, languages };
+    };
+
+    const assertHeaderStats = async (
+      locale: string,
+      versions: number,
+      languages: number,
+      expected: string,
+      unexpected?: string,
+    ) => {
+      await act(async () => {
+        await i18n.changeLanguage(locale);
+      });
+      const { unmount } = renderPicker(makeCatalog(versions, languages));
+      await openPicker();
+      expect(screen.getByText(expected)).toBeInTheDocument();
+      if (unexpected) {
+        expect(screen.queryByText(unexpected)).not.toBeInTheDocument();
+      }
+      unmount();
+    };
+
+    try {
+      await assertHeaderStats('en', 1, 1, '1 Version in 1 Language');
+      await assertHeaderStats('en', 2, 1, '2 Versions in 1 Language');
+      await assertHeaderStats('en', 2, 2, '2 Versions in 2 Languages');
+      await assertHeaderStats('en', 5, 5, '5 Versions in 5 Languages');
+
+      // The shipped Portuguese bundle has a mistranslated versionsCount_other
+      for (const locale of ['pt', 'pt-BR']) {
+        await assertHeaderStats(
+          locale,
+          5,
+          2,
+          '5 versões em 2 idiomas',
+          'Versões em 5 em 2 Idiomas',
+        );
+      }
+
+      // The shipped Czech languagesCount forms use the wrong grammatical case after "v"
+      for (const locale of ['cs', 'cs-CZ']) {
+        await assertHeaderStats(locale, 5, 5, '5 překladů v 5 jazycích', 'Překlady – 5 v 5 jazyků');
+      }
+
+      // Exercise Arabic CLDR plural rules (one, two/dual, few) with distinct forms
+      // so the test stays resilient to future Crowdin wording updates.
+      i18n.removeResourceBundle('ar', 'translation');
+      i18n.addResourceBundle(
+        'ar',
+        'translation',
+        {
+          bibleVersionsHeading: 'إصدارات الكتاب المقدس',
+          versionsInLanguages: '{{versions}} في {{languages}}',
+          versionsCount_one: 'إصدار واحد ({{count, number}})',
+          versionsCount_two: 'إصداران ({{count, number}})',
+          versionsCount_few: '{{count, number}} إصدارات',
+          languagesCount_one: 'لغة واحدة ({{count, number}})',
+          languagesCount_two: 'لغتان ({{count, number}})',
+          languagesCount_few: '{{count, number}} لغات',
+        },
+        false,
+        true,
+      );
+      await assertHeaderStats('ar', 1, 1, 'إصدار واحد (1) في لغة واحدة (1)');
+      await assertHeaderStats('ar', 2, 2, 'إصداران (2) في لغتان (2)');
+      await assertHeaderStats('ar', 5, 5, '5 إصدارات في 5 لغات');
+      await assertHeaderStats('ar', 5, 2, '5 إصدارات في لغتان (2)');
+
+      // Fallback when only the requested languagesCount category (two) is missing
+      i18n.removeResourceBundle('ar', 'translation');
+      i18n.addResourceBundle(
+        'ar',
+        'translation',
+        {
+          bibleVersionsHeading: 'إصدارات الكتاب المقدس',
+          versionsStatistics: '{{versionsCount}} نسخة بـ {{languagesCount}} لغة',
+          versionsInLanguages: '{{versions}} في {{languages}}',
+          versionsCount_few: '{{count, number}} إصدارات',
+          languagesCount_one: 'لغة واحدة ({{count, number}})',
+          languagesCount_few: '{{count, number}} لغات',
+          languagesCount_other: '{{count, number}} لغة',
+        },
+        false,
+        true,
+      );
+      await assertHeaderStats('ar', 5, 2, '5 نسخة بـ 2 لغة');
+
+      // Fallback when all three plural keys are missing (e.g. es awaiting Crowdin)
+      i18n.removeResourceBundle('es', 'translation');
+      i18n.addResourceBundle(
+        'es',
+        'translation',
+        {
+          bibleVersionsHeading: 'Versiones de la Biblia',
+          versionsStatistics: '{{versionsCount}} Versiones en {{languagesCount}} idiomas',
+        },
+        false,
+        true,
+      );
+      await assertHeaderStats('es', 1, 1, '1 Versiones en 1 idiomas');
+
+      // Fallback when versionsInLanguages exists without count keys (e.g. ro)
+      i18n.removeResourceBundle('es', 'translation');
+      i18n.addResourceBundle(
+        'es',
+        'translation',
+        {
+          bibleVersionsHeading: 'Versiones de la Biblia',
+          versionsStatistics: '{{versionsCount}} Versiones en {{languagesCount}} idiomas',
+          versionsInLanguages: '{{versions}} en {{languages}}',
+        },
+        false,
+        true,
+      );
+      await assertHeaderStats('es', 2, 2, '2 Versiones en 2 idiomas');
+
+      // Fallback when count keys exist without versionsInLanguages
+      i18n.removeResourceBundle('es', 'translation');
+      i18n.addResourceBundle(
+        'es',
+        'translation',
+        {
+          bibleVersionsHeading: 'Versiones de la Biblia',
+          versionsStatistics: '{{versionsCount}} Versiones en {{languagesCount}} idiomas',
+          versionsCount_one: '{{count, number}} versión',
+          versionsCount_other: '{{count, number}} versiones',
+          languagesCount_one: '{{count, number}} idioma',
+          languagesCount_other: '{{count, number}} idiomas',
+        },
+        false,
+        true,
+      );
+      await assertHeaderStats('es', 5, 5, '5 Versiones en 5 idiomas');
+    } finally {
+      i18n.removeResourceBundle('ar', 'translation');
+      i18n.addResourceBundle('ar', 'translation', previousAr, false, true);
+      i18n.removeResourceBundle('es', 'translation');
+      i18n.addResourceBundle('es', 'translation', previousEs, false, true);
+      await act(async () => {
+        await i18n.changeLanguage(previousLanguage);
+      });
+    }
   });
 });
 
