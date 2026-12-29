@@ -324,7 +324,15 @@
   }
 
   /* Inline emphasis changes the face but keeps the enclosing end title’s size. */
-  & :is(.imte, .imte1, .imte2) :is(.it, .bd, .pn) {
+  & .imte .it,
+  & .imte .bd,
+  & .imte .pn,
+  & .imte1 .it,
+  & .imte1 .bd,
+  & .imte1 .pn,
+  & .imte2 .it,
+  & .imte2 .bd,
+  & .imte2 .pn {
     font-size: inherit;
   }
 
