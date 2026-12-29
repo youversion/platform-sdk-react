@@ -1,8 +1,30 @@
 'use client';
 
 import { useContext, useMemo } from 'react';
-import { ApiClient } from '@youversion/platform-core';
+import { ApiClient, type ApiConfig } from '@youversion/platform-core';
 import { YouVersionContext } from '../context/YouVersionContext';
+import { SDK_VERSION_HEADER_NAME, buildSdkVersionHeaderValue } from '../version';
+
+const SDK_VERSION_HEADER_NAME_LOWER = SDK_VERSION_HEADER_NAME.toLowerCase();
+
+function buildAdditionalHeaders(
+  callerHeaders: ApiConfig['additionalHeaders'],
+): NonNullable<ApiConfig['additionalHeaders']> {
+  const headers = new Map<string, string>([
+    [SDK_VERSION_HEADER_NAME, buildSdkVersionHeaderValue()],
+  ]);
+
+  if (callerHeaders) {
+    for (const [key, value] of Object.entries(callerHeaders)) {
+      headers.set(
+        key.toLowerCase() === SDK_VERSION_HEADER_NAME_LOWER ? SDK_VERSION_HEADER_NAME : key,
+        value,
+      );
+    }
+  }
+
+  return Object.fromEntries(headers);
+}
 
 /**
  * @internal
@@ -34,7 +56,7 @@ export function useApiClient(options: { optional?: boolean } = {}): ApiClient | 
       apiHost: context.apiHost,
       timeout: context.timeout,
       installationId: context.installationId,
-      additionalHeaders: context.additionalHeaders,
+      additionalHeaders: buildAdditionalHeaders(context.additionalHeaders),
     });
   }, [
     context?.appKey,

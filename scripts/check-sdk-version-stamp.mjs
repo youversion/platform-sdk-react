@@ -11,7 +11,7 @@
 // artifact would tag traffic as `-dev`. (Grepping for `-dev` directly would
 // false-positive: the ternary's dead branch keeps the suffix in every build.)
 //
-// Usage: node scripts/check-sdk-version-stamp.mjs core
+// Usage: node scripts/check-sdk-version-stamp.mjs core|hooks
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -21,6 +21,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const PACKAGE_DIRS = {
   core: 'packages/core',
+  hooks: 'packages/hooks',
 };
 
 const pkg = process.argv[2];
@@ -83,7 +84,7 @@ if (unstamped.length > 0) {
   console.error(
     `check-sdk-version-stamp: ${packageDir} would publish an unstamped (-dev) X-YVP-Sdk header.\n` +
       `Affected files: ${unstamped.join(', ')}\n` +
-      `Publish via a build with YVP_PUBLISH_BUILD=true (core's prepublishOnly does this).`,
+      `Publish via a build with YVP_PUBLISH_BUILD=true (${pkg}'s prepublishOnly does this).`,
   );
   process.exit(1);
 }

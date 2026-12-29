@@ -45,10 +45,16 @@ jobs:
       # can carry the newest creation date); changesets pushes a matching
       # git tag per published version.
       - name: Check out latest published UI release (manual runs)
+        id: manual_release
         if: github.event_name == 'workflow_dispatch'
         run: |
           git fetch --tags --quiet origin
           version="$(npm view @youversion/platform-react-ui version)"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          if [[ "${version}" == *-* ]]; then
+            echo "::notice::npm latest is prerelease @youversion/platform-react-ui@${version}; skipping tag checkout and CDN stylesheet upload."
+            exit 0
+          fi
           tag="@youversion/platform-react-ui@${version}"
           if ! git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
             echo "::error::npm latest is ${version} but tag ${tag} does not exist in this repository; cannot determine which stylesheet to publish."
@@ -104,25 +110,59 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo '${{ steps.changesets.outputs.publishedPackages }}' | jq -r '.[] | "- \(.name)@\(.version)"' >> $GITHUB_STEP_SUMMARY
 
-      # When a new @youversion/platform-react-ui version is published, upload its
-      # compiled stylesheet to the cdn.youversion.com origin bucket so it is served
-      # at https://cdn.youversion.com/platform/<major>/bible.css (YPE-1733).
+      # When a new stable @youversion/platform-react-ui version is published, upload
+      # its compiled stylesheet to the cdn.youversion.com origin bucket so it is
+      # served at https://cdn.youversion.com/platform/<major>/bible.css (YPE-1733).
+      # Prerelease versions (containing `-`) are skipped so beta/rc builds never
+      # overwrite the production stylesheet.
       # The <major> path segment comes from packages/ui/CDN_CSS_MAJOR_VERSION and is
       # bumped only for breaking CSS changes — see PUBLISHING.md.
       # Also runs on workflow_dispatch as the manual recovery path (see `on:` above).
-      - name: Authenticate to Google Cloud
+      - name: Check CDN stylesheet publish eligibility
+        id: cdn_gate
         if: github.event_name == 'workflow_dispatch' || (steps.changesets.outputs.published == 'true' && contains(fromJSON(steps.changesets.outputs.publishedPackages).*.name, '@youversion/platform-react-ui'))
+        env:
+          MANUAL_UI_VERSION: ${{ steps.manual_release.outputs.version }}
+          PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.publishedPackages }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            UI_VERSION="${MANUAL_UI_VERSION:-$(jq -r '.version' packages/ui/package.json)}"
+          else
+            UI_VERSION="$(printf '%s' "${PUBLISHED_PACKAGES}" | jq -r '.[] | select(.name == "@youversion/platform-react-ui") | .version' | head -n 1)"
+          fi
+
+          if [ -z "${UI_VERSION}" ]; then
+            echo "::notice::Could not determine published @youversion/platform-react-ui version; skipping CDN stylesheet upload."
+            echo "should_upload=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "${UI_VERSION}" == *-* ]]; then
+            echo "::notice::Skipping CDN stylesheet upload for prerelease @youversion/platform-react-ui@${UI_VERSION}."
+            {
+              echo "## CDN Stylesheet :art:"
+              echo ""
+              echo "Skipped: \`@youversion/platform-react-ui@${UI_VERSION}\` is a prerelease; prerelease builds do not overwrite production CDN stylesheets."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "should_upload=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "should_upload=true" >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate to Google Cloud
+        if: steps.cdn_gate.outputs.should_upload == 'true'
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
         with:
           workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
           service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
 
       - name: Set up Cloud SDK
-        if: github.event_name == 'workflow_dispatch' || (steps.changesets.outputs.published == 'true' && contains(fromJSON(steps.changesets.outputs.publishedPackages).*.name, '@youversion/platform-react-ui'))
+        if: steps.cdn_gate.outputs.should_upload == 'true'
         uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
 
       - name: Publish UI stylesheet to CDN
-        if: github.event_name == 'workflow_dispatch' || (steps.changesets.outputs.published == 'true' && contains(fromJSON(steps.changesets.outputs.publishedPackages).*.name, '@youversion/platform-react-ui'))
+        if: steps.cdn_gate.outputs.should_upload == 'true'
         run: |
           # Feature-flag gate (feature.platform.sdkCssCdn, defined in the
           # transformers flag manifest): read the prod Firebase Remote Config
