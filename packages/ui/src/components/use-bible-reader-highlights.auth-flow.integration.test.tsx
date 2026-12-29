@@ -60,7 +60,7 @@ function setLocation(href: string) {
 }
 
 function httpError(status: number): Error {
-  return Object.assign(new Error(`HTTP ${status}`), { status });
+  return Object.assign(new Error(`HTTP ${status}`), { status, method: 'POST' });
 }
 
 beforeEach(() => {
@@ -499,6 +499,47 @@ it.each([
     });
   },
 );
+
+it('keeps a newer save when an enabled Reader mounts after ordinary sign-in', async () => {
+  const signIn = vi.spyOn(YouVersionAPIUsers, 'signIn').mockResolvedValue(undefined);
+  const create = vi
+    .spyOn(HighlightsClient.prototype, 'createHighlight')
+    .mockImplementation(async (data) => data);
+  let authenticated = false;
+  const wrapper = createProviders(() => authenticated);
+  const initial = renderHook(() => useBibleReaderHighlights(options), { wrapper });
+  act(() => {
+    initial.result.current.apply('ffec5b', [16]);
+  });
+  act(() => initial.result.current.confirmSignInDialog());
+  await waitFor(() => expect(signIn).toHaveBeenCalledOnce());
+  initial.unmount();
+
+  // Ordinary sign-in grants highlights without a data-exchange callback.
+  const returned = renderHook(
+    () => useBibleReaderHighlights({ ...options, authenticationEnabled: false }),
+    { wrapper },
+  );
+  YouVersionPlatformConfiguration.saveGrantedPermissions(['highlights']);
+  authenticated = true;
+  returned.rerender();
+  expect(create).not.toHaveBeenCalled();
+  act(() => {
+    returned.result.current.apply('b4ffc1', [16]);
+  });
+  await waitFor(() =>
+    expect(create).toHaveBeenCalledWith({
+      version_id: 111,
+      passage_id: 'JHN.3.16',
+      color: 'b4ffc1',
+    }),
+  );
+  returned.unmount();
+
+  renderHook(() => useBibleReaderHighlights({ ...options, chapter: '4' }), { wrapper });
+  expect(create).toHaveBeenCalledOnce();
+  expect(readPendingHighlights()).toEqual([]);
+});
 
 it('with authentication disabled, records a consent return without replaying the pending highlight', async () => {
   setLocation(

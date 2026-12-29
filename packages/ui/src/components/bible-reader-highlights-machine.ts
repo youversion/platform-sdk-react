@@ -48,6 +48,7 @@ import { isPaletteHighlightColor, type HighlightedVerses } from '@/lib/highlight
 import {
   appendPendingHighlight,
   clearPendingHighlight,
+  discardPendingHighlightVerses,
   peekPendingHighlights,
   readPendingHighlights,
   stashPendingHighlight,
@@ -216,26 +217,19 @@ function versesInRun(run: VerseRun): number[] {
   return verses;
 }
 
-/**
- * Pulls an HTTP status off a thrown ApiClient error (possibly wrapped in our own
- * `BibleReaderHighlightError`). Defers to core's `getHttpStatus` for the actual
- * status contract so the error shape stays owned by the client layer.
- */
-function extractStatus(error: BibleReaderHighlightError): number | undefined {
-  return getHttpStatus(error.cause);
+// A catalog GET or local version filter can also return 403 before any
+// highlight mutation. Only the mutation can establish a denied write.
+function writeStatus(error: BibleReaderHighlightError): number | undefined {
+  return getHttpStatus(error.cause, { method: error.operation === 'apply' ? 'POST' : 'DELETE' });
 }
 
-/**
- * A 401/403 means the app lost (or never had) the highlights permission.
- *
- * DEFERRED (accepted for dark launch): a 401 from an *expired token* (not a
- * missing permission) also lands here and misroutes to the permission re-prompt
- * instead of a token refresh / re-auth. Follow-up: distinguish auth-expiry from
- * permission-denied at this boundary.
- */
-function isPermissionError(error: BibleReaderHighlightError): boolean {
-  const status = extractStatus(error);
+function isDenial(status: number | undefined): boolean {
   return status === 401 || status === 403;
+}
+
+function hasCurrentGrant(context: HighlightsContext): boolean {
+  const services = context.services.current;
+  return services.isCurrentAccount(context.userId) && services.hasHighlightsPermission();
 }
 
 function logWriteFailures(failures: BibleReaderHighlightError[], color: string): void {
@@ -415,9 +409,9 @@ export const bibleReaderHighlightsMachine = setup({
       event.verses.length > 0 &&
       isPaletteHighlightColor(event.color) &&
       context.isAuthenticated &&
-      (context.authenticationEnabled ||
-        context.services.current.isCurrentAccount(context.userId)) &&
-      context.services.current.hasHighlightsPermission(),
+      (context.authenticationEnabled
+        ? context.services.current.hasHighlightsPermission()
+        : hasCurrentGrant(context)),
     tapNeedsSignIn: ({ context, event }) =>
       event.type === 'TAP_COLOR' &&
       event.verses.length > 0 &&
@@ -561,8 +555,7 @@ export const bibleReaderHighlightsMachine = setup({
     startRemoveWrite: enqueueActions(({ enqueue, context, event }) => {
       if (event.type !== 'REMOVE') return;
       if (!context.isAuthenticated) return; // nothing rendered to remove when signed out
-      if (!context.authenticationEnabled && !context.services.current.hasHighlightsPermission())
-        return;
+      if (!context.authenticationEnabled && !hasCurrentGrant(context)) return;
       const color = event.color.toLowerCase();
       const rendered = selectHighlightedVerses(context.serverColors, context.overlay);
       const targetVerses = event.verses.filter((verse) => rendered[verse] === color);
@@ -626,6 +619,14 @@ export const bibleReaderHighlightsMachine = setup({
       }
     }),
 
+    // Retire the older intent when the user edits, before a remount can
+    // replay it or a late settlement can discard a newer Reader's intent.
+    supersedePendingEdit: ({ context, event }) => {
+      if (event.type === 'ENQUEUE' && !context.authenticationEnabled) {
+        discardPendingHighlightVerses(event.op.scope, event.op.verses);
+      }
+    },
+
     enqueueOp: assign(({ context, event }) => {
       if (event.type !== 'ENQUEUE') return {};
       return { queue: [...context.queue, event.op] };
@@ -659,7 +660,7 @@ export const bibleReaderHighlightsMachine = setup({
       // `writeIntent`, so a write that settles after one owns nothing.
       const ownsAnyVerse = op.verses.some((verse) => context.writeIntent.get(verse) === op.token);
 
-      const permissionDenied = failures.some(isPermissionError);
+      const permissionDenied = failures.some((failure) => isDenial(writeStatus(failure)));
       // Without prompts a denial is final: drop the writes queued behind it.
       const stopQueue =
         !context.authenticationEnabled &&
@@ -689,9 +690,15 @@ export const bibleReaderHighlightsMachine = setup({
         return { overlay, reconcile, writeIntent };
       });
 
-      // Refresh once per batch unless a denial stops further requests.
+      // Don't repeat a refused version lookup. A partial save still needs reconciliation.
       if (stopQueue) enqueue('cancelQueuedWrites');
-      else enqueue(({ context: current }) => current.services.current.refetch());
+      else if (
+        permissionDenied ||
+        succeededVerses.length > 0 ||
+        !failures.some((failure) => isDenial(getHttpStatus(failure.cause)))
+      ) {
+        enqueue(({ context: current }) => current.services.current.refetch());
+      }
 
       if (failures.length === 0) return;
 
@@ -701,7 +708,7 @@ export const bibleReaderHighlightsMachine = setup({
         // Server says the permission is gone (or never applied): invalidate the
         // optimistic cache. Server truth wins. Without prompts the Reader cannot
         // restore a grant, so a 401 (often just an expired token) keeps it.
-        if (context.authenticationEnabled || failures.some((f) => extractStatus(f) === 403)) {
+        if (context.authenticationEnabled || failures.some((f) => writeStatus(f) === 403)) {
           enqueue(({ context: current }) =>
             current.services.current.invalidateHighlightsPermission(),
           );
@@ -883,7 +890,7 @@ export const bibleReaderHighlightsMachine = setup({
           initial: 'idle',
           on: {
             // FIFO enqueue works in any writer state; `idle.always` starts it.
-            ENQUEUE: { actions: 'enqueueOp' },
+            ENQUEUE: { actions: ['supersedePendingEdit', 'enqueueOp'] },
           },
           states: {
             idle: {

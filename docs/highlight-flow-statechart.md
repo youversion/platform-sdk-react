@@ -44,10 +44,17 @@ When the Reader sets `authenticationEnabled={false}` (fixed at mount), neither
 dialog is reachable. On a data-exchange return, `resuming` records any grant,
 discards the stash and goes straight to `idle`. An unauthorized `TAP_COLOR`
 resolves to `noop`. Removes and queued writes also check the current grant.
-A denied write (401/403) cancels queued writes and skips the refetch. The
-Reader restores confirmed saves and removals from this and earlier batches
-beneath canceled edits. Only a 403 clears the cached grant, because this Reader
-cannot prompt to restore it after an expired token.
+
+After ordinary sign-in, queuing a new authorized edit removes those verses
+from older pending highlights in the same version, book and chapter. This
+prevents another Reader from replaying a stale color during the write.
+
+A version filter refusal or failed catalog lookup does not revoke the Highlights
+grant or cancel other edits. A denied Highlights POST or DELETE (401/403)
+cancels queued writes and skips the refetch. The Reader restores confirmed
+saves and removals from this and earlier batches beneath canceled edits.
+Only a Highlights write that returns 403 clears the cached grant, because
+this Reader cannot prompt to restore it after an expired token.
 
 Changing accounts clears the queue and detaches the previous account's writer.
 Each write captures its authorization before any Bible version lookup.

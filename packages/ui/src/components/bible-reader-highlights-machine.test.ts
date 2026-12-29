@@ -22,8 +22,8 @@ import {
   type HighlightServicesRef,
 } from './bible-reader-highlights-machine';
 
-function httpError(status: number): Error {
-  return Object.assign(new Error(`HTTP ${status}`), { status });
+function httpError(status: number, method = 'POST'): Error {
+  return Object.assign(new Error(`HTTP ${status}`), { status, method });
 }
 
 type Deferred = { promise: Promise<void>; resolve: () => void };
@@ -91,7 +91,10 @@ describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
     'keeps a successful %s when a sibling denial cancels a queued recolor without prompts',
     async (kind) => {
       vi.spyOn(console, 'error').mockImplementation(vi.fn());
-      const write = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(httpError(401));
+      const write = vi
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(httpError(401, kind === 'apply' ? 'POST' : 'DELETE'));
       const { ref, refetch } = makeServices({
         createHighlight: kind === 'apply' ? write : vi.fn(),
         deleteHighlight: kind === 'remove' ? write : vi.fn(),
@@ -152,6 +155,74 @@ describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
       actor.stop();
     },
   );
+
+  it.each([
+    {
+      source: 'local filter',
+      error: Object.assign(new Error('Excluded version'), { status: 403 }),
+    },
+    { source: 'catalog', error: httpError(403, 'GET') },
+  ])(
+    'keeps the next allowed edit when the $source refuses the previous version',
+    async ({ error }) => {
+      vi.spyOn(console, 'error').mockImplementation(vi.fn());
+      const lookup = deferred();
+      const createHighlight = vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          await lookup.promise;
+          throw error;
+        })
+        .mockResolvedValue(undefined);
+      const { ref, refetch } = makeServices({ createHighlight });
+      const actor = startMachine(ref, scopeJHN3, false);
+      actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [2] });
+      actor.send({ type: 'SCOPE_CHANGED', scope: { ...scopeJHN3, versionId: 222 } });
+      actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [8] });
+      lookup.resolve();
+      await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+      expect(ref.current.invalidateHighlightsPermission).not.toHaveBeenCalled();
+      expect(createHighlight).toHaveBeenNthCalledWith(2, {
+        version_id: 222,
+        passage_id: 'JHN.3.8',
+        color: 'b4ffc1',
+      });
+      expect(refetch).toHaveBeenCalledOnce();
+      actor.stop();
+    },
+  );
+
+  it('supersedes only the removed verses in the matching pending passage', async () => {
+    appendPendingHighlight({
+      ...scopeJHN3,
+      verses: [2, 3],
+      color: 'ffec5b',
+      timestamp: Date.now(),
+    });
+    const { ref } = makeServices();
+    const actor = startMachine(ref, scopeJHN4, false);
+    actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2] });
+    actor.send({ type: 'SCOPE_CHANGED', scope: scopeJHN3 });
+    actor.send({ type: 'HIGHLIGHTS_UPDATED', serverColors: { 3: 'b4ffc1' } });
+    actor.send({ type: 'REMOVE', color: 'b4ffc1', verses: [3] });
+    await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+    expect(readPendingHighlights()).toEqual([
+      expect.objectContaining({ ...scopeJHN3, verses: [2] }),
+    ]);
+    actor.stop();
+  });
+
+  it('leaves pending verses alone when a stale account tries to remove a highlight', () => {
+    const pending = { ...scopeJHN3, verses: [3], color: 'ffec5b', timestamp: Date.now() };
+    appendPendingHighlight(pending);
+    const { ref } = makeServices({ isCurrentAccount: () => false });
+    const actor = startMachine(ref, scopeJHN3, false);
+    actor.send({ type: 'HIGHLIGHTS_UPDATED', serverColors: { 3: 'b4ffc1' } });
+    actor.send({ type: 'REMOVE', color: 'b4ffc1', verses: [3] });
+    expect(ref.current.deleteHighlight).not.toHaveBeenCalled();
+    expect(readPendingHighlights()).toEqual([pending]);
+    actor.stop();
+  });
 
   it('checks the shared grant again for removals and queued writes without prompts', async () => {
     const first = deferred();
