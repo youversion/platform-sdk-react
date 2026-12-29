@@ -240,7 +240,10 @@ describe('bible-reader Swift-aligned typography', () => {
     expect(rulesForExactClass('imt4')).toContain('font-style: italic');
     expect(rulesForExactClass('imt4')).toContain(`margin-block: calc(${readerFontSize} * 0.15)`);
     expect(rulesForExactClass('imte1')).toContain('font-weight: bold');
-    expect(rulesForExactClass('imte1')).not.toMatch(/^\s*font-size:/m);
+    expect(rulesForExactClass('imte')).toBe(rulesForExactClass('imte1'));
+    expect(rulesForExactClass('imte1')).toContain('font-size: 1.6em');
+    expect(rulesForExactClass('imte2')).toContain('font-size: 1.3em');
+    expect(rulesForExactClass('imte2')).toContain('font-style: italic');
     expect(rulesForExactClass('imte1')).toContain(`margin-block-start: ${readerFontSize}`);
     expect(rulesForExactClass('imte2')).toContain(
       `margin-block-end: calc(${readerFontSize} * 0.15)`,

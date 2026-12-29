@@ -303,6 +303,7 @@
   /* \imte, \imte1 - Introduction major title ending (level 1) — Bold, Center */
   & .imte,
   & .imte1 {
+    font-size: 1.6em;
     font-weight: bold;
     text-align: center;
     margin-block-start: var(--yv-reader-font-size);
@@ -313,12 +314,18 @@
 
   /* \imte2 - Introduction major title ending (level 2) — Italic, Center */
   & .imte2 {
+    font-size: 1.3em;
     font-style: italic;
     text-align: center;
     margin-block-start: calc(var(--yv-reader-font-size) * 0.5);
     margin-block-end: calc(var(--yv-reader-font-size) * 0.15);
     padding-inline: 0;
     display: block;
+  }
+
+  /* Inline emphasis changes the face but keeps the enclosing end title’s size. */
+  & :is(.imte, .imte1, .imte2) :is(.it, .bd, .pn) {
+    font-size: inherit;
   }
 
   /* ============================================================
