@@ -90,6 +90,12 @@ type WriteOp = {
   paint: boolean;
 };
 
+type WriteInput = {
+  services: HighlightServicesRef;
+  op: WriteOp;
+  onDetachedSave: () => void;
+};
+
 type WriteResult = {
   op: WriteOp;
   failures: BibleReaderHighlightError[];
@@ -179,6 +185,7 @@ export type HighlightsEvent =
   | { type: 'CANCEL_PERMISSION' }
   | { type: 'DISCARD_AUTHORIZATION' }
   | { type: 'ENQUEUE'; op: WriteOp }
+  | { type: 'DETACHED_WRITE_SAVED'; owner: string | null; scope: HighlightScope }
   | { type: 'PERMISSION_LOST' };
 
 type ProcessWriteDoneEvent = DoneActorEvent<WriteResult>;
@@ -306,70 +313,77 @@ export function selectHighlightedVerses(
  * actor always RESOLVES with a per-sub-write settlement — a batch can partially
  * succeed and the two halves need opposite treatment in `settleWrite`.
  */
-const processWrite = fromPromise<WriteResult, { services: HighlightServicesRef; op: WriteOp }>(
-  async ({ input }) => {
-    const svc = input.services.current;
-    const { op } = input;
-    const failures: BibleReaderHighlightError[] = [];
-    const failedVerses: number[] = [];
-    const succeededVerses: number[] = [];
+const processWrite = fromPromise<WriteResult, WriteInput>(async ({ input, signal }) => {
+  const svc = input.services.current;
+  const { op } = input;
+  const failures: BibleReaderHighlightError[] = [];
+  const failedVerses: number[] = [];
+  const succeededVerses: number[] = [];
 
-    if (op.kind === 'apply') {
-      const runs = collapseVerseRuns(op.verses);
-      const results = await Promise.all(
-        runs.map((run) =>
-          Result.tryPromise({
-            try: () =>
-              svc.createHighlight({
-                version_id: op.scope.versionId,
-                passage_id: formatPassageId(op.scope.book, op.scope.chapter, run),
-                color: op.color,
-              }),
-            catch: (cause) =>
-              new BibleReaderHighlightError(
-                'apply',
-                formatPassageId(op.scope.book, op.scope.chapter, run),
-                cause,
-              ),
-          }),
-        ),
-      );
-      runs.forEach((run, index) => {
-        const result = results[index];
-        if (result === undefined) return; // unreachable: 1:1 with runs
-        const runVerses = versesInRun(run);
-        if (Result.isError(result)) {
-          failures.push(result.error);
-          failedVerses.push(...runVerses);
-        } else {
-          succeededVerses.push(...runVerses);
-        }
-      });
-    } else {
-      const results = await Promise.all(
-        op.verses.map((verse) => {
-          const passageId = `${op.scope.book}.${op.scope.chapter}.${verse}`;
-          return Result.tryPromise({
-            try: () => svc.deleteHighlight(passageId, { version_id: op.scope.versionId }),
-            catch: (cause) => new BibleReaderHighlightError('remove', passageId, cause),
-          });
+  if (op.kind === 'apply') {
+    const runs = collapseVerseRuns(op.verses);
+    const results = await Promise.all(
+      runs.map((run) =>
+        Result.tryPromise({
+          try: () =>
+            svc.createHighlight({
+              version_id: op.scope.versionId,
+              passage_id: formatPassageId(op.scope.book, op.scope.chapter, run),
+              color: op.color,
+            }),
+          catch: (cause) =>
+            new BibleReaderHighlightError(
+              'apply',
+              formatPassageId(op.scope.book, op.scope.chapter, run),
+              cause,
+            ),
         }),
-      );
-      op.verses.forEach((verse, index) => {
-        const result = results[index];
-        if (result === undefined) return; // unreachable: 1:1 with verses
-        if (Result.isError(result)) {
-          failures.push(result.error);
-          failedVerses.push(verse);
-        } else {
-          succeededVerses.push(verse);
-        }
-      });
-    }
+      ),
+    );
+    runs.forEach((run, index) => {
+      const result = results[index];
+      if (result === undefined) return; // unreachable: 1:1 with runs
+      const runVerses = versesInRun(run);
+      if (Result.isError(result)) {
+        failures.push(result.error);
+        failedVerses.push(...runVerses);
+      } else {
+        succeededVerses.push(...runVerses);
+      }
+    });
+  } else {
+    const results = await Promise.all(
+      op.verses.map((verse) => {
+        const passageId = `${op.scope.book}.${op.scope.chapter}.${verse}`;
+        return Result.tryPromise({
+          try: () => svc.deleteHighlight(passageId, { version_id: op.scope.versionId }),
+          catch: (cause) => new BibleReaderHighlightError('remove', passageId, cause),
+        });
+      }),
+    );
+    op.verses.forEach((verse, index) => {
+      const result = results[index];
+      if (result === undefined) return; // unreachable: 1:1 with verses
+      if (Result.isError(result)) {
+        failures.push(result.error);
+        failedVerses.push(verse);
+      } else {
+        succeededVerses.push(verse);
+      }
+    });
+  }
 
-    return { op, failures, failedVerses, succeededVerses };
-  },
-);
+  // A reset stops the actor, but the server may still commit its request.
+  // Never settle a detached batch against a replacement queue.
+  if (
+    signal.aborted &&
+    succeededVerses.length &&
+    !failures.some((failure) => isDenial(writeStatus(failure)))
+  ) {
+    input.onDetachedSave();
+  }
+  return { op, failures, failedVerses, succeededVerses };
+});
 
 // ── Machine ───────────────────────────────────────────────────────────────────
 
@@ -409,9 +423,10 @@ export const bibleReaderHighlightsMachine = setup({
       event.verses.length > 0 &&
       isPaletteHighlightColor(event.color) &&
       context.isAuthenticated &&
-      (context.authenticationEnabled
-        ? context.services.current.hasHighlightsPermission()
-        : hasCurrentGrant(context)),
+      hasCurrentGrant(context),
+    // A cached grant that failed tapCanWrite belongs to an unverified session.
+    tapGrantMismatch: ({ context }) =>
+      context.isAuthenticated && context.services.current.hasHighlightsPermission(),
     tapNeedsSignIn: ({ context, event }) =>
       event.type === 'TAP_COLOR' &&
       event.verses.length > 0 &&
@@ -827,6 +842,7 @@ export const bibleReaderHighlightsMachine = setup({
             TAP_COLOR: [
               { guard: 'tapInert', actions: 'setOutcomeNoop' },
               { guard: 'tapCanWrite', target: '.idle', actions: 'startApplyWrite' },
+              { guard: 'tapGrantMismatch', actions: 'setOutcomeNoop' },
               { guard: 'authenticationDisabled', actions: 'setOutcomeNoop' },
               { guard: 'tapNeedsSignIn', target: '.signInDialog', actions: 'stashPendingTap' },
               { target: '.permissionDialog', actions: 'stashPendingTap' },
@@ -891,6 +907,14 @@ export const bibleReaderHighlightsMachine = setup({
           on: {
             // FIFO enqueue works in any writer state; `idle.always` starts it.
             ENQUEUE: { actions: ['supersedePendingEdit', 'enqueueOp'] },
+            DETACHED_WRITE_SAVED: {
+              guard: ({ context, event }) =>
+                context.isAuthenticated &&
+                event.owner === context.userId &&
+                scopesEqual(event.scope, context.scope) &&
+                hasCurrentGrant(context),
+              actions: ({ context }) => context.services.current.refetch(),
+            },
           },
           states: {
             idle: {
@@ -907,7 +931,16 @@ export const bibleReaderHighlightsMachine = setup({
               always: { guard: ({ context }) => context.queue.length === 0, target: 'idle' },
               invoke: {
                 src: 'processWrite',
-                input: ({ context }) => ({ services: context.services, op: context.queue[0]! }),
+                input: ({ context, self }) => {
+                  const op = context.queue[0]!;
+                  const owner = context.userId;
+                  return {
+                    services: context.services,
+                    op,
+                    onDetachedSave: () =>
+                      self.send({ type: 'DETACHED_WRITE_SAVED', owner, scope: op.scope }),
+                  };
+                },
                 onDone: [
                   { guard: 'queueAccountChanged', target: 'idle', actions: 'resetWrites' },
                   { target: 'idle', actions: ['settleWrite', 'shiftQueue'] },

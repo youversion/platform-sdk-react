@@ -138,12 +138,13 @@ export class HighlightsClient {
   ): Promise<Collection<Highlight>> {
     this.validateVersionId(options.version_id);
     this.validatePassageId(options.passage_id);
+    const headers = this.authHeaders(accessToken);
     await this.assertUsableVersion(options.version_id);
 
     const response = await this.client.get<unknown>(
       `/v1/highlights`,
       { bible_id: options.version_id, passage_id: options.passage_id },
-      this.authHeaders(accessToken),
+      headers,
     );
 
     // The API returns 204 (empty body) when the passage has no highlights,

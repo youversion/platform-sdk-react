@@ -469,6 +469,11 @@ it.each([
     const createHighlight = vi
       .spyOn(HighlightsClient.prototype, 'createHighlight')
       .mockImplementation(() => new Promise((_, reject) => (deny = reject)));
+    const { result: sibling } = renderHook(
+      () => useBibleReaderHighlights({ ...options, authenticationEnabled: false }),
+      { wrapper: createProviders(() => true) },
+    );
+    await waitFor(() => expect(sibling.current.highlightsInteractive).toBe(true));
     const { result } = renderHook(
       () => useBibleReaderHighlights({ ...options, authenticationEnabled: false }),
       { wrapper: createProviders(() => true) },
@@ -497,6 +502,9 @@ it.each([
     act(() => {
       expect(result.current.apply('ffec5b', [16])).toBe(keepsGrant ? 'applied' : 'noop');
     });
+    expect(sibling.current.highlightsInteractive).toBe(keepsGrant);
+    act(() => YouVersionPlatformConfiguration.saveGrantedPermissions(['highlights']));
+    expect(sibling.current.highlightsInteractive).toBe(true);
   },
 );
 
@@ -648,3 +656,38 @@ it.each([
     expect(write).toHaveBeenCalledTimes(1);
   },
 );
+
+it('refreshes a save that finishes after the same account returns', async () => {
+  const config = YouVersionPlatformConfiguration;
+  config.saveGrantedPermissions(['highlights']);
+  const read = vi.spyOn(HighlightsClient.prototype, 'getHighlights');
+  let finish!: () => void;
+  const write = vi.spyOn(HighlightsClient.prototype, 'createHighlight').mockImplementation(
+    (data) =>
+      new Promise((resolve) => {
+        finish = () => resolve(data);
+      }),
+  );
+  let active = true;
+  const { result, rerender } = renderHook(() => useBibleReaderHighlights(options), {
+    wrapper: createProviders(() => active),
+  });
+  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  act(() => {
+    result.current.apply('ffec5b', [16]);
+  });
+  await waitFor(() => expect(write).toHaveBeenCalledOnce());
+  active = false;
+  rerender();
+  active = true;
+  rerender();
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  expect(result.current.highlightedVerses).toEqual({});
+  read.mockResolvedValue({
+    data: [{ version_id: 111, passage_id: 'JHN.3.16', color: 'ffec5b' }],
+    next_page_token: null,
+  });
+  await act(async () => finish());
+  await waitFor(() => expect(result.current.highlightedVerses).toEqual({ 16: 'ffec5b' }));
+  expect(write).toHaveBeenCalledOnce();
+});

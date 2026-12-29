@@ -194,9 +194,15 @@ const mockPassage: BiblePassage = {
 
 // Toolbar is mounted alongside Content so the adversarial surface (chapter /
 // version pickers, settings) is present in every test.
-function readerJsx(props: Partial<BibleReaderRootProps> = {}) {
+function readerJsx(props: Partial<BibleReaderRootProps> = {}, key?: string) {
   return (
-    <BibleReader.Root defaultVersionId={111} defaultBook="JHN" defaultChapter="1" {...props}>
+    <BibleReader.Root
+      key={key}
+      defaultVersionId={111}
+      defaultBook="JHN"
+      defaultChapter="1"
+      {...props}
+    >
       <BibleReader.Content />
       <BibleReader.Toolbar />
     </BibleReader.Root>
@@ -1256,10 +1262,11 @@ it.each([
 it('reads authenticationEnabled at mount and applies a change with a new key', async () => {
   const tree = (key: string, authenticationEnabled: boolean) => (
     <YouVersionAuthContext.Provider
-      key={key}
       value={{ userInfo: null, setUserInfo: vi.fn(), isLoading: false, error: null }}
     >
-      {wrapReader({ authenticationEnabled })}
+      <HookOverrideProvider overrides={defaultOverrides()}>
+        <ReuseShadowBoundary>{readerJsx({ authenticationEnabled }, key)}</ReuseShadowBoundary>
+      </HookOverrideProvider>
     </YouVersionAuthContext.Provider>
   );
   const { container, rerender } = render(tree('child', false));
@@ -1274,6 +1281,33 @@ it('reads authenticationEnabled at mount and applies a change with a new key', a
   selectVerse(container, 1);
   await screen.findByRole('button', { name: /^copy$/i });
   expect(getApplyButtons()).not.toHaveLength(0);
+});
+
+it('keeps the selection for retry when the default Reader loses its account binding', async () => {
+  const config = YouVersionPlatformConfiguration;
+  const session = { userId: 'user-1', scope: 'profile' };
+  config.saveUserInfo({ id: session.userId });
+  config.saveAuthData('initial', 'refresh', null, session);
+  config.saveGrantedPermissions(['highlights']);
+  onTestFinished(() => config.clearAuthTokens());
+  const { container, createHighlight } = renderReaderWithHighlightAuth(mockUserInfo);
+  selectVerse(container, 1);
+  const yellow = await screen.findByRole('button', { name: 'Add yellow highlight' });
+
+  // A token rotation can reach storage before its event or matching binding.
+  localStorage.setItem('accessToken', 'rotated');
+  fireEvent.click(yellow);
+  expect(createHighlight).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: /^copy$/i })).toBeVisible();
+  act(() => {
+    config.saveUserInfo({ id: session.userId });
+  });
+  expect(getApplyButtons()).toHaveLength(0);
+  act(() => {
+    config.saveAuthData('rotated', 'refresh', null, session);
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Add yellow highlight' }));
+  await waitFor(() => expect(createHighlight).toHaveBeenCalledOnce());
 });
 
 it('keeps existing highlight and note grants usable without Reader authentication', async () => {

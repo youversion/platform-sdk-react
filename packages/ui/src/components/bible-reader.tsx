@@ -1041,9 +1041,8 @@ function Content() {
     // Entering the auth flow (sign-in or permission prompt) keeps only the verse
     // selection. The popover is hidden while the prompt is open and returns on
     // cancel. Confirm hides it until the redirect starts, then clears the
-    // selection. If the redirect fails to start, the menu comes back. This is
-    // the YPE-5943 exception to YPE-642 Resolved (round 2). An immediate apply
-    // — or an inert no-op — clears as before.
+    // selection. Keep it for retry if the session changed since the menu opened.
+    if (outcome === 'noop') return;
     if (outcome === 'flow') {
       // The prompt now owns the selection, not an earlier Copy or Share.
       actionAttemptRef.current += 1;

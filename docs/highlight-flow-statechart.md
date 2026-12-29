@@ -57,10 +57,15 @@ Only a Highlights write that returns 403 clears the cached grant, because
 this Reader cannot prompt to restore it after an expired token.
 
 Changing accounts clears the queue and detaches the previous account's writer.
-Each write captures its authorization before any Bible version lookup.
+Reads and writes capture their authorization before any Bible version lookup.
+A stale grant cannot start a write. The Reader keeps the selection for retry
+and updates the color row when the session or shared grant changes.
 The writer checks the stored account before starting a batch and when it
 finishes, even if the provider has yet to render the new account. A late
 response cannot invalidate the new account's grant or discard its first edit.
+If the original account returns to the same passage before a detached save
+finishes, the Reader refreshes that passage once, provided the grant is still
+valid and the batch had no permission denial.
 
 The stash is a **list**, not a single slot: a fresh tap replaces it, but a queued
 optimistic write that loses permission (401/403) _appends_ its intent with
