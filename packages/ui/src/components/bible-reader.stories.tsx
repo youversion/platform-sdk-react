@@ -1257,38 +1257,27 @@ export const RtlActionOverflow: Story = {
     dialog.style.width = '260px';
     const swatchRow = screen.getByRole('group', { name: /highlight colors/i });
 
-    // Width is constrained after Radix mounts the portal, so trigger the same
-    // measurement path the component uses for user-driven horizontal scrolling.
-    swatchRow.dispatchEvent(new Event('scroll'));
-
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+    // ResizeObserver updates the fade after the constrained row has laid out.
     await waitFor(async () => {
       await expect(dialog).toHaveAttribute('dir', 'rtl');
       await expect(dialog.offsetWidth).toBeLessThanOrEqual(260);
       await expect(swatchRow.scrollWidth).toBeGreaterThan(swatchRow.clientWidth);
+      await expect(swatchRow.style.maskImage).toContain('transparent 0');
+      await expect(swatchRow.style.maskImage).not.toContain('transparent 100%');
     });
 
-    const first = swatchRow.firstElementChild!;
     const last = swatchRow.lastElementChild!;
-    const viewport = swatchRow.getBoundingClientRect();
-    const firstRect = first.getBoundingClientRect();
-    const lastRect = last.getBoundingClientRect();
-    const startHidden = firstRect.right > viewport.right + 1;
-    const endHidden = lastRect.left < viewport.left - 1;
-    const mask = swatchRow.style.maskImage;
-
-    await expect(mask.length > 0).toBe(startHidden || endHidden);
-    if (startHidden) await expect(mask).toContain('transparent 100%');
-    if (endHidden) await expect(mask).toContain('transparent 0');
-
-    await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
     await expect(getComputedStyle(swatchRow).scrollbarWidth).toBe('none');
     await expect(getComputedStyle(swatchRow).overflowX).toBe('auto');
-    last.scrollIntoView({ inline: 'end', block: 'nearest' });
+    last.scrollIntoView({ inline: 'center', block: 'nearest' });
     await waitFor(async () => {
       const row = swatchRow.getBoundingClientRect();
       const swatch = last.getBoundingClientRect();
       await expect(swatch.left).toBeGreaterThanOrEqual(row.left - 1);
       await expect(swatch.right).toBeLessThanOrEqual(row.right + 1);
+      await expect(swatchRow.style.maskImage).toContain('transparent 100%');
+      await expect(swatchRow.style.maskImage).not.toContain('transparent 0');
     });
   },
 };
