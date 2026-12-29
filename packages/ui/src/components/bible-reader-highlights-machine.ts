@@ -657,8 +657,16 @@ export const bibleReaderHighlightsMachine = setup({
         const overlay = { ...current.overlay };
         const reconcile = new Map(current.reconcile);
         const writeIntent = new Map(current.writeIntent);
+        // A denial cancels every outstanding edit. Remove their optimistic
+        // colors first, then restore the batch's saved results in this chapter.
+        if (stopQueue) {
+          for (const verse of writeIntent.keys()) delete overlay[verse];
+          writeIntent.clear();
+        }
+        const restoreSaved = stopQueue && scopesEqual(op.scope, current.scope);
         for (const verse of succeededVerses) {
-          if (current.writeIntent.get(verse) === op.token) {
+          if (restoreSaved) overlay[verse] = op.kind === 'apply' ? op.color : null;
+          if (restoreSaved || writeIntent.get(verse) === op.token) {
             reconcile.set(verse, { op: op.kind, color: op.color });
             // Settled writes release their claim so intents can't accumulate
             // until sign-out. A newer op has already re-claimed the verse (its
@@ -672,16 +680,7 @@ export const bibleReaderHighlightsMachine = setup({
             writeIntent.delete(verse);
           }
         }
-        if (stopQueue) {
-          for (const queued of current.queue.slice(1)) {
-            for (const verse of queued.verses) {
-              if (writeIntent.get(verse) !== queued.token) continue;
-              delete overlay[verse];
-              writeIntent.delete(verse);
-            }
-          }
-          return { overlay, reconcile, writeIntent, queue: [op] };
-        }
+        if (stopQueue) return { overlay, reconcile, writeIntent, queue: [op] };
         return { overlay, reconcile, writeIntent };
       });
 
@@ -885,6 +884,9 @@ export const bibleReaderHighlightsMachine = setup({
               always: [{ guard: 'queueHasWork', target: 'writing' }],
             },
             writing: {
+              // An account reset empties the queue. Detach the previous account's
+              // request before its completion can shift the new account's queue.
+              always: { guard: ({ context }) => context.queue.length === 0, target: 'idle' },
               invoke: {
                 src: 'processWrite',
                 input: ({ context }) => ({ services: context.services, op: context.queue[0]! }),

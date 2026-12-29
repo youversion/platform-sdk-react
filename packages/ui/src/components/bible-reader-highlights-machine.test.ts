@@ -59,10 +59,15 @@ function makeServices(overrides: Partial<HighlightServices> = {}): MachineTestSe
 const scopeJHN3: HighlightScope = { versionId: 111, book: 'JHN', chapter: '3' };
 const scopeJHN4: HighlightScope = { versionId: 111, book: 'JHN', chapter: '4' };
 
-function startMachine(ref: HighlightServicesRef, scope: HighlightScope = scopeJHN3) {
+function startMachine(
+  ref: HighlightServicesRef,
+  scope: HighlightScope = scopeJHN3,
+  authenticationEnabled = true,
+) {
   const actor = createActor(bibleReaderHighlightsMachine, {
     input: {
       services: ref,
+      authenticationEnabled,
       scope,
       flagOn: true,
       hasAuthProvider: true,
@@ -81,6 +86,38 @@ afterEach(() => {
 });
 
 describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
+  it.each(['apply', 'remove'] as const)(
+    'keeps a successful %s when a sibling denial cancels a queued recolor without prompts',
+    async (kind) => {
+      vi.spyOn(console, 'error').mockImplementation(vi.fn());
+      const write = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(httpError(401));
+      const { ref, refetch } = makeServices({
+        createHighlight: kind === 'apply' ? write : vi.fn(),
+        deleteHighlight: kind === 'remove' ? write : vi.fn(),
+      });
+      const actor = startMachine(ref, scopeJHN3, false);
+      if (kind === 'remove') {
+        actor.send({ type: 'HIGHLIGHTS_UPDATED', serverColors: { 2: 'ffec5b', 5: 'ffec5b' } });
+      }
+      actor.send({
+        type: kind === 'apply' ? 'TAP_COLOR' : 'REMOVE',
+        color: 'ffec5b',
+        verses: [2, 5],
+      });
+      actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2] });
+      expect(actor.getSnapshot().context.overlay[2]).toBe('b4ffc1');
+
+      await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+      const { overlay, writeIntent } = actor.getSnapshot().context;
+      expect(overlay).toEqual({ 2: kind === 'apply' ? 'ffec5b' : null });
+      expect(writeIntent.size).toBe(0);
+      expect(ref.current.createHighlight).toHaveBeenCalledTimes(kind === 'apply' ? 2 : 0);
+      expect(refetch).not.toHaveBeenCalled();
+      expect(peekPendingHighlights()).toEqual([]);
+      actor.stop();
+    },
+  );
+
   it('releases a verse writeIntent entry once its write settles', async () => {
     const { ref, refetch } = makeServices();
     const actor = startMachine(ref);
@@ -290,45 +327,53 @@ describe('bibleReaderHighlightsMachine — account change', () => {
     expect(swapped.writeIntent.size).toBe(0);
     expect(swapped.userId).toBe('user-b');
 
-    // The write from user A settles after the swap. Without its intent token,
-    // it cannot repaint or reconcile.
+    // The previous request may finish, but its writer is already detached.
+    expect(actor.getSnapshot().matches({ enabled: { writer: 'idle' } })).toBe(true);
     pending.resolve();
-    await vi.waitFor(() => expect(refetch).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(refetch).not.toHaveBeenCalled();
     const ctx = actor.getSnapshot().context;
     expect(ctx.overlay).toEqual({});
     expect(ctx.reconcile.size).toBe(0);
     actor.stop();
   });
 
-  it('does not stash or open the permission dialog when a disowned write 401s after an account swap', async () => {
-    const pending = deferred();
-    const createHighlight = vi
-      .fn()
-      .mockReturnValue(pending.promise.then(() => Promise.reject(httpError(401))));
-    const { ref, refetch } = makeServices({ createHighlight });
-    const actor = startMachine(ref);
-    vi.spyOn(console, 'error').mockImplementation(vi.fn());
+  it.each([true, false])(
+    'protects the new account’s grant and first write after an account swap (authenticationEnabled=%s)',
+    async (authenticationEnabled) => {
+      const pending = deferred();
+      const createHighlight = vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          await pending.promise;
+          throw httpError(authenticationEnabled ? 401 : 403);
+        })
+        .mockResolvedValue(undefined);
+      const { ref, refetch } = makeServices({ createHighlight });
+      const actor = startMachine(ref, scopeJHN3, authenticationEnabled);
+      vi.spyOn(console, 'error').mockImplementation(vi.fn());
 
-    actor.send({ type: 'TAP_COLOR', color: 'FFEC5B', verses: [16] });
-    await vi.waitFor(() => expect(createHighlight).toHaveBeenCalled());
-
-    // User B signs in while user A's write is still in flight.
-    actor.send({
-      type: 'AUTH_CHANGED',
-      flagOn: true,
-      hasAuthProvider: true,
-      isAuthenticated: true,
-      userId: 'user-b',
-    });
-
-    // User A's write settles with a 401 under user B's session. The disowned
-    // op must not stash user A's highlight or prompt user B for permission.
-    pending.resolve();
-    await vi.waitFor(() => expect(refetch).toHaveBeenCalled());
-    expect(peekPendingHighlights()).toEqual([]);
-    expect(actor.getSnapshot().matches({ enabled: { flow: 'permissionDialog' } })).toBe(false);
-    actor.stop();
-  });
+      actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [16] });
+      await vi.waitFor(() => expect(createHighlight).toHaveBeenCalledOnce());
+      actor.send({
+        type: 'AUTH_CHANGED',
+        flagOn: true,
+        hasAuthProvider: true,
+        isAuthenticated: true,
+        userId: 'user-b',
+      });
+      actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [16] });
+      pending.resolve();
+      await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+      expect(createHighlight).toHaveBeenCalledTimes(2);
+      expect(refetch).toHaveBeenCalledOnce();
+      expect(ref.current.invalidateHighlightsPermission).not.toHaveBeenCalled();
+      expect(actor.getSnapshot().context.overlay).toEqual({ 16: 'b4ffc1' });
+      expect(peekPendingHighlights()).toEqual([]);
+      expect(actor.getSnapshot().matches({ enabled: { flow: 'permissionDialog' } })).toBe(false);
+      actor.stop();
+    },
+  );
 
   it('keeps the overlay when AUTH_CHANGED repeats the same account', async () => {
     const { ref, refetch } = makeServices();

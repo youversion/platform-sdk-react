@@ -44,8 +44,12 @@ When the Reader sets `authenticationEnabled={false}` (fixed at mount), neither
 dialog is reachable. `resuming` still records a data-exchange grant but goes
 straight to `idle` without replaying the stash, and an unauthorized `TAP_COLOR`
 resolves to `noop`. A denied write (401/403) drops the writes queued behind it and
-skips the refetch. Only a 403 clears the cached grant, because this Reader cannot
-prompt to restore it after an expired token.
+skips the refetch. Successful saves and removals in that batch remain visible
+even when a canceled edit targeted the same verse. Only a 403 clears the cached
+grant, because this Reader cannot prompt to restore it after an expired token.
+
+Changing accounts clears the queue and detaches the previous account's writer.
+Its response cannot invalidate the new account's grant or discard its first edit.
 
 The stash is a **list**, not a single slot: a fresh tap replaces it, but a queued
 optimistic write that loses permission (401/403) _appends_ its intent with
@@ -99,6 +103,7 @@ stateDiagram-v2
     state writer {
       [*] --> w_idle
       w_idle --> writing: queue has work
+      writing --> w_idle: account reset clears the queue
       writing --> checkQueue: processWrite done / settle + shift
       checkQueue --> writing: queue has work
       checkQueue --> w_idle: queue empty
