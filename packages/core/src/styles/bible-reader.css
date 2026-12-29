@@ -303,6 +303,7 @@
   /* \imte, \imte1 - Introduction major title ending (level 1) — Bold, Center */
   & .imte,
   & .imte1 {
+    font-size: 1.6em;
     font-weight: bold;
     text-align: center;
     margin-block-start: var(--yv-reader-font-size);
@@ -313,12 +314,26 @@
 
   /* \imte2 - Introduction major title ending (level 2) — Italic, Center */
   & .imte2 {
+    font-size: 1.3em;
     font-style: italic;
     text-align: center;
     margin-block-start: calc(var(--yv-reader-font-size) * 0.5);
     margin-block-end: calc(var(--yv-reader-font-size) * 0.15);
     padding-inline: 0;
     display: block;
+  }
+
+  /* Inline emphasis changes the face but keeps the enclosing end title’s size. */
+  & .imte .it,
+  & .imte .bd,
+  & .imte .pn,
+  & .imte1 .it,
+  & .imte1 .bd,
+  & .imte1 .pn,
+  & .imte2 .it,
+  & .imte2 .bd,
+  & .imte2 .pn {
+    font-size: inherit;
   }
 
   /* ============================================================
@@ -631,14 +646,6 @@
     text-indent: 0;
     margin-block-start: 0.5em;
     margin-block-end: 0.5em;
-  }
-
-  /* \ipi - Indented introduction paragraph */
-  & .ipi {
-    display: block;
-    text-indent: 1em;
-    padding-inline-start: 1em;
-    margin-block-end: 0.6em;
   }
 
   /* \imi - Indented introduction flush left paragraph — no first-line indent */
@@ -1102,16 +1109,10 @@
     text-indent: 0;
   }
 
-  /* \pi - Indented paragraph (flush, no first-line indent) */
-  & .pi {
-    display: block;
-    text-indent: 0;
-    margin-block-start: 0.5em;
-    margin-block-end: 0.5em;
-  }
-
-  /* \pi1 - Indented paragraph (level 1) */
-  & .pi1 {
+  /* \pi, \pi1, \ipi - Indented paragraph (level 1) */
+  & .pi,
+  & .pi1,
+  & .ipi {
     display: block;
     text-indent: 1em;
     padding-inline-start: 1em;

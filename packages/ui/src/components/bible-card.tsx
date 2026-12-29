@@ -160,7 +160,7 @@ function BibleCardVersionPicker({
             {/* At least as wide as a typical abbreviation, so the button keeps its width when the version arrives. */}
             <span className="yv:min-w-[3ch] yv:flex yv:justify-center">
               {loading ? (
-                <LoaderIcon className="yv:size-4 yv:animate-spin" aria-hidden="true" />
+                <LoaderIcon className="yv:size-4" aria-hidden="true" />
               ) : (
                 <bdi dir="auto">{version?.localized_abbreviation || t('selectVersion')}</bdi>
               )}
@@ -302,16 +302,14 @@ function BibleCardImplementation({
                 version={version}
                 direction={resolvedScriptureDirection}
               />
-              {showSpinner ? (
-                <LoaderIcon className="yv:size-3 yv:animate-spin yv:text-muted-foreground" />
-              ) : null}
+              {showSpinner ? <LoaderIcon className="yv:size-3 yv:text-muted-foreground" /> : null}
             </div>
           ) : passageError ? (
             <BibleCardHeaderError />
           ) : (
             // As tall as the reference heading that replaces it.
             <div className="yv:flex yv:h-4 yv:items-center">
-              <LoaderIcon className="yv:size-3 yv:animate-spin yv:text-muted-foreground" />
+              <LoaderIcon className="yv:size-3 yv:text-muted-foreground" />
             </div>
           )}
 

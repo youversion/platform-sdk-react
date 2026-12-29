@@ -91,7 +91,6 @@ describe('bible-reader Swift-aligned typography', () => {
     expect(rulesForExactClass('iq1')).toContain('padding-inline-start: 1em');
     expect(rulesForExactClass('iq1')).toContain('text-indent: 0');
     expect(rulesForExactClass('iex')).toContain('text-indent: 1em');
-    expect(rulesForExactClass('ipi')).toContain('padding-inline-start: 1em');
     expect(rulesForExactClass('im')).toContain('margin-block-start: 0.5em');
     expect(rulesForExactClass('qc')).toContain('text-align: center');
     expect(rulesForExactClass('qc')).toContain('margin-block-start: 0');
@@ -111,14 +110,17 @@ describe('bible-reader Swift-aligned typography', () => {
     expect(rulesForExactClass('ip')).toContain('margin-block-end: 0.6em');
     expect(rulesForExactClass('ip')).toContain('text-indent: 1em');
 
-    expect(rulesForExactClass('pi')).toContain('margin-block-start: 0.5em');
-    expect(rulesForExactClass('pi')).toContain('text-indent: 0');
-    expect(rulesForExactClass('pi1')).toContain('padding-inline-start: 1em');
-    expect(rulesForExactClass('pi1')).toContain('text-indent: 1em');
-    expect(rulesForExactClass('pi1')).toContain('margin-block-end: 0.6em');
-    expect(rulesForExactClass('pi2')).toContain('padding-inline-start: 2em');
-    expect(rulesForExactClass('pi2')).toContain('text-indent: 1em');
-    expect(rulesForExactClass('pi3')).toContain('padding-inline-start: 3em');
+    for (const marker of ['pi', 'pi1', 'ipi']) {
+      const paragraph = rulesForExactClass(marker);
+      expect(paragraph).toContain('padding-inline-start: 1em');
+      expect(paragraph).toContain('text-indent: 1em');
+      expect(paragraph).toContain('margin-block-end: 0.6em');
+    }
+    for (const level of [2, 3]) {
+      const paragraph = rulesForExactClass(`pi${level}`);
+      expect(paragraph).toContain(`padding-inline-start: ${level}em`);
+      expect(paragraph).toContain('text-indent: 1em');
+    }
 
     expect(rulesForExactClass('pm')).toContain('padding-inline-start: 1em');
     expect(rulesForExactClass('pm')).toContain('margin-block-start: 0.5em');
@@ -240,7 +242,10 @@ describe('bible-reader Swift-aligned typography', () => {
     expect(rulesForExactClass('imt4')).toContain('font-style: italic');
     expect(rulesForExactClass('imt4')).toContain(`margin-block: calc(${readerFontSize} * 0.15)`);
     expect(rulesForExactClass('imte1')).toContain('font-weight: bold');
-    expect(rulesForExactClass('imte1')).not.toMatch(/^\s*font-size:/m);
+    expect(rulesForExactClass('imte')).toBe(rulesForExactClass('imte1'));
+    expect(rulesForExactClass('imte1')).toContain('font-size: 1.6em');
+    expect(rulesForExactClass('imte2')).toContain('font-size: 1.3em');
+    expect(rulesForExactClass('imte2')).toContain('font-style: italic');
     expect(rulesForExactClass('imte1')).toContain(`margin-block-start: ${readerFontSize}`);
     expect(rulesForExactClass('imte2')).toContain(
       `margin-block-end: calc(${readerFontSize} * 0.15)`,

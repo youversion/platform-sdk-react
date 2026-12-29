@@ -50,12 +50,7 @@ export function NoteRequestButton({
     <Button {...props} ref={ref} disabled={disabled || pending} aria-busy={pending}>
       <span className="yv:relative yv:inline-grid yv:place-items-center">
         <span className={showProgress ? 'yv:opacity-0' : undefined}>{children}</span>
-        {showProgress && (
-          <LoaderIcon
-            aria-hidden="true"
-            className="yv:absolute yv:size-4 yv:motion-safe:animate-spin"
-          />
-        )}
+        {showProgress && <LoaderIcon aria-hidden="true" className="yv:absolute yv:size-4" />}
       </span>
     </Button>
   );

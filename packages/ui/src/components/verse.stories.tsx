@@ -29,6 +29,7 @@ import { YvComponentStyles } from '@/lib/yv-styles-components';
 import { YvReaderStyles } from '@/lib/yv-styles-reader';
 import { ShadowRootHost } from '@/lib/shadow-root-host';
 import { ReuseShadowBoundary } from '@/lib/shadow-isolation';
+import { checkMotionPreferences } from '@/test/storybook-motion';
 import mockPassages from '@/test/mock-data/passages.json';
 
 // USFM format: BOOK.CHAPTER or BOOK.CHAPTER.VERSE or BOOK.CHAPTER.VERSE-VERSE
@@ -52,9 +53,31 @@ const MULTIPLE_FOOTNOTE_SINGLE_VERSE_HTML = `
   </div>
 `;
 
+const INDENTED_PARAGRAPHS = [
+  { marker: 'pi', indent: 1, marginEnd: 0.6 },
+  { marker: 'pi1', indent: 1, marginEnd: 0.6 },
+  { marker: 'ipi', indent: 1, marginEnd: 0.6 },
+  { marker: 'pi2', indent: 2, marginEnd: 0 },
+  { marker: 'pi3', indent: 3, marginEnd: 0 },
+];
+
+function indentedParagraphs(text: string) {
+  return INDENTED_PARAGRAPHS.map(
+    ({ marker }) => `<div class="${marker}">${marker}: ${text}</div>`,
+  ).join('');
+}
+
 const SWIFT_TYPOGRAPHY_FIXTURE_HTML = `
   <div class="imt1">The Gospel According to John</div><div class="imt2">The Word Became Flesh</div>
-  <div class="imte2">Introduction ending</div><div class="imt3">The witness of John</div><div class="is1">Jesus, the Lamb of God</div>
+  ${['imte', 'imte1', 'imte2']
+    .map(
+      (marker) => `
+    <div class="${marker}">Title <span class="it">italic</span> <span class="bd">bold</span> <span class="pn">regular</span></div>
+    <div class="p">Following prose.</div>
+  `,
+    )
+    .join('')}
+  <div class="imt3">The witness of John</div><div class="is1">Jesus, the Lamb of God</div>
   <div class="imq">“Look, the Lamb of God, who takes away the sin of the world!”</div><div class="lh">The first disciples</div>
   <div class="li">Andrew followed Jesus.</div><div class="lim">Simon was called Peter.</div><div class="lf">They stayed with him that day.</div>
   <div class="mt1">John</div><div class="mt2">The Good News</div>
@@ -90,6 +113,7 @@ const SWIFT_TYPOGRAPHY_FIXTURE_HTML = `
   <div class="mt">mt: Main title</div><div class="cd">cd: Chapter description</div><div class="yv-h cd">yv-h cd: Heading description</div>
   <div class="iot">Outline</div><div class="io">io: Outline</div><div class="io1">io1: Outline 1</div><div class="io2">io2: Outline 2</div>
   <div class="io3">io3: Outline 3</div><div class="io4">io4: Outline 4</div>
+  ${indentedParagraphs('This indented paragraph continues onto another line so the first line and the remaining lines can be compared at every reading width.')}
   <div class="imi">imi: Indented introduction paragraph that wraps onto a second line to show the indent.</div>
   <div class="ipq">ipq: Introduction quote that wraps onto a second line to show the first-line indent.</div>
   <div class="ipr">ipr: Right-aligned introduction</div><div class="pr">pr: Right-aligned paragraph</div>
@@ -105,6 +129,7 @@ const SWIFT_TYPOGRAPHY_RTL_HTML = `
   <div class="mt1">בְּרֵאשִׁית</div><div class="p"><span class="yv-v" v="1"><span class="yv-vlbl">1</span><span class="va">1א</span>
   בְּרֵאשִׁית בָּרָא אֱלֹהִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ׃</span></div>
   <div class="io1">io1: רָאשֵׁי פְּרָקִים</div><div class="io2">io2: רָאשֵׁי פְּרָקִים</div>
+  ${indentedParagraphs('הפסקה הזאת ארוכה מספיק כדי להמשיך לשורה נוספת וכך אפשר להשוות את תחילת השורה הראשונה לתחילת השורות הבאות בכל רוחב קריאה.')}
   <div class="imi">imi: הַקְדָּמָה מוּזַחַת שֶׁנִּמְשֶׁכֶת לְשׁוּרָה שְׁנִיָּה כְּדֵי לְהַרְאוֹת אֶת הַהֲזָחָה</div>
   <div class="ipq">ipq: צִיטוּט בַּהַקְדָּמָה שֶׁנִּמְשָׁךְ לְשׁוּרָה שְׁנִיָּה כְּדֵי לְהַרְאוֹת הֲזָחַת שׁוּרָה רִאשׁוֹנָה</div>
   <div class="lim1">lim1: פְּרִיט רְשִׁימָה</div>
@@ -253,6 +278,27 @@ export const SingleVerse: Story = {
 
     await waitFor(async () => {
       await expect(await canvas.findByText(/for God so loved the world/i)).toBeInTheDocument();
+    });
+  },
+};
+
+export const RefreshingPassage: Story = {
+  tags: ['integration'],
+  args: {
+    reference: 'JHN.1.51',
+    versionId: 111,
+    passageState: { passage: mockPassages['JHN.1.51'], loading: true, error: null },
+  },
+  play: async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const passage = await waitForElement<HTMLElement>(
+      root,
+      '[aria-busy="true"]',
+      'Missing refreshing passage',
+    );
+    await expect(passage.querySelector('.yv-v')).toBeVisible();
+    await checkMotionPreferences(async (reduced) => {
+      await expect(getComputedStyle(passage).animationName).toBe(reduced ? 'none' : 'pulse');
     });
   },
 };
@@ -605,14 +651,19 @@ export const SwiftTypographyFixture: Story = {
   parameters: { layout: 'padded' },
   tags: ['integration'],
   play: async ({ canvasElement }) => {
-    const readers = canvasElement.querySelectorAll<HTMLElement>('[data-slot="yv-bible-renderer"]');
+    const readers = await waitFor(() => {
+      const elements = canvasElement.querySelectorAll<HTMLElement>(
+        '[data-slot="yv-bible-renderer"]',
+      );
+      if (elements.length !== 2) throw new Error('Expected both LTR and RTL readers to mount');
+      return elements;
+    });
     const ltr = readers[0]!;
     const rtl = readers[1]!;
     const style = (selector: string) => getComputedStyle(ltr.querySelector<HTMLElement>(selector)!);
 
     await expect(style('.imt1').fontSize).toBe('23.4px');
     await expect(style('.imt1').marginTop).toBe('20px');
-    await expect(style('.imte2').marginBottom).toBe('3px');
     await expect(style('.r.yv-h').textIndent).toBe('0px');
     await expect(style('.r.yv-h').marginTop).toBe('0px');
     await expect(style('.imq').paddingInlineStart).toBe('20px');
@@ -658,7 +709,60 @@ export const SwiftTypographyFixture: Story = {
     await expect(getComputedStyle(standalone.querySelector('.is1 .rq')!).fontSize).toBe('19.92px');
     await expect(getComputedStyle(standalone.querySelector('.is1 .va')!).fontSize).toBe('15.6px');
 
+    for (const reader of [ltr, rtl, standalone]) {
+      const start = reader === rtl ? 'right' : 'left';
+      for (const { marker, indent, marginEnd } of INDENTED_PARAGRAPHS) {
+        const paragraph = reader.querySelector(`.${marker}`)!;
+        const css = getComputedStyle(paragraph);
+        const em = parseFloat(css.fontSize);
+        await expect(css.marginBlockStart).toBe('0px');
+        await expect(parseFloat(css.marginBlockEnd)).toBeCloseTo(marginEnd * em);
+
+        const range = document.createRange();
+        range.selectNodeContents(paragraph);
+        const edge = paragraph.getBoundingClientRect()[start];
+        // The Latin marker and Hebrew prose produce separate fragments on the same line.
+        const offsets = new Map<number, number>();
+        for (const rect of Array.from(range.getClientRects())) {
+          const offset = Math.abs(rect[start] - edge);
+          offsets.set(rect.top, Math.min(offsets.get(rect.top) ?? Infinity, offset));
+        }
+        await expect(offsets.size).toBeGreaterThan(1);
+        const [first, continuation] = offsets.values();
+        await expect(first).toBeCloseTo((indent + 1) * em, 0);
+        await expect(continuation).toBeCloseTo(indent * em, 0);
+      }
+    }
+
     for (const reader of [ltr, standalone]) {
+      const bodySize = parseFloat(getComputedStyle(reader).fontSize);
+      for (const marker of ['imte', 'imte1', 'imte2']) {
+        const title = reader.querySelector(`.${marker}`)!;
+        const subtitle = marker === 'imte2';
+        const size = bodySize * (subtitle ? 1.3 : 1.6);
+        const style = getComputedStyle(title);
+        await expect(title).toBeVisible();
+        await expect(style.textAlign).toBe('center');
+        await expect(parseFloat(style.marginBlockStart)).toBeCloseTo(
+          bodySize * (subtitle ? 0.5 : 1),
+        );
+        await expect(parseFloat(style.marginBlockEnd)).toBeCloseTo(
+          bodySize * (subtitle ? 0.15 : 0.25),
+        );
+        for (const [run, weight, face] of [
+          [title, subtitle ? '400' : '700', subtitle ? 'italic' : 'normal'],
+          [title.querySelector('.it')!, '400', 'italic'],
+          [title.querySelector('.bd')!, '700', 'normal'],
+          [title.querySelector('.pn')!, '400', 'normal'],
+        ] as const) {
+          const font = getComputedStyle(run);
+          await expect(parseFloat(font.fontSize)).toBeCloseTo(size);
+          await expect(font.fontWeight).toBe(weight);
+          await expect(font.fontStyle).toBe(face);
+        }
+        await expect(getComputedStyle(title.nextElementSibling!).fontSize).toBe(`${bodySize}px`);
+      }
+
       const indented = reader.querySelector('[data-indent-fixture]')!;
       await expect(parseFloat(getComputedStyle(indented).textIndent)).toBeGreaterThan(0);
       await expect(indented.children.length).toBe(31);
