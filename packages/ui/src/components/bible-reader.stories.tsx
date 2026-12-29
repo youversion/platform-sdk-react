@@ -1300,18 +1300,31 @@ export const NarrowLocalizedActions: Story = {
       ],
     },
   },
-  render: () => (
-    <VerseActionPopover
-      open
-      onOpenChange={fn()}
-      activeHighlights={new Set()}
-      onHighlight={fn()}
-      onClearHighlight={fn()}
-      onSave={fn()}
-      onCopy={fn()}
-      onShare={fn()}
-    />
-  ),
+  render: function LocalizedActions() {
+    const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
+    return (
+      <>
+        <div
+          ref={setAnchor}
+          data-testid="verse-anchor"
+          style={{ position: 'fixed', inset: '0 0 auto', height: '1rem' }}
+        />
+        {anchor && (
+          <VerseActionPopover
+            anchorElement={anchor}
+            open
+            onOpenChange={fn()}
+            activeHighlights={new Set()}
+            onHighlight={fn()}
+            onClearHighlight={fn()}
+            onSave={fn()}
+            onCopy={fn()}
+            onShare={fn()}
+          />
+        )}
+      </>
+    );
+  },
   play: async () => {
     const dialog = await screen.findByRole('dialog');
     const browser = __YV_STORYBOOK_VITEST__ ? await import('vitest/browser') : undefined;
@@ -1351,22 +1364,46 @@ export const NarrowLocalizedActions: Story = {
       if (!page || !browser) return;
       await page.viewport(320, 480);
       root.style.fontSize = '40px';
-      await waitFor(() =>
-        expect(dialog.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight),
-      );
-      within(colors).getAllByRole('button').at(-1)!.focus();
-      for (const action of actions) {
-        await browser.userEvent.keyboard('{Tab}');
-        await expect(action).toHaveFocus();
+      const anchor = screen.getByTestId('verse-anchor');
+      // Nine 40px lines leave only 60px above and below the verse.
+      // One more line makes Radix flip the menu above the verse.
+      for (const { height, top, side } of [
+        { height: '1rem', top: '0', side: 'bottom' },
+        { height: '9rem', top: '60px', side: 'bottom' },
+        { height: '10rem', top: '60px', side: 'top' },
+      ]) {
+        anchor.style.height = height;
+        anchor.style.top = top;
         await waitFor(async () => {
-          const bounds = action.getBoundingClientRect();
-          const enlargedMenu = dialog.getBoundingClientRect();
-          await expect(bounds.left).toBeGreaterThanOrEqual(enlargedMenu.left);
-          await expect(bounds.right).toBeLessThanOrEqual(enlargedMenu.right);
-          await expect(bounds.top).toBeGreaterThanOrEqual(enlargedMenu.top);
-          await expect(bounds.bottom).toBeLessThanOrEqual(enlargedMenu.bottom);
-          await expectButtonEdgesHitTestable(action, bounds);
+          const bounds = dialog.getBoundingClientRect();
+          await expect(bounds.top).toBeGreaterThanOrEqual(0);
+          await expect(bounds.bottom).toBeLessThanOrEqual(window.innerHeight);
+          await expect(dialog).toHaveAttribute('data-side', side);
+          if (height !== '1rem') {
+            const verse = anchor.getBoundingClientRect();
+            // Wait for Radix to resize the previous menu before tabbing.
+            const edge = side === 'bottom' ? bounds.top : bounds.bottom;
+            await expect(edge).toBeGreaterThan(verse.top);
+            await expect(edge).toBeLessThan(verse.bottom);
+          }
         });
+        within(colors).getAllByRole('button').at(-1)!.focus();
+        for (const action of actions) {
+          await browser.userEvent.keyboard('{Tab}');
+          await expect(action).toHaveFocus();
+          await waitFor(async () => {
+            const bounds = action.getBoundingClientRect();
+            const enlargedMenu = dialog.getBoundingClientRect();
+            await expect(bounds.left).toBeGreaterThanOrEqual(enlargedMenu.left);
+            await expect(bounds.right).toBeLessThanOrEqual(enlargedMenu.right);
+            await expect(bounds.top).toBeGreaterThanOrEqual(enlargedMenu.top);
+            await expect(bounds.bottom).toBeLessThanOrEqual(enlargedMenu.bottom);
+            await expect(bounds.top).toBeGreaterThanOrEqual(0);
+            await expect(bounds.bottom).toBeLessThanOrEqual(window.innerHeight);
+            await expectButtonEdgesHitTestable(action, bounds);
+          });
+          await browser.userEvent.click(action);
+        }
       }
     } finally {
       root.style.fontSize = originalFontSize;

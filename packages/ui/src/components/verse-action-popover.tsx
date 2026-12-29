@@ -703,6 +703,14 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                 'yv:box-border',
                 'yv:z-50 yv:outline-hidden',
                 'yv:overflow-visible yv:relative',
+                // If neither side fits a scrollable row plus padding, overlap the
+                // verse by the shortfall on the side Radix picked.
+                !view.scrollAllActions && [
+                  'yv:[--action-space:calc(var(--radix-popover-content-available-height)-0.5rem)]',
+                  'yv:[--action-height:max(4rem,var(--action-space))]',
+                  'yv:[--action-offset:calc(var(--action-space)-var(--action-height))]',
+                  'yv:data-[side=bottom]:top-(--action-offset) yv:data-[side=top]:bottom-(--action-offset)',
+                ],
                 'yv:origin-(--radix-popover-content-transform-origin)',
                 'yv:data-[state=open]:animate-in yv:data-[state=closed]:animate-out',
                 'yv:data-[state=closed]:fade-out-0 yv:data-[state=open]:fade-in-0',
@@ -755,7 +763,7 @@ export const VerseActionPopover: FC<VerseActionPopoverProps> = ({
                         'yv:flex yv:min-w-0 yv:flex-1 yv:flex-wrap yv:items-center yv:justify-center yv:gap-x-6 yv:gap-y-2 yv:p-1 yv:-m-1',
                         // Leave room for the menu padding outside the negative margins.
                         // Enlarged labels may need more rows than fit beside the verse.
-                        'yv:box-border yv:overflow-x-hidden yv:overflow-y-auto yv:max-h-[max(4rem,calc(var(--radix-popover-content-available-height)-0.5rem))]',
+                        'yv:box-border yv:overflow-x-hidden yv:overflow-y-auto yv:max-h-(--action-height)',
                       )
                 }
               >
