@@ -24,7 +24,7 @@ to explore it interactively.
     - `awaitingAuth` waits for the authenticated flip after a redirect return.
     - `idle` is interactive.
     - `signInDialog` / `permissionDialog` are the two consent dialogs.
-  - **`writer`** — serialized optimistic writes. `idle → writing → checkQueue`,
+  - **`writer`** — serialized optimistic writes. `idle → writing → idle`,
     processing one queued operation at a time so a DELETE can never overtake an
     in-flight POST for the same verse.
 
@@ -41,15 +41,19 @@ action commits its own authorization handoff. In the enabled flow it returns to
 The Notes handoff must be persisted successfully before this event is sent.
 
 When the Reader sets `authenticationEnabled={false}` (fixed at mount), neither
-dialog is reachable. `resuming` still records a data-exchange grant but goes
-straight to `idle` without replaying the stash, and an unauthorized `TAP_COLOR`
-resolves to `noop`. A denied write (401/403) drops the writes queued behind it and
-skips the refetch. Successful saves and removals in that batch remain visible
-even when a canceled edit targeted the same verse. Only a 403 clears the cached
-grant, because this Reader cannot prompt to restore it after an expired token.
+dialog is reachable. On a data-exchange return, `resuming` records any grant,
+discards the stash and goes straight to `idle`. An unauthorized `TAP_COLOR`
+resolves to `noop`. Removes and queued writes also check the current grant.
+A denied write (401/403) cancels queued writes and skips the refetch. The
+Reader restores confirmed saves and removals from this and earlier batches
+beneath canceled edits. Only a 403 clears the cached grant, because this Reader
+cannot prompt to restore it after an expired token.
 
 Changing accounts clears the queue and detaches the previous account's writer.
-Its response cannot invalidate the new account's grant or discard its first edit.
+Each write captures its authorization before any Bible version lookup.
+The writer checks the stored account before starting a batch and when it
+finishes, even if the provider has yet to render the new account. A late
+response cannot invalidate the new account's grant or discard its first edit.
 
 The stash is a **list**, not a single slot: a fresh tap replaces it, but a queued
 optimistic write that loses permission (401/403) _appends_ its intent with
@@ -104,9 +108,8 @@ stateDiagram-v2
       [*] --> w_idle
       w_idle --> writing: queue has work
       writing --> w_idle: account reset clears the queue
-      writing --> checkQueue: processWrite done / settle + shift
-      checkQueue --> writing: queue has work
-      checkQueue --> w_idle: queue empty
+      writing --> w_idle: processWrite done / settle + shift
+      w_idle --> w_idle: grant lost without prompts / cancel queue
     }
   }
 ```

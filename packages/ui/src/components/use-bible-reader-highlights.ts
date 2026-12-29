@@ -3,7 +3,10 @@
 import { isHighlightsLive } from '@/lib/feature-flags';
 import { deriveHighlightedVerses } from '@/lib/highlight-projection';
 import { isPaletteHighlightColor, normalizeHighlightHex } from '@/lib/highlight-colors';
-import type { Highlight } from '@youversion/platform-core';
+import {
+  YouVersionPlatformConfiguration as config,
+  type Highlight,
+} from '@youversion/platform-core';
 import type { BibleReaderHighlightIntent } from './bible-reader.types';
 import { READER_SIGN_IN_SCOPES } from './bible-reader-auth';
 import {
@@ -251,6 +254,10 @@ export function useBibleReaderHighlights({
   const services: HighlightServices = {
     createHighlight,
     deleteHighlight,
+    // The stored account can change before the provider rerenders or the
+    // AUTH_CHANGED effect runs. Check both sources at dispatch and settlement.
+    isCurrentAccount: (owner) =>
+      owner === userId && owner === config.storedUserInfo?.id && !config.hasMismatchedOAuthSession,
     refetch: () => {
       // Highlight writes target the requested scope even during navigation.
       if (isDisplayingRetainedChapter) refetchDestination();
@@ -438,7 +445,12 @@ export function useBibleReaderHighlights({
     // Not gated on `isAuthenticated` by default: a signed-out tap enters the
     // sign-in flow. Without prompts, only an existing grant makes a tap useful.
     highlightsInteractive:
-      hasAuthProvider && (authenticationEnabled || (isAuthenticated && hasHighlightsPermission())),
+      hasAuthProvider &&
+      (authenticationEnabled ||
+        (!isControlled &&
+          isAuthenticated &&
+          services.isCurrentAccount(userId) &&
+          hasHighlightsPermission())),
     permissionDialogOpen,
     signInDialogOpen,
     ...api,

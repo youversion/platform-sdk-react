@@ -536,11 +536,74 @@ it('with authentication disabled, records a consent return without replaying the
   first.rerender();
   await settle();
   expect(YouVersionPlatformConfiguration.hasPermission('highlights')).toBe(true);
+  expect(readPendingHighlights()).toEqual([]);
   first.unmount();
 
+  // The callback cleaned the URL. A later mount cannot rely on consuming it again.
+  setLocation('https://host.example/read');
   const remounted = mountDisabled();
   await settle();
   expect(remounted.result.current.highlightsInteractive).toBe(true);
   expect(remounted.result.current.permissionDialogOpen).toBe(false);
   for (const call of [signIn, updateToken, createHighlight]) expect(call).not.toHaveBeenCalled();
+
+  act(() => {
+    expect(remounted.result.current.apply('b4ffc1', [16])).toBe('applied');
+  });
+  await waitFor(() => expect(createHighlight).toHaveBeenCalledTimes(1));
+  remounted.unmount();
+  renderHook(() => useBibleReaderHighlights(options), { wrapper });
+  await settle();
+  expect(createHighlight).toHaveBeenCalledTimes(1);
+  expect(createHighlight).toHaveBeenCalledWith({
+    version_id: 111,
+    passage_id: 'JHN.3.16',
+    color: 'b4ffc1',
+  });
 });
+
+it.each([
+  { outcome: 'success', profileChanged: true },
+  { outcome: 'denial', profileChanged: true },
+  { outcome: 'success', profileChanged: false },
+])(
+  'drops queued edits after an account switch before React updates ($outcome, profileChanged=$profileChanged)',
+  async ({ outcome, profileChanged }) => {
+    const config = YouVersionPlatformConfiguration;
+    config.saveGrantedPermissions(['highlights']);
+    let finish!: () => void;
+    const write = vi
+      .spyOn(HighlightsClient.prototype, 'createHighlight')
+      .mockImplementationOnce(
+        (data) =>
+          new Promise((resolve, reject) => {
+            finish = () => (outcome === 'success' ? resolve(data) : reject(httpError(403)));
+          }),
+      )
+      .mockResolvedValue({ version_id: 111, passage_id: 'JHN.3.17', color: 'ffec5b' });
+    const { result } = renderHook(
+      () => useBibleReaderHighlights({ ...options, authenticationEnabled: false }),
+      { wrapper: createProviders(() => true) },
+    );
+    act(() => {
+      result.current.apply('ffec5b', [16]);
+      result.current.apply('ffec5b', [17]);
+    });
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+
+    // Another tab writes the new session before replacing the profile.
+    config.saveAuthData('new-session', 'refresh', null, { userId: 'user-2', scope: 'profile' });
+    if (profileChanged) {
+      config.saveUserInfo({ id: 'user-2' });
+      config.saveGrantedPermissions(['highlights']);
+    }
+    await act(async () => finish());
+    await waitFor(() => expect(result.current.highlightedVerses).toEqual({}));
+    expect(config.hasPermission('highlights')).toBe(true);
+    expect(result.current.highlightsInteractive).toBe(false);
+    act(() => {
+      expect(result.current.apply('ffec5b', [18])).toBe('noop');
+    });
+    expect(write).toHaveBeenCalledTimes(1);
+  },
+);

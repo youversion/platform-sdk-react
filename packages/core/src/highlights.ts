@@ -177,6 +177,8 @@ export class HighlightsClient {
     this.validateVersionId(data.version_id);
     this.validatePassageId(data.passage_id);
     this.validateColor(data.color);
+    // A language filter may await a catalog request across an account change.
+    const headers = this.authHeaders(accessToken);
     await this.assertUsableVersion(data.version_id);
 
     const response = await this.client.post<unknown>(
@@ -192,7 +194,7 @@ export class HighlightsClient {
         },
       },
       undefined,
-      this.authHeaders(accessToken),
+      headers,
     );
 
     const parsed = HighlightWireSchema.safeParse(response);
@@ -225,12 +227,14 @@ export class HighlightsClient {
   ): Promise<void> {
     this.validatePassageId(passageId);
     this.validateVersionId(options.version_id);
+    // A language filter may await a catalog request across an account change.
+    const headers = this.authHeaders(accessToken);
     await this.assertUsableVersion(options.version_id);
 
     await this.client.delete<void>(
       `/v1/highlights/${encodeURIComponent(passageId)}`,
       { bible_id: options.version_id },
-      this.authHeaders(accessToken),
+      headers,
     );
   }
 }

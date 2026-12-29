@@ -46,6 +46,7 @@ function makeServices(overrides: Partial<HighlightServices> = {}): MachineTestSe
     createHighlight: vi.fn().mockResolvedValue(undefined),
     deleteHighlight: vi.fn().mockResolvedValue(undefined),
     refetch,
+    isCurrentAccount: () => true,
     hasHighlightsPermission: () => true,
     invalidateHighlightsPermission: vi.fn(),
     consumeDataExchangeReturn: () => null,
@@ -117,6 +118,66 @@ describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
       actor.stop();
     },
   );
+
+  it.each(['apply', 'remove'] as const)(
+    'restores an earlier %s when a later denial cancels its queued recolor',
+    async (kind) => {
+      vi.spyOn(console, 'error').mockImplementation(vi.fn());
+      const first = deferred();
+      const write = vi
+        .fn()
+        .mockReturnValueOnce(first.promise)
+        .mockRejectedValueOnce(httpError(401));
+      const { ref, refetch } = makeServices({ createHighlight: write, deleteHighlight: write });
+      const actor = startMachine(ref, scopeJHN3, false);
+      if (kind === 'remove') {
+        actor.send({ type: 'HIGHLIGHTS_UPDATED', serverColors: { 2: 'ffec5b' } });
+      }
+      actor.send({ type: kind === 'apply' ? 'TAP_COLOR' : 'REMOVE', color: 'ffec5b', verses: [2] });
+      actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [5] });
+      actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2] });
+      first.resolve();
+      await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(refetch).toHaveBeenCalledTimes(1);
+      const saved = { 2: kind === 'apply' ? 'ffec5b' : null };
+      expect(actor.getSnapshot().context.overlay).toEqual(saved);
+
+      // A 401 preserves the grant. A second denied edit still needs the original value.
+      write.mockRejectedValueOnce(httpError(401));
+      actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2] });
+      await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+      expect(write).toHaveBeenCalledTimes(3);
+      expect(actor.getSnapshot().context.overlay).toEqual(saved);
+      actor.stop();
+    },
+  );
+
+  it('checks the shared grant again for removals and queued writes without prompts', async () => {
+    const first = deferred();
+    let granted = true;
+    const createHighlight = vi.fn().mockReturnValue(first.promise);
+    const deleteHighlight = vi.fn();
+    const { ref, refetch } = makeServices({
+      hasHighlightsPermission: () => granted,
+      createHighlight,
+      deleteHighlight,
+    });
+    const actor = startMachine(ref, scopeJHN3, false);
+    actor.send({ type: 'HIGHLIGHTS_UPDATED', serverColors: { 1: 'ffec5b' } });
+    actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [2] });
+    actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2] });
+    granted = false;
+    actor.send({ type: 'REMOVE', color: 'ffec5b', verses: [1] });
+    expect(actor.getSnapshot().context.overlay).toEqual({ 2: 'b4ffc1' });
+    first.resolve();
+    await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+    expect(createHighlight).toHaveBeenCalledTimes(1);
+    expect(deleteHighlight).not.toHaveBeenCalled();
+    expect(refetch).not.toHaveBeenCalled();
+    expect(actor.getSnapshot().context.overlay).toEqual({ 2: 'ffec5b' });
+    actor.stop();
+  });
 
   it('releases a verse writeIntent entry once its write settles', async () => {
     const { ref, refetch } = makeServices();
