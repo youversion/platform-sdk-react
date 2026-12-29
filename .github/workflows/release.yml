@@ -126,9 +126,9 @@ jobs:
           PUBLISHED_PACKAGES: ${{ steps.changesets.outputs.publishedPackages }}
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            UI_VERSION="${MANUAL_UI_VERSION:-$(jq -r '.version' packages/ui/package.json)}"
+            UI_VERSION="${MANUAL_UI_VERSION:-$(jq -r '.version // empty' packages/ui/package.json)}"
           else
-            UI_VERSION="$(printf '%s' "${PUBLISHED_PACKAGES}" | jq -r '.[] | select(.name == "@youversion/platform-react-ui") | .version' | head -n 1)"
+            UI_VERSION="$(printf '%s' "${PUBLISHED_PACKAGES}" | jq -r '.[] | select(.name == "@youversion/platform-react-ui") | .version // empty' | head -n 1)"
           fi
 
           if [ -z "${UI_VERSION}" ]; then

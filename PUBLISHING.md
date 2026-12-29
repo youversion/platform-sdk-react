@@ -107,6 +107,7 @@ Repository Actions secrets:
 ### Troubleshooting the CDN upload
 
 - On `main` pushes, the upload steps only run when `@youversion/platform-react-ui` is among the published packages.
+- Prerelease UI versions (containing `-`, such as `4.0.0-beta.0`) publish to npm but skip the CDN upload, so they never overwrite the production stylesheet.
 - npm publishing happens before the CDN upload; a failed upload does not affect the npm release.
 - **Do not retry by re-running the failed job**: on a re-run, changesets reports nothing newly published, so the CDN steps are skipped. Instead, after fixing the issue, trigger the **Release workflow manually** (Actions → Release → "Run workflow" on `main`). Manual runs skip versioning/publishing entirely; they resolve the npm `latest` dist-tag of `@youversion/platform-react-ui`, check out the matching release tag, rebuild it, and upload its stylesheet — so the CDN always matches what's on npm even if `main` has advanced past the release commit. The upload is idempotent, so this is always safe.
 - Manual dispatches from any ref other than `main` are no-ops (job-level guard), so branch CSS can never overwrite the production stylesheet.

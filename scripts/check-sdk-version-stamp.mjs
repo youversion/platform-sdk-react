@@ -4,12 +4,16 @@
 // Published builds must report the real version (`ReactSDK=2.2.0`), never the
 // `-dev` suffix used for internal YouVersion dev traffic. `src/version.ts`
 // compiles to `isPublishBuild ? version : `${version}-dev``; a stamped build
-// folds `isPublishBuild` to `true`, a dev build to `false`. UI keeps core
-// external, so checking core verifies the one runtime copy used by both packages.
+// folds `isPublishBuild` to `true`, a dev build to `false`. UI keeps hooks
+// external and sends hooks' header, so UI's `prepublishOnly` checks hooks.
 //
 // This runs from each package's `prepublishOnly`, so `npm publish` aborts if the
-// artifact would tag traffic as `-dev`. (Grepping for `-dev` directly would
-// false-positive: the ternary's dead branch keeps the suffix in every build.)
+// artifact would tag traffic as `-dev`. It only reads dist: `changeset publish`
+// packs packages in parallel, so rebuilding core or hooks there would delete a
+// dist another package is reading. The root `release` script builds first.
+//
+// Grepping for `-dev` directly would false-positive: the ternary's dead branch
+// keeps the suffix in every build.
 //
 // Usage: node scripts/check-sdk-version-stamp.mjs core|hooks
 
@@ -84,7 +88,7 @@ if (unstamped.length > 0) {
   console.error(
     `check-sdk-version-stamp: ${packageDir} would publish an unstamped (-dev) X-YVP-Sdk header.\n` +
       `Affected files: ${unstamped.join(', ')}\n` +
-      `Publish via a build with YVP_PUBLISH_BUILD=true (${pkg}'s prepublishOnly does this).`,
+      `Rebuild with \`YVP_PUBLISH_BUILD=true pnpm build\` before publishing (\`pnpm release\` does this).`,
   );
   process.exit(1);
 }

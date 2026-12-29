@@ -30,7 +30,7 @@
     "changeset": "changeset",
     "build:root-changelog": "node scripts/build-root-changelog.mjs",
     "version-packages": "changeset version && node scripts/build-root-changelog.mjs",
-    "release": "turbo build && npm exec --yes -- changeset publish",
+    "release": "YVP_PUBLISH_BUILD=true turbo build && npm exec --yes -- changeset publish",
     "prepare": "husky",
     "size": "size-limit",
     "size:build": "pnpm build && size-limit",

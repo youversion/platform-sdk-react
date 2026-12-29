@@ -7,7 +7,7 @@ import { YouVersionContext } from '../context/YouVersionContext';
 import { useApiClient } from './useApiClient';
 
 const packageJson = readFileSync(resolve(import.meta.dirname, '../../package.json'), 'utf8');
-const packageVersion = /"version"\s*:\s*"([^"]+)"/.exec(packageJson)?.[1];
+const { version: packageVersion }: { version: string } = JSON.parse(packageJson);
 
 function createWrapper(additionalHeaders?: Record<string, string>) {
   return function Wrapper({ children }: { children: ReactNode }): React.ReactElement {

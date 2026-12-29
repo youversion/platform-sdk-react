@@ -16,8 +16,9 @@ const packageVersion = JSON.parse(
  * telemetry can separate internal YouVersion traffic from published partner
  * traffic. See `src/version.ts`.
  *
- * The package's `prepublishOnly` script sets `YVP_PUBLISH_BUILD=true` so every
- * `npm publish` produces a stamped build; any other build stays `-dev`.
+ * The root `release` script builds with `YVP_PUBLISH_BUILD=true`; any other build
+ * stays `-dev`. `prepublishOnly` only verifies the stamp, so publishing a `-dev`
+ * build aborts.
  */
 const isPublishBuild = process.env.YVP_PUBLISH_BUILD === 'true';
 
@@ -34,8 +35,9 @@ export default defineConfig({
   define: {
     __SDK_PACKAGE_VERSION__: JSON.stringify(packageVersion),
   },
-  // Rollup strips module-level directives, including on entries. Restore the
-  // lazy auth ESM boundary after that pass; leave other outputs untouched.
+  // esbuild keeps the source directive on the lazy auth ESM chunk but prints it
+  // as `"use client";`. Normalize it to one leading directive; leave other
+  // outputs untouched.
   plugins: [
     {
       name: 'restore-auth-use-client-directive',
@@ -49,9 +51,8 @@ export default defineConfig({
         if (!authChunk) throw new Error('YouVersionAuthProvider ESM chunk was not emitted');
 
         const source = readFileSync(authChunk.name, 'utf8');
-        if (!source.startsWith(useClientDirective)) {
-          writeFileSync(authChunk.name, useClientDirective + source);
-        }
+        const body = source.replace(/^(['"])use client\1;?\s*/, '');
+        writeFileSync(authChunk.name, useClientDirective + body);
       },
     },
   ],
