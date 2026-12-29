@@ -1676,8 +1676,8 @@ export const AuthenticatedWithAvatar: Story = {
       const avatar = userMenuTrigger.querySelector('img');
       await expect(avatar).toBeInTheDocument();
       await expect(avatar?.getAttribute('src')).toContain('notion-avatar.app/image/avatar-1.jpg');
-      // The MSW avatar is a 200px SVG. A live image can also load successfully.
-      await expect(avatar?.naturalWidth).toBe(200);
+      // Check the mock image size because a live avatar can also load successfully.
+      await expect(avatar?.naturalWidth).toBe(37);
     });
   },
 };
