@@ -154,5 +154,10 @@
   "addHighlightAriaLabel": "{{color}} kiemelés hozzáadása",
   "applyHighlightAriaLabel": "Kiemelés alkalmazása",
   "clearHighlightAriaLabel": "Kiemelés törlése",
-  "removeHighlightAriaLabel": "{{color}} kiemelés eltávolítása"
+  "removeHighlightAriaLabel": "{{color}} kiemelés eltávolítása",
+  "versionsInLanguages": "{{versions}} a következő nyelven: {{languages}}",
+  "versionsCount_one": "{{count, number}} Fordítás",
+  "versionsCount_other": "{{count, number}} fordítások",
+  "languagesCount_one": "{{count, number}} nyelv",
+  "languagesCount_other": "{{count, number}} nyelv"
 }
