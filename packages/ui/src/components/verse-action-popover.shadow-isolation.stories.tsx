@@ -11,6 +11,7 @@ import {
   waitForElement,
   waitForShadowRoot,
 } from '../test/storybook-dom';
+import { checkSwatchHover } from '../test/storybook-motion';
 import { VerseActionPopover } from './verse-action-popover';
 
 function IsolatedVerseActionPopover(): React.ReactNode {
@@ -195,6 +196,12 @@ export const StandaloneSwatchUnderHostReset: Story = {
         getColorChannels('rgba(18, 18, 18, 0.2)', doc),
       );
     });
+    await Promise.all(popover.getAnimations().map((animation) => animation.finished));
+    // Constrain the row so checking both ends also exercises horizontal scrolling.
+    popover.style.width = '296px';
+    const row = within(popover).getByRole('group', { name: 'Highlight colors' });
+    await expect(row.scrollWidth).toBeGreaterThan(row.clientWidth);
+    await checkSwatchHover(row);
   },
 };
 

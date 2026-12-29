@@ -961,10 +961,7 @@ const BibleTextViewImplementation = forwardRef<HTMLDivElement, BibleTextViewImpl
             aria-label={t('loadingPassageAriaLabel')}
             className="yv:flex yv:grow yv:items-center yv:justify-center"
           >
-            <LoaderIcon
-              className="yv:size-4 yv:animate-spin yv:text-muted-foreground"
-              aria-hidden="true"
-            />
+            <LoaderIcon className="yv:size-4 yv:text-muted-foreground" aria-hidden="true" />
           </div>
         </>
       );
@@ -990,7 +987,7 @@ const BibleTextViewImplementation = forwardRef<HTMLDivElement, BibleTextViewImpl
           data-yv-sdk
           data-yv-theme={currentTheme}
           dir={interfaceDirection}
-          className={cn(fetchedLoading || currentLoading ? 'yv:animate-pulse' : '')}
+          className={cn(fetchedLoading || currentLoading ? 'yv:motion-safe:animate-pulse' : '')}
           aria-busy={currentLoading || undefined}
           style={currentLoading ? { pointerEvents: 'none' } : undefined}
         >

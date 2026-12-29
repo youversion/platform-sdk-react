@@ -1,3 +1,8 @@
+import {
+  checkMotionPreferences,
+  checkSwatchHover,
+  expectButtonEdgesHitTestable,
+} from '../test/storybook-motion';
 import { isBuiltInVerseAction } from './verse-action-popover';
 import i18n from '@/i18n';
 import { expandPassageId } from '@/lib/highlight-projection';
@@ -232,6 +237,77 @@ export const Default: Story = {
 
     await userEvent.click(interButton);
     await expect(localStorage.getItem('youversion-platform:reader:font-family')).toBe(INTER_FONT);
+  },
+};
+
+export const ChapterNavigationMotion: Story = {
+  ...Default,
+  tags: ['integration'],
+  decorators: [withShadowRecoveryProvider],
+  parameters: { msw: { handlers: [...bibleReaderRecovery.handlers, ...globalHandlers] } },
+  play: async ({ canvasElement }) => {
+    const { root, picker, trigger } = await getPickerQueries(
+      canvasElement,
+      /change bible book and chapter/i,
+    );
+    const browser = __YV_STORYBOOK_VITEST__ ? await import('vitest/browser') : undefined;
+    const next = picker.getByRole('button', { name: 'Next chapter' });
+    const previous = picker.getByRole('button', { name: 'Previous chapter' });
+    await waitFor(() => expect(next).toBeEnabled());
+
+    await checkMotionPreferences(async (reduced) => {
+      for (const [button, chapter] of [
+        [next, '2'],
+        [previous, '1'],
+      ] as const) {
+        if (browser?.server.provider === 'playwright') {
+          // Synthetic pointer events do not apply :active. Measure before releasing.
+          const arrow = button.querySelector('svg');
+          if (!arrow) throw new Error('Missing chapter arrow');
+          await browser.userEvent.hover(button);
+          const top = arrow.getBoundingClientRect().top;
+          await browser.commands.setMouseButton('down');
+          try {
+            await expect(button.matches(':active')).toBe(true);
+            await Promise.all(arrow.getAnimations().map((animation) => animation.finished));
+            await expect(arrow.getBoundingClientRect().top - top).toBeCloseTo(reduced ? 0 : 1, 1);
+          } finally {
+            await browser.commands.setMouseButton('up');
+          }
+        } else {
+          await userEvent.click(button);
+        }
+        await waitFor(() => expect(trigger).toHaveTextContent('John' + chapter));
+      }
+    });
+
+    await userEvent.click(trigger);
+    const overlay = await getPickerOverlay(root);
+    const book = await overlay.findByRole('button', { name: 'John' });
+    const chevron = book.querySelector('svg');
+    const list = book
+      .closest('[data-slot="accordion-item"]')
+      ?.querySelector('[data-slot="accordion-content"]');
+    if (!chevron || !list) throw new Error('Missing chapter controls');
+    await checkMotionPreferences(async (reduced) => {
+      for (const open of [false, true]) {
+        await userEvent.click(book);
+        await expect(book).toHaveAttribute('aria-expanded', String(open));
+        await expect(getComputedStyle(list).animationName).toBe(
+          reduced ? 'none' : open ? 'accordion-down' : 'accordion-up',
+        );
+        await expect(getComputedStyle(chevron).transitionProperty.includes('rotate')).toBe(
+          !reduced,
+        );
+        await Promise.all(
+          [...list.getAnimations(), ...chevron.getAnimations()].map(
+            (animation) => animation.finished,
+          ),
+        );
+        await expect(getComputedStyle(chevron).rotate).toBe(open ? '180deg' : 'none');
+        await waitFor(() => expect(list.checkVisibility()).toBe(open));
+      }
+    });
   },
 };
 
@@ -805,6 +881,11 @@ function SignedInPermissionReader(args: BibleReaderRootProps) {
   );
 }
 
+const signedInReaderHandlers = [
+  http.get('*/v1/highlights', () => HttpResponse.json({ data: [], next_page_token: null })),
+  ...globalHandlers,
+];
+
 export const SignedInReaderOverlayOwnership: Story = {
   tags: ['integration', 'shadow-dom', 'cross-browser', 'shadow-fresh-process'],
   args: {
@@ -812,14 +893,7 @@ export const SignedInReaderOverlayOwnership: Story = {
     defaultBook: 'JHN',
     defaultChapter: '1',
   },
-  parameters: {
-    msw: {
-      handlers: [
-        http.get('*/v1/highlights', () => HttpResponse.json({ data: [], next_page_token: null })),
-        ...globalHandlers,
-      ],
-    },
-  },
+  parameters: { msw: { handlers: signedInReaderHandlers } },
   render: (args) => <SignedInPermissionReader {...args} />,
   play: async ({ canvasElement }) => {
     await setupAuthenticatedUser();
@@ -1187,27 +1261,154 @@ export const RtlActionOverflow: Story = {
     dialog.style.width = '260px';
     const swatchRow = screen.getByRole('group', { name: /highlight colors/i });
 
-    // Width is constrained after Radix mounts the portal, so trigger the same
-    // measurement path the component uses for user-driven horizontal scrolling.
-    swatchRow.dispatchEvent(new Event('scroll'));
-
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+    // ResizeObserver updates the fade after the constrained row has laid out.
     await waitFor(async () => {
       await expect(dialog).toHaveAttribute('dir', 'rtl');
+      await expect(dialog.offsetWidth).toBeLessThanOrEqual(260);
       await expect(swatchRow.scrollWidth).toBeGreaterThan(swatchRow.clientWidth);
+      await expect(swatchRow.style.maskImage).toContain('transparent 0');
+      await expect(swatchRow.style.maskImage).not.toContain('transparent 100%');
     });
 
-    const first = swatchRow.firstElementChild!;
     const last = swatchRow.lastElementChild!;
-    const viewport = swatchRow.getBoundingClientRect();
-    const firstRect = first.getBoundingClientRect();
-    const lastRect = last.getBoundingClientRect();
-    const startHidden = firstRect.right > viewport.right + 1;
-    const endHidden = lastRect.left < viewport.left - 1;
-    const mask = swatchRow.style.maskImage;
+    await expect(getComputedStyle(swatchRow).scrollbarWidth).toBe('none');
+    await expect(getComputedStyle(swatchRow).overflowX).toBe('auto');
+    last.scrollIntoView({ inline: 'center', block: 'nearest' });
+    await waitFor(async () => {
+      const row = swatchRow.getBoundingClientRect();
+      const swatch = last.getBoundingClientRect();
+      await expect(swatch.left).toBeGreaterThanOrEqual(row.left - 1);
+      await expect(swatch.right).toBeLessThanOrEqual(row.right + 1);
+      await expect(swatchRow.style.maskImage).toContain('transparent 100%');
+      await expect(swatchRow.style.maskImage).not.toContain('transparent 0');
+    });
+  },
+};
 
-    await expect(mask.length > 0).toBe(startHidden || endHidden);
-    if (startHidden) await expect(mask).toContain('transparent 100%');
-    if (endHidden) await expect(mask).toContain('transparent 0');
+export const NarrowLocalizedActions: Story = {
+  tags: ['integration'],
+  parameters: {
+    locale: 'ru',
+    msw: {
+      handlers: [
+        // Exercise the wider fallback labels while Inter is unavailable.
+        http.get('https://fonts.googleapis.com/*', () =>
+          HttpResponse.text('', { headers: { 'Content-Type': 'text/css' } }),
+        ),
+        ...globalHandlers,
+      ],
+    },
+  },
+  render: function LocalizedActions() {
+    const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
+    return (
+      <>
+        <div
+          ref={setAnchor}
+          data-testid="verse-anchor"
+          style={{ position: 'fixed', inset: '0 0 auto', height: '1rem' }}
+        />
+        {anchor && (
+          <VerseActionPopover
+            anchorElement={anchor}
+            open
+            onOpenChange={fn()}
+            activeHighlights={new Set()}
+            onHighlight={fn()}
+            onClearHighlight={fn()}
+            onSave={fn()}
+            onCopy={fn()}
+            onShare={fn()}
+          />
+        )}
+      </>
+    );
+  },
+  play: async () => {
+    const dialog = await screen.findByRole('dialog');
+    const browser = __YV_STORYBOOK_VITEST__ ? await import('vitest/browser') : undefined;
+    const page = browser?.server.provider === 'playwright' ? browser.page : undefined;
+    const { innerWidth, innerHeight } = window;
+    const root = document.documentElement;
+    const originalFontSize = root.style.fontSize;
+    if (page) await page.viewport(320, 640);
+    else dialog.style.width = '296px';
+    try {
+      await document.fonts.ready;
+      await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+      const colors = within(dialog).getByRole('group');
+      const actions = within(dialog)
+        .getAllByRole('button')
+        .filter((button) => !colors.contains(button));
+      await expect(actions).toHaveLength(3);
+      const menu = dialog.getBoundingClientRect();
+      await expect(menu.left).toBeGreaterThanOrEqual(0);
+      await expect(menu.right).toBeLessThanOrEqual(window.innerWidth);
+      const actionRowTop = actions[0]!.getBoundingClientRect().top;
+      await expect(actionRowTop).toBeGreaterThanOrEqual(colors.getBoundingClientRect().bottom);
+      for (const action of actions) {
+        const bounds = action.getBoundingClientRect();
+        await expect(bounds.top).toBeCloseTo(actionRowTop, 1);
+        await expect(bounds.left).toBeGreaterThanOrEqual(menu.left);
+        await expect(bounds.right).toBeLessThanOrEqual(menu.right);
+        const label = within(action).getByText(action.getAttribute('aria-label')!);
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        await expect(range.getClientRects()).toHaveLength(1);
+      }
+      await checkSwatchHover(colors);
+
+      // At 250% text size, the buttons cannot share one line. A clipped
+      // button still has a layout box, so check its actual hit area.
+      if (!page || !browser) return;
+      await page.viewport(320, 480);
+      root.style.fontSize = '40px';
+      const anchor = screen.getByTestId('verse-anchor');
+      // Nine 40px lines leave only 60px above and below the verse.
+      // One more line makes Radix flip the menu above the verse.
+      for (const { height, top, side } of [
+        { height: '1rem', top: '0', side: 'bottom' },
+        { height: '9rem', top: '60px', side: 'bottom' },
+        { height: '10rem', top: '60px', side: 'top' },
+      ]) {
+        anchor.style.height = height;
+        anchor.style.top = top;
+        await waitFor(async () => {
+          const bounds = dialog.getBoundingClientRect();
+          await expect(bounds.top).toBeGreaterThanOrEqual(0);
+          await expect(bounds.bottom).toBeLessThanOrEqual(window.innerHeight);
+          await expect(dialog).toHaveAttribute('data-side', side);
+          if (height !== '1rem') {
+            const verse = anchor.getBoundingClientRect();
+            // Wait for Radix to resize the previous menu before tabbing.
+            const edge = side === 'bottom' ? bounds.top : bounds.bottom;
+            await expect(edge).toBeGreaterThan(verse.top);
+            await expect(edge).toBeLessThan(verse.bottom);
+          }
+        });
+        within(colors).getAllByRole('button').at(-1)!.focus();
+        for (const action of actions) {
+          await browser.userEvent.keyboard('{Tab}');
+          await expect(action).toHaveFocus();
+          await waitFor(async () => {
+            const bounds = action.getBoundingClientRect();
+            const enlargedMenu = dialog.getBoundingClientRect();
+            await expect(bounds.left).toBeGreaterThanOrEqual(enlargedMenu.left);
+            await expect(bounds.right).toBeLessThanOrEqual(enlargedMenu.right);
+            await expect(bounds.top).toBeGreaterThanOrEqual(enlargedMenu.top);
+            await expect(bounds.bottom).toBeLessThanOrEqual(enlargedMenu.bottom);
+            await expect(bounds.top).toBeGreaterThanOrEqual(0);
+            await expect(bounds.bottom).toBeLessThanOrEqual(window.innerHeight);
+            await expectButtonEdgesHitTestable(action, bounds);
+          });
+          await browser.userEvent.click(action);
+        }
+      }
+    } finally {
+      root.style.fontSize = originalFontSize;
+      await page?.viewport(innerWidth, innerHeight);
+    }
   },
 };
 
@@ -1239,20 +1440,58 @@ export const EnterAndExitMotion: Story = {
   render: () => <EnterExitProbe />,
   play: async () => {
     const dialog = await screen.findByRole('dialog');
-    await expect(within(dialog).getByRole('group')).toBeInTheDocument();
-    const openStyle = getComputedStyle(dialog);
-    await expect(openStyle.animationDuration).toBe('0.18s');
-    await expect(openStyle.animationTimingFunction).toBe('cubic-bezier(0.16, 1, 0.3, 1)');
+    const colors = within(dialog).getByRole('group');
+    const controls = [
+      colors,
+      within(dialog).getByRole('button', { name: 'Copy' }),
+      within(dialog).getByRole('button', { name: 'Share' }),
+    ];
+    // Freeze both animations so assertions don't race Radix unmounting the menu.
+    dialog.style.animationPlayState = 'paused';
+    const style = getComputedStyle(dialog);
+    await expect(style.animationDuration).toBe('0.18s');
+    await expect(style.animationTimingFunction).toBe('cubic-bezier(0.16, 1, 0.3, 1)');
 
+    async function sampleMotion(positions?: DOMRect[]) {
+      const [animation] = dialog.getAnimations();
+      if (!animation?.effect) throw new Error('Missing menu animation');
+      const midpoint = Number(animation.effect.getComputedTiming().endTime) / 2;
+      await checkMotionPreferences(async (reduced) => {
+        animation.currentTime = midpoint;
+        const transform = new DOMMatrixReadOnly(style.transform);
+        await expect(Number(style.opacity)).toBeGreaterThan(0);
+        await expect(Number(style.opacity)).toBeLessThan(1);
+        if (reduced) {
+          await expect(transform.isIdentity).toBe(true);
+        } else {
+          await expect(transform.a).toBeLessThan(1);
+          if (!positions) await expect(transform.f).not.toBe(0);
+        }
+        if (positions) {
+          // Compare mid-fade when stationary, or before the intentional exit zoom.
+          if (!reduced) animation.currentTime = 0;
+          for (const [index, control] of controls.entries()) {
+            await expect(dialog).toContainElement(control);
+            await expect(control.closest('[inert]')).not.toBeNull();
+            await expect(control.getBoundingClientRect().toJSON()).toEqual(
+              positions[index]!.toJSON(),
+            );
+          }
+        }
+      });
+      return animation;
+    }
+
+    const entrance = await sampleMotion();
+    entrance.finish();
+    const positions = controls.map((control) => control.getBoundingClientRect());
     await userEvent.click(screen.getByRole('button', { name: 'Close actions' }));
-    await waitFor(async () => {
-      const closed = screen.getByRole('dialog');
-      const closedStyle = getComputedStyle(closed);
-      await expect(closed).toHaveAttribute('data-state', 'closed');
-      await expect(closed.querySelector('[role="group"]')).toBeNull();
-      await expect(closedStyle.animationDuration).toBe('0.15s');
-      await expect(closedStyle.animationTimingFunction).toBe('ease');
-    });
+    await expect(dialog).toHaveAttribute('data-state', 'closed');
+    await expect(style.animationDuration).toBe('0.15s');
+    await expect(style.animationTimingFunction).toBe('ease');
+    const exit = await sampleMotion(positions);
+    exit.finish();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
   },
 };
 
@@ -1540,6 +1779,7 @@ export const SignOutFlow: Story = {
 
 export const AuthenticatedWithAvatar: Story = {
   tags: ['integration'],
+  parameters: { msw: { handlers: signedInReaderHandlers } },
   args: {
     defaultVersionId: 111,
     book: 'JHN',
@@ -1576,6 +1816,8 @@ export const AuthenticatedWithAvatar: Story = {
       const avatar = userMenuTrigger.querySelector('img');
       await expect(avatar).toBeInTheDocument();
       await expect(avatar?.getAttribute('src')).toContain('notion-avatar.app/image/avatar-1.jpg');
+      // Check the mock image size because a live avatar can also load successfully.
+      await expect(avatar?.naturalWidth).toBe(37);
     });
   },
 };

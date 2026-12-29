@@ -409,7 +409,7 @@ function LanguageSearchView({
         {query ? (
           isLoadingLanguages ? (
             <div className="yv:flex yv:flex-1 yv:items-center yv:justify-center yv:py-8">
-              <LoaderIcon className="yv:size-6 yv:animate-spin yv:text-muted-foreground" />
+              <LoaderIcon className="yv:size-6 yv:text-muted-foreground" />
             </div>
           ) : filteredLanguages.length > 0 ? (
             <LanguageRows

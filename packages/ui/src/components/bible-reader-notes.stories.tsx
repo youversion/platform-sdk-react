@@ -1,3 +1,4 @@
+import { checkSwatchHover } from '../test/storybook-motion';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import {
   getHttpStatus,
@@ -363,7 +364,9 @@ export const EditAndRetry: Story = {
     const { overlays, composer } = await openComposer(root, 'John 1:2');
     const editor = composer.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add Note…' });
     await waitFor(() => expect(root.activeElement).toBe(editor));
-    const colors = within(composer.getByRole('group', { name: 'Highlight colors' }));
+    const colorGroup = composer.getByRole('group', { name: 'Highlight colors' });
+    await checkSwatchHover(colorGroup);
+    const colors = within(colorGroup);
     const palette = ['yellow', 'green', 'blue', 'orange', 'pink', 'purple'];
     await expect(
       colors.getAllByRole('button').map((button) => button.getAttribute('aria-label')),
