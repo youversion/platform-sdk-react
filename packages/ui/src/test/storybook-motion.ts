@@ -28,8 +28,6 @@ export async function checkSwatchHover(row: HTMLElement): Promise<void> {
   if (!__YV_STORYBOOK_VITEST__ || !matchMedia('(hover: hover)').matches) return;
   const { userEvent } = await import('vitest/browser');
   const buttons = within(row).getAllByRole('button');
-  const root = row.getRootNode();
-  if (!(root instanceof Document || root instanceof ShadowRoot)) throw new Error('Missing root');
   const settle = (button: HTMLElement) =>
     Promise.all(button.getAnimations().map((animation) => animation.finished));
   await checkMotionPreferences(async (reduced) => {
@@ -43,19 +41,28 @@ export async function checkSwatchHover(row: HTMLElement): Promise<void> {
       await settle(button);
       const hovered = button.getBoundingClientRect();
       await expect(hovered.width).toBeCloseTo(reduced ? width : width * 1.1, 1);
-      // Only a clipped edge stops receiving pointer events. A fieldset can overflow visibly.
-      const x = hovered.left + hovered.width / 2;
-      const y = hovered.top + hovered.height / 2;
-      for (const hit of [
-        root.elementFromPoint(hovered.left + 1, y),
-        root.elementFromPoint(hovered.right - 1, y),
-        root.elementFromPoint(x, hovered.top + 1),
-        root.elementFromPoint(x, hovered.bottom - 1),
-      ]) {
-        await expect(button.contains(hit)).toBe(true);
-      }
+      await expectButtonEdgesHitTestable(button, hovered);
       await userEvent.unhover(button);
       await settle(button);
     }
   });
+}
+
+// A clipped button still has a full layout box. Check just inside each edge.
+export async function expectButtonEdgesHitTestable(
+  button: HTMLElement,
+  bounds: DOMRect,
+): Promise<void> {
+  const root = button.getRootNode();
+  if (!(root instanceof Document || root instanceof ShadowRoot)) throw new Error('Missing root');
+  const x = bounds.left + bounds.width / 2;
+  const y = bounds.top + bounds.height / 2;
+  for (const hit of [
+    root.elementFromPoint(bounds.left + 1, y),
+    root.elementFromPoint(bounds.right - 1, y),
+    root.elementFromPoint(x, bounds.top + 1),
+    root.elementFromPoint(x, bounds.bottom - 1),
+  ]) {
+    await expect(button.contains(hit)).toBe(true);
+  }
 }

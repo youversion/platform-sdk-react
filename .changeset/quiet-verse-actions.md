@@ -2,4 +2,4 @@
 "@youversion/platform-react-ui": patch
 ---
 
-Respect Reduce Motion in the verse action menu, highlight colors, chapter picker, chapter navigation buttons, and loading indicators. Keep the verse menu within narrow screens and its actions in place during dismissal. Show the full highlight circles on hover.
+Respect Reduce Motion in the verse menu, highlight colors, chapter controls, and loading indicators. With Reduce Motion enabled, stop passage text from pulsing during a refresh. On narrow screens, let verse actions wrap and scroll so they stay accessible with enlarged text. Keep the actions in place during dismissal and show the full highlight circles on hover.

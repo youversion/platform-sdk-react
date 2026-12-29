@@ -1,4 +1,8 @@
-import { checkMotionPreferences, checkSwatchHover } from '../test/storybook-motion';
+import {
+  checkMotionPreferences,
+  checkSwatchHover,
+  expectButtonEdgesHitTestable,
+} from '../test/storybook-motion';
 import { isBuiltInVerseAction } from './verse-action-popover';
 import i18n from '@/i18n';
 import { expandPassageId } from '@/lib/highlight-projection';
@@ -1328,9 +1332,11 @@ export const NarrowLocalizedActions: Story = {
       const menu = dialog.getBoundingClientRect();
       await expect(menu.left).toBeGreaterThanOrEqual(0);
       await expect(menu.right).toBeLessThanOrEqual(window.innerWidth);
+      const actionRowTop = actions[0]!.getBoundingClientRect().top;
+      await expect(actionRowTop).toBeGreaterThanOrEqual(colors.getBoundingClientRect().bottom);
       for (const action of actions) {
         const bounds = action.getBoundingClientRect();
-        await expect(bounds.top).toBeGreaterThanOrEqual(colors.getBoundingClientRect().bottom);
+        await expect(bounds.top).toBeCloseTo(actionRowTop, 1);
         await expect(bounds.left).toBeGreaterThanOrEqual(menu.left);
         await expect(bounds.right).toBeLessThanOrEqual(menu.right);
         const label = within(action).getByText(action.getAttribute('aria-label')!);
@@ -1359,10 +1365,7 @@ export const NarrowLocalizedActions: Story = {
           await expect(bounds.right).toBeLessThanOrEqual(enlargedMenu.right);
           await expect(bounds.top).toBeGreaterThanOrEqual(enlargedMenu.top);
           await expect(bounds.bottom).toBeLessThanOrEqual(enlargedMenu.bottom);
-          const y = bounds.top + bounds.height / 2;
-          for (const x of [bounds.left + 1, bounds.right - 1]) {
-            await expect(action.contains(document.elementFromPoint(x, y))).toBe(true);
-          }
+          await expectButtonEdgesHitTestable(action, bounds);
         });
       }
     } finally {
