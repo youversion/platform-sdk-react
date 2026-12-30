@@ -10,6 +10,50 @@ affected.
 Generated from the per-package changelogs by `scripts/build-root-changelog.mjs` — edit those,
 or the changeset, rather than this file.
 
+## 3.7.0
+
+### Minor Changes
+
+- _(@youversion/platform-core, @youversion/platform-react-ui)_ 21dd8c7: Expose the current OAuth grant ID through `YouVersionPlatformConfiguration.oauthGrantId`. Dismiss stale saved-note confirmations when read access is lost. Ignore delayed Delete denials from an earlier permission grant so they cannot restart sign-in or offer a stale retry. If the token refreshes during Delete, show the failure and let the reader retry.
+
+- _(@youversion/platform-react-hooks)_ cd37701: Pass `{ loadingDuringRefresh: true }` as the second argument to `useChapterNotes` to report loading during background refreshes. Cached notes remain available while the request runs. The default loading behavior is unchanged.
+
+- _(@youversion/platform-react-hooks)_ 07ffdda: Allow `useUnifiedSearch` to request `fields: ['videos']` alone or alongside other result kinds. Existing overrides can still return results without `videos`.
+
+- _(@youversion/platform-react-ui)_ cd37701: Open saved Reader notes in a dedicated Edit view. Delete replaces Cancel beside Save. Back returns to the composer or saved-notes list, and Close dismisses the dialog. Selecting a note with a pointer slides and fades the editor into view, with a fade only under reduced motion.
+
+  The saved-notes list has a new header and spacing. During delete confirmation, use Cancel to return to the list. The list closes once the Reader confirms there are no saved notes.
+
+  Back restores focus to the selected note when available and uses the destination chapter’s highlight colors.
+
+### Patch Changes
+
+- _(@youversion/platform-core, @youversion/platform-react-ui)_ f7c6a52: The React Bible Reader and standalone Bible stylesheet now give `pi` paragraphs the same indentation and spacing as `pi1` and `ipi` in both reading directions. Sites using the CDN stylesheet receive this fix at the existing `/platform/1/bible.css` URL.
+
+- _(@youversion/platform-core, @youversion/platform-react-ui)_ ecc9a6d: Render Bible endnotes with the same markers and visibility settings as footnotes. Keep note text out of copied Scripture and avoid repeating the verse number when a passage reference already includes it.
+
+- _(@youversion/platform-core, @youversion/platform-react-ui)_ aeab0c7: Scale introduction end titles with the reader font size and keep italic, bold, and proper-name text at the surrounding title size.
+
+- _(@youversion/platform-react-hooks)_ 050c144: Reduce the Hooks bundle size by simplifying how note writes refresh chapter notes and highlights.
+
+- _(@youversion/platform-react-hooks, @youversion/platform-react-ui)_ bbe497a: Stamp the `X-YVP-Sdk` header in `@youversion/platform-react-hooks` with a publish-time guard, skip CDN stylesheet uploads on prerelease publishes, and resolve `@youversion/platform-core` through package exports in UI checks and tests.
+
+- _(@youversion/platform-react-ui)_ 3747efa: Pluralize the version and language counts in the `BibleVersionPicker` header using CLDR plural forms (`versionsCount`, `languagesCount`, and `versionsInLanguages`), falling back to `versionsStatistics` for locales awaiting plural translations.
+
+- _(@youversion/platform-react-ui)_ 81143fd: Keep Unicode initials together on one line in `ProfileAvatar` and the signed-in Bible Reader toolbar when the profile photo is missing or fails to load.
+
+- _(@youversion/platform-react-ui)_ cfd3ae4: Respect Reduce Motion in the verse menu, highlight colors, chapter controls, and loading indicators. With Reduce Motion enabled, stop passage text from pulsing during a refresh. On narrow screens, let verse actions wrap and scroll so they stay accessible with enlarged text. Keep the actions in place during dismissal and show the full highlight circles on hover.
+
+- _(@youversion/platform-react-ui)_ 360e287: Keep Reader note controls clear of screen cutouts, improve touch feedback and tap targets, and prevent the editor from zooming on focus on iOS. Delete confirmations now preview the passage and note text.
+
+  Save and Delete show progress for slow requests and keep the retry action in place after a failure.
+
+- _(@youversion/platform-react-ui)_ d530591: Sync localization from platform-localization (ed1baac): update 1389 keys in af, ar, cs, cy, de, en, es, fi, fr, hu, ig, it, ja, ko, nl, no, pt, ro, ru, sr, sv, tr, uk, vi, zh.
+
+- _(@youversion/platform-react-ui)_ 1aed898: Keep Bible version and chapter search text at the default size on wider touchscreens to reduce unwanted zoom when focusing the field.
+
+- _(@youversion/platform-react-ui)_ 6a70e10: Readers with `read_notes` and `write_notes` can now add a note from a saved note marker even when a custom or empty `verseActionItems` list hides Save. Use `includeSave` to show Save in the action list.
+
 ## 3.6.0
 
 ### Minor Changes

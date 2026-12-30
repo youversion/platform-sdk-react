@@ -1,5 +1,17 @@
 # @youversion/platform-core
 
+## 3.7.0
+
+### Minor Changes
+
+- 21dd8c7: Expose the current OAuth grant ID through `YouVersionPlatformConfiguration.oauthGrantId`. Dismiss stale saved-note confirmations when read access is lost. Ignore delayed Delete denials from an earlier permission grant so they cannot restart sign-in or offer a stale retry. If the token refreshes during Delete, show the failure and let the reader retry.
+
+### Patch Changes
+
+- f7c6a52: The React Bible Reader and standalone Bible stylesheet now give `pi` paragraphs the same indentation and spacing as `pi1` and `ipi` in both reading directions. Sites using the CDN stylesheet receive this fix at the existing `/platform/1/bible.css` URL.
+- ecc9a6d: Render Bible endnotes with the same markers and visibility settings as footnotes. Keep note text out of copied Scripture and avoid repeating the verse number when a passage reference already includes it.
+- aeab0c7: Scale introduction end titles with the reader font size and keep italic, bold, and proper-name text at the surrounding title size.
+
 ## 3.6.0
 
 ### Minor Changes
