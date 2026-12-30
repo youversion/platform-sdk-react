@@ -1,5 +1,22 @@
 # @youversion/platform-react-hooks
 
+## 3.7.0
+
+### Minor Changes
+
+- cd37701: Pass `{ loadingDuringRefresh: true }` as the second argument to `useChapterNotes` to report loading during background refreshes. Cached notes remain available while the request runs. The default loading behavior is unchanged.
+- 07ffdda: Allow `useUnifiedSearch` to request `fields: ['videos']` alone or alongside other result kinds. Existing overrides can still return results without `videos`.
+
+### Patch Changes
+
+- 050c144: Reduce the Hooks bundle size by simplifying how note writes refresh chapter notes and highlights.
+- bbe497a: Stamp the `X-YVP-Sdk` header in `@youversion/platform-react-hooks` with a publish-time guard, skip CDN stylesheet uploads on prerelease publishes, and resolve `@youversion/platform-core` through package exports in UI checks and tests.
+- Updated dependencies [f7c6a52]
+- Updated dependencies [21dd8c7]
+- Updated dependencies [ecc9a6d]
+- Updated dependencies [aeab0c7]
+  - @youversion/platform-core@3.7.0
+
 ## 3.6.0
 
 ### Minor Changes
