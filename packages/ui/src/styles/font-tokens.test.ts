@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 
 /**
@@ -14,11 +15,12 @@ import { resolve } from 'node:path';
  * asserting against the CSS source on disk (the pattern from `verse.test.tsx`) is
  * the only way to check a token's literal value.
  *
- * Resolve relative to this file so it works whether the suite runs from the ui
- * package (the filtered command) or the repo root (turbo).
+ * Resolve core's stylesheet through its public package specifier so the test works
+ * whether `@youversion/platform-core` lives in this workspace or comes from npm.
  */
+const require = createRequire(import.meta.url);
 const themeCss = readFileSync(
-  resolve(import.meta.dirname, '../../../core/src/styles/theme.css'),
+  require.resolve('@youversion/platform-core/browser/styles/theme.css'),
   'utf8',
 );
 const globalCss = readFileSync(resolve(import.meta.dirname, './global.css'), 'utf8');
@@ -28,10 +30,12 @@ function extractStack(css: string, property: string): string | undefined {
   // declaration.
   const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const matches = Array.from(
-    withoutComments.matchAll(new RegExp(`(?:^|[;{\\s])${property}:\\s*([^;]+);`, 'g')),
+    withoutComments.matchAll(
+      new RegExp(`(?:^|[;{\\s])${property}:\\s*([^;{}]+)(?:;|(?=\\}))`, 'g'),
+    ),
   );
   expect(matches, `expected exactly one \`${property}\` declaration`).toHaveLength(1);
-  return matches[0]![1]!.trim();
+  return matches[0]![1]!.trim().replace(/,\s*/g, ', ');
 }
 
 describe('serif font token (core theme.css ↔ ui global.css)', () => {
