@@ -574,7 +574,7 @@ export function BibleVersionPickerLanguageTrigger({
         className="yv:h-5 yv:min-w-5 yv:rounded-full yv:px-1 yv:tabular-nums"
       >
         {versionsLoading ? (
-          <LoaderIcon className="yv:size-3 yv:animate-spin" />
+          <LoaderIcon className="yv:size-3" />
         ) : (
           filteredVersions.length + filteredRecentVersions.length
         )}

@@ -29,6 +29,7 @@ import { YvComponentStyles } from '@/lib/yv-styles-components';
 import { YvReaderStyles } from '@/lib/yv-styles-reader';
 import { ShadowRootHost } from '@/lib/shadow-root-host';
 import { ReuseShadowBoundary } from '@/lib/shadow-isolation';
+import { checkMotionPreferences } from '@/test/storybook-motion';
 import mockPassages from '@/test/mock-data/passages.json';
 
 // USFM format: BOOK.CHAPTER or BOOK.CHAPTER.VERSE or BOOK.CHAPTER.VERSE-VERSE
@@ -68,7 +69,15 @@ function indentedParagraphs(text: string) {
 
 const SWIFT_TYPOGRAPHY_FIXTURE_HTML = `
   <div class="imt1">The Gospel According to John</div><div class="imt2">The Word Became Flesh</div>
-  <div class="imte2">Introduction ending</div><div class="imt3">The witness of John</div><div class="is1">Jesus, the Lamb of God</div>
+  ${['imte', 'imte1', 'imte2']
+    .map(
+      (marker) => `
+    <div class="${marker}">Title <span class="it">italic</span> <span class="bd">bold</span> <span class="pn">regular</span></div>
+    <div class="p">Following prose.</div>
+  `,
+    )
+    .join('')}
+  <div class="imt3">The witness of John</div><div class="is1">Jesus, the Lamb of God</div>
   <div class="imq">“Look, the Lamb of God, who takes away the sin of the world!”</div><div class="lh">The first disciples</div>
   <div class="li">Andrew followed Jesus.</div><div class="lim">Simon was called Peter.</div><div class="lf">They stayed with him that day.</div>
   <div class="mt1">John</div><div class="mt2">The Good News</div>
@@ -269,6 +278,27 @@ export const SingleVerse: Story = {
 
     await waitFor(async () => {
       await expect(await canvas.findByText(/for God so loved the world/i)).toBeInTheDocument();
+    });
+  },
+};
+
+export const RefreshingPassage: Story = {
+  tags: ['integration'],
+  args: {
+    reference: 'JHN.1.51',
+    versionId: 111,
+    passageState: { passage: mockPassages['JHN.1.51'], loading: true, error: null },
+  },
+  play: async ({ canvasElement }) => {
+    const root = await waitForShadowRoot(canvasElement);
+    const passage = await waitForElement<HTMLElement>(
+      root,
+      '[aria-busy="true"]',
+      'Missing refreshing passage',
+    );
+    await expect(passage.querySelector('.yv-v')).toBeVisible();
+    await checkMotionPreferences(async (reduced) => {
+      await expect(getComputedStyle(passage).animationName).toBe(reduced ? 'none' : 'pulse');
     });
   },
 };
@@ -634,7 +664,6 @@ export const SwiftTypographyFixture: Story = {
 
     await expect(style('.imt1').fontSize).toBe('23.4px');
     await expect(style('.imt1').marginTop).toBe('20px');
-    await expect(style('.imte2').marginBottom).toBe('3px');
     await expect(style('.r.yv-h').textIndent).toBe('0px');
     await expect(style('.r.yv-h').marginTop).toBe('0px');
     await expect(style('.imq').paddingInlineStart).toBe('20px');
@@ -706,6 +735,34 @@ export const SwiftTypographyFixture: Story = {
     }
 
     for (const reader of [ltr, standalone]) {
+      const bodySize = parseFloat(getComputedStyle(reader).fontSize);
+      for (const marker of ['imte', 'imte1', 'imte2']) {
+        const title = reader.querySelector(`.${marker}`)!;
+        const subtitle = marker === 'imte2';
+        const size = bodySize * (subtitle ? 1.3 : 1.6);
+        const style = getComputedStyle(title);
+        await expect(title).toBeVisible();
+        await expect(style.textAlign).toBe('center');
+        await expect(parseFloat(style.marginBlockStart)).toBeCloseTo(
+          bodySize * (subtitle ? 0.5 : 1),
+        );
+        await expect(parseFloat(style.marginBlockEnd)).toBeCloseTo(
+          bodySize * (subtitle ? 0.15 : 0.25),
+        );
+        for (const [run, weight, face] of [
+          [title, subtitle ? '400' : '700', subtitle ? 'italic' : 'normal'],
+          [title.querySelector('.it')!, '400', 'italic'],
+          [title.querySelector('.bd')!, '700', 'normal'],
+          [title.querySelector('.pn')!, '400', 'normal'],
+        ] as const) {
+          const font = getComputedStyle(run);
+          await expect(parseFloat(font.fontSize)).toBeCloseTo(size);
+          await expect(font.fontWeight).toBe(weight);
+          await expect(font.fontStyle).toBe(face);
+        }
+        await expect(getComputedStyle(title.nextElementSibling!).fontSize).toBe(`${bodySize}px`);
+      }
+
       const indented = reader.querySelector('[data-indent-fixture]')!;
       await expect(parseFloat(getComputedStyle(indented).textIndent)).toBeGreaterThan(0);
       await expect(indented.children.length).toBe(31);

@@ -12,11 +12,17 @@ function pathParam(value: string | readonly string[] | undefined): string | unde
   return parts.concat(value)[0];
 }
 
+// A 37×37 gray PNG keeps its intrinsic size when WebKit scales the avatar.
+// A mounted SVG can report its rendered width instead.
+const avatarPng = Uint8Array.from(
+  atob(
+    'iVBORw0KGgoAAAANSUhEUgAAACUAAAAlCAAAAADg9X/fAAAAGklEQVR4nGMoIwYwjKoaVTWqalTVqCqqqgIARIN3JZti+7oAAAAASUVORK5CYII=',
+  ),
+  (byte) => byte.charCodeAt(0),
+);
+
 function mockAvatar() {
-  return new HttpResponse(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#767676"/></svg>',
-    { headers: { 'Content-Type': 'image/svg+xml' } },
-  );
+  return new HttpResponse(avatarPng, { headers: { 'Content-Type': 'image/png' } });
 }
 
 const browserTestFontSource = 'local("Arial"), local("Liberation Sans"), local("DejaVu Sans")';

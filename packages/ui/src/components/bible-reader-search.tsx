@@ -403,7 +403,7 @@ function SearchPhaseBody({
     case 'searching':
       return (
         <div className="yv:flex yv:justify-center yv:py-8">
-          <LoaderIcon className="yv:size-5 yv:motion-safe:animate-spin yv:text-muted-foreground" />
+          <LoaderIcon className="yv:size-5 yv:text-muted-foreground" />
         </div>
       );
     case 'results':
@@ -470,7 +470,7 @@ function QueryList({
       </h3>
       {busy ? (
         <div className="yv:flex yv:justify-center yv:py-4">
-          <LoaderIcon className="yv:size-5 yv:motion-safe:animate-spin yv:text-muted-foreground" />
+          <LoaderIcon className="yv:size-5 yv:text-muted-foreground" />
         </div>
       ) : error ? (
         <div role="alert" className="yv:flex yv:flex-col yv:items-start yv:gap-3 yv:py-2">
@@ -578,7 +578,7 @@ function VerseResults({
       ) : null}
       {nextPage === 'loading' || previewsLoading ? (
         <div className="yv:flex yv:justify-center yv:py-8">
-          <LoaderIcon className="yv:size-5 yv:motion-safe:animate-spin yv:text-muted-foreground" />
+          <LoaderIcon className="yv:size-5 yv:text-muted-foreground" />
         </div>
       ) : null}
       {nextPage === 'failed' ? (
