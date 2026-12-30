@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { YouVersionContext } from '../context/YouVersionContext';
+import { SDK_VERSION_HEADER_NAME, buildSdkVersionHeaderValue } from '../version';
 import { useApiClient } from './useApiClient';
 
 const packageJson = readFileSync(resolve(import.meta.dirname, '../../package.json'), 'utf8');
@@ -44,6 +45,9 @@ describe('useApiClient', () => {
     const { result } = renderHook(() => useApiClient(), { wrapper: createWrapper() });
     await result.current.get('/test');
 
+    expect(result.current.config.additionalHeaders?.[SDK_VERSION_HEADER_NAME]).toBe(
+      buildSdkVersionHeaderValue(),
+    );
     expect(capturedHeaders?.get('x-yvp-sdk')).toBe(`ReactSDK=${packageVersion}-dev`);
   });
 
