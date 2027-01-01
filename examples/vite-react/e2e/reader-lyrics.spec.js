@@ -437,6 +437,47 @@ test('replaces a wall-clock timer and pauses a pending chapter even while collap
   expect(await media.evaluate((el) => el.paused && !el.hasAttribute('src'))).toBe(true);
 });
 
+test('restores the chosen narrator on a fresh route after a chapter fallback', async ({ page }) => {
+  const key = 'youversion-platform:reader:audio-bible-stable-id';
+  const saved = () => page.evaluate((key) => localStorage.getItem(key), key);
+  const { dialog, media, button } = await openLyrics(page);
+  const picker = dialog.getByRole('combobox', { name: 'Switch Narrator' });
+  expect(await saved()).toBeNull();
+  await picker.selectOption({ label: 'Alternate' });
+  expect(await saved()).toBe('stable-Alternate');
+
+  await page.route('**/v1/audio-bibles?*', (route) =>
+    route.fulfill({
+      json: {
+        data: [
+          catalogRow('Listener', { bible_ids: [3034] }),
+          catalogRow('Fresh', {
+            bible_ids: [3034],
+            stable_id: 'stable-Alternate',
+            title: 'Alternate',
+          }),
+        ],
+        total_size: 2,
+      },
+    }),
+  );
+  await page.route('**/Fresh/books/JHN/chapters/2', (route) =>
+    route.fulfill({ status: 404, json: {} }),
+  );
+  await page.reload();
+  await button('Play').click();
+  await playbackPosition(media, '#FreshJHN.1');
+  await dialog.getByRole('button', { name: 'Next chapter' }).click();
+  await playbackPosition(media, '#ListenerJHN.2');
+  expect(await saved()).toBe('stable-Alternate');
+  await dialog.getByRole('button', { name: 'Previous chapter' }).click();
+  await playbackPosition(media, '#FreshJHN.1');
+  expect(await saved()).toBe('stable-Alternate');
+  await picker.selectOption({ label: 'Listener' });
+  await playbackPosition(media, '#ListenerJHN.1');
+  expect(await saved()).toBe('stable-Listener');
+});
+
 test('continues with the next narrator when the preferred media cannot play', async ({ page }) => {
   const { dialog, media } = await openLyrics(page, { unplayableRecordingId: 'Listener' });
   await expect(

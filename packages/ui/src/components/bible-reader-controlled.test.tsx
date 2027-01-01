@@ -20,6 +20,7 @@ import {
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  AudioBiblesClient,
   DataExchangeClient,
   NotesClient,
   YouVersionAPIUsers,
@@ -213,6 +214,59 @@ function wrapReader(
 function renderReader(props: Partial<BibleReaderRootProps> = {}, overrides?: HookOverrides) {
   return render(wrapReader(props, overrides));
 }
+
+it('requests the saved narrator only when the host allows it again', async () => {
+  const key = 'youversion-platform:reader:audio-bible-stable-id';
+  localStorage.setItem(key, 'stable-a');
+  const writes = vi.spyOn(localStorage, 'setItem');
+  onTestFinished(() => {
+    localStorage.removeItem(key);
+    vi.restoreAllMocks();
+  });
+  vi.spyOn(AudioBiblesClient.prototype, 'getAudioBibles').mockResolvedValue({
+    data: ['b', 'a'].map((id) => ({
+      id,
+      stable_id: 'stable-' + id,
+      title: id,
+      has_timings: true,
+      dramatized: false,
+      copyright: null,
+      organization_id: null,
+      bible_ids: [111],
+      language_tag: 'en',
+    })),
+    next_page_token: null,
+  });
+  const chapters = vi.spyOn(AudioBiblesClient.prototype, 'getChapter').mockResolvedValue({
+    id: '1',
+    passage_id: 'JHN.1',
+    duration_ms: 10000,
+    playback_sources: [{ format: 'mp3', url: 'https://example.test/audio.mp3' }],
+    timings: null,
+  });
+  const reader = (allowSaved: boolean) => (
+    <HookOverrideProvider overrides={defaultOverrides()}>
+      <ReuseShadowBoundary>
+        <BibleReader.Root defaultVersionId={111} defaultBook="JHN" defaultChapter="1">
+          <BibleReader.Toolbar
+            audio
+            audioBibleSelection={(_, catalog) =>
+              allowSaved ? catalog : catalog.filter(({ id }) => id !== 'a')
+            }
+          />
+        </BibleReader.Root>
+      </ReuseShadowBoundary>
+    </HookOverrideProvider>
+  );
+  const view = render(reader(false));
+  await screen.findByRole('button', { name: 'Play' });
+  expect(chapters.mock.calls.map(([id]) => id)).toEqual(['b']);
+  expect(localStorage.getItem(key)).toBe('stable-a');
+  view.rerender(reader(true));
+  await waitFor(() => expect(chapters).toHaveBeenCalledWith('a', 'JHN', '1'));
+  await screen.findByRole('button', { name: 'Play' });
+  expect(writes).not.toHaveBeenCalledWith(key, expect.anything());
+});
 
 it('waits for both controlled fields before playing the next book', async () => {
   onTestFinished(() => {
