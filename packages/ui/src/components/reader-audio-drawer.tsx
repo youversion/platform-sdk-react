@@ -221,7 +221,14 @@ export const AudioDrawer = memo(function AudioDrawer({
   const attributionButtonRef = useRef<HTMLButtonElement>(null);
   const closeAttributionButtonRef = useRef<HTMLButtonElement>(null);
   const [isAttributionOpen, setIsAttributionOpen] = useState(false);
-  const { background } = useBibleReaderContext();
+  const { background, drawerHost } = useBibleReaderContext();
+  function finishSwipe(id: number, x: number, y: number) {
+    const start = swipe.current;
+    if (!start || id !== start.id) return;
+    swipe.current = null;
+    const distance = y - start.y;
+    if (distance > 48 && distance > Math.abs(x - start.x)) onDismissDrawer?.();
+  }
   const recording = clip?.recording;
   // A failed clip can disappear before its replacement loads. Keep the last
   // attribution visible through that gap and the dialog's exit animation.
@@ -269,41 +276,53 @@ export const AudioDrawer = memo(function AudioDrawer({
   );
   return (
     <div
+      // Native vertical scrolling can cancel pointer events in a short drawer.
+      // Touch events still report the end, so allow scrolling back to the top first.
+      onTouchStart={(event) => {
+        const touch = event.touches[0];
+        swipe.current =
+          onDismissDrawer &&
+          touch &&
+          event.touches.length === 1 &&
+          !drawerHost?.scrollTop &&
+          event.target instanceof Element &&
+          !event.target.closest('input,select')
+            ? { id: touch.identifier, x: touch.clientX, y: touch.clientY }
+            : null;
+      }}
+      onTouchCancel={() => {
+        swipe.current = null;
+      }}
+      onTouchEnd={(event) => {
+        const touch = event.changedTouches[0];
+        if (touch) finishSwipe(touch.identifier, touch.clientX, touch.clientY);
+      }}
       onPointerDown={(event) => {
         if (
           !onDismissDrawer ||
+          event.pointerType === 'touch' ||
           event.button !== 0 ||
           !event.isPrimary ||
-          !(event.target instanceof HTMLElement) ||
+          !(event.target instanceof Element) ||
           event.target.closest('input,select')
         )
           return;
         swipe.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
-        event.target.setPointerCapture(event.pointerId);
+        event.target.setPointerCapture?.(event.pointerId);
       }}
-      onPointerCancel={() => {
-        swipe.current = null;
+      onPointerCancel={(event) => {
+        if (event.pointerType !== 'touch') swipe.current = null;
       }}
       onPointerUp={(event) => {
-        const start = swipe.current;
-        if (!start || event.pointerId !== start.id) return;
-        swipe.current = null;
-        const distance = event.clientY - start.y;
-        if (distance > 48 && distance > Math.abs(event.clientX - start.x)) onDismissDrawer?.();
+        if (event.pointerType !== 'touch')
+          finishSwipe(event.pointerId, event.clientX, event.clientY);
       }}
       className={cn(
-        onDismissDrawer
-          ? 'yv:touch-pan-x yv:touch-pinch-zoom yv:short:touch-auto'
-          : 'yv:mx-3 yv:shadow-sm',
+        !onDismissDrawer && 'yv:mx-3 yv:shadow-sm',
         'yv:rounded-t-3xl yv:bg-background yv:px-5 yv:pt-3.5 yv:pb-[max(1.5rem,env(safe-area-inset-bottom))] yv:text-center yv:overflow-auto yv:overscroll-contain yv:shrink-0 yv:max-h-[75%] yv:short:pt-1 yv:short:pb-[max(0.5rem,env(safe-area-inset-bottom))]',
       )}
     >
-      <div
-        className={cn(
-          'yv:grid yv:grid-cols-[auto_minmax(0,1fr)_2.25rem] yv:items-start',
-          onDismissDrawer && 'yv:touch-pan-x yv:touch-pinch-zoom',
-        )}
-      >
+      <div className="yv:grid yv:grid-cols-[auto_minmax(0,1fr)_2.25rem] yv:items-start">
         <Button
           type="button"
           size="icon"

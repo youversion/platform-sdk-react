@@ -636,9 +636,13 @@ test('reads along without capturing chapter scroll or restarting on expand', asy
         .evaluate((el) => el.getBoundingClientRect().top),
     )
     .toBeGreaterThan(0);
+  const visible = await main.boundingBox();
+  const verse = await main.locator('.yv-v[v="1"]').first().boundingBox();
+  expect(verse.y).toBeLessThan(visible.y + visible.height);
+  const beforeWheel = await main.evaluate((el) => el.scrollTop);
   await main.hover({ position: { x: 50, y: 90 } });
   await page.mouse.wheel(0, 350);
-  await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBeGreaterThan(300);
+  await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBeGreaterThan(beforeWheel);
   await main.press('Home');
   await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(0);
   await main.press('PageDown');
@@ -677,15 +681,19 @@ test('holds the toolbar steady while resolving audio and reclaims missing audio 
   await play.evaluate(async (el) => {
     await Promise.all(el.parentElement.getAnimations().map((a) => a.finished));
   });
+  const search = button('Search the Bible');
+  const searchSlot = await search.boundingBox();
   const slot = await play.boundingBox();
   await next.click();
   await expect(play).toBeDisabled();
   await page.mouse.click(slot.x + 10, slot.y + 10);
   await expect(page.locator('audio')).toHaveCount(0);
   expect(await play.boundingBox()).toEqual(slot);
+  expect(await search.boundingBox()).toEqual(searchSlot);
   second.resolve();
   await expect(play).toBeEnabled();
   expect(await play.boundingBox()).toEqual(slot);
+  expect(await search.boundingBox()).toEqual(searchSlot);
   await play.click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await button(en.back).click();
@@ -737,6 +745,11 @@ test('swipes only the drawer away and preserves playback, progress and the sleep
   await expect(dialog).toBeVisible();
   await expect(media).toHaveJSProperty('paused', false);
   expect(await media.evaluate((el) => el.currentTime)).toBeGreaterThanOrEqual(5);
+  await page.setViewportSize({ width: 568, height: 320 });
+  const transport = await dialog.getByRole('button', { name: en['audio.pause'] }).boundingBox();
+  await swipe(transport.y + 12, 65);
+  await expect(dialog).toBeHidden();
+  await expand.click();
   await page.clock.fastForward(301000);
   await expect(media).toHaveJSProperty('paused', true);
   await dialog.getByRole('slider').fill('11.6');

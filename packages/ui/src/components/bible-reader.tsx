@@ -437,7 +437,6 @@ function Root({
   const [passageHost, setPassageHost] = useState<HTMLDivElement | null>(null);
   const contextValue: BibleReaderContextType = {
     drawerHost,
-    setDrawerHost,
     passageHost,
     setPassageHost,
     book,
@@ -503,6 +502,10 @@ function Root({
           className="yv:relative yv:flex yv:flex-col yv:h-full yv:bg-background yv:text-foreground"
         >
           {children}
+          <div
+            ref={setDrawerHost}
+            className="yv:shrink-0 yv:max-h-[75%] yv:overflow-auto yv:overscroll-contain yv:empty:hidden"
+          />
         </div>
       </BibleReaderContext.Provider>
     </ShadowIsolationBoundary>
@@ -510,16 +513,6 @@ function Root({
 }
 
 function Content() {
-  const { setDrawerHost } = useBibleReaderContext();
-  return (
-    <div className="yv:flex yv:flex-col yv:min-h-0 yv:flex-1">
-      <ChapterContent />
-      <div ref={setDrawerHost} className="yv:shrink-0 yv:max-h-[75%] yv:overflow-auto" />
-    </div>
-  );
-}
-
-function ChapterContent() {
   const { setPassageHost } = useBibleReaderContext();
   const { t } = useTranslation(undefined, { i18n });
   const auth = useContext(YouVersionAuthContext);
@@ -1239,6 +1232,7 @@ function ChapterContent() {
 
   return (
     <main
+      data-yv-reader-content=""
       ref={scrollContainerRef}
       tabIndex={0}
       className="yv:*:max-w-lg yv:flex yv:flex-col yv:items-center yv:gap-6 yv:overflow-y-auto yv:px-6 yv:max-sm:px-4 yv:py-12 yv:min-h-0 yv:flex-1"

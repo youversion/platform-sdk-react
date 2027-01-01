@@ -422,6 +422,10 @@
     }
   }
 
+  /* A bottom toolbar follows the drawer, even with host-provided siblings. */
+  [data-yv-reader-content] ~ [data-yv-audio-toolbar] {
+    order: 1;
+  }
   [data-yv-audio-toolbar] {
     container-type: inline-size;
     flex-shrink: 0;
@@ -471,26 +475,32 @@
       inline-size: 2.25rem;
       padding-inline: 0;
     }
-    [data-yv-audio-toolbar]:first-child [data-yv-search] {
+    [data-yv-audio-toolbar]:not([data-yv-reader-content] ~ *) [data-yv-search] {
       inline-size: 2.25rem;
       transition:
         inline-size 160ms,
         margin-inline-end 160ms,
         opacity 160ms;
     }
-    [data-yv-audio-toolbar]:first-child [data-yv-audio='available'] ~ [data-yv-search] {
+    [data-yv-audio-toolbar]:not([data-yv-reader-content] ~ *)
+      [data-yv-audio='available']
+      ~ [data-yv-search] {
       inline-size: 0;
       margin-inline-end: -0.25rem;
       visibility: hidden;
       opacity: 0;
     }
-    [data-yv-audio-toolbar]:first-child [data-yv-audio='available'] ~ [data-yv-settings] {
+    [data-yv-audio-toolbar]:not([data-yv-reader-content] ~ *)
+      [data-yv-audio='available']
+      ~ [data-yv-settings] {
       display: none;
     }
-    [data-yv-audio-toolbar]:first-child [data-yv-audio='available'] ~ [data-yv-overflow] {
+    [data-yv-audio-toolbar]:not([data-yv-reader-content] ~ *)
+      [data-yv-audio='available']
+      ~ [data-yv-overflow] {
       display: block;
     }
-    [data-yv-audio-toolbar]:not(:first-child) [data-yv-search] {
+    [data-yv-reader-content] ~ [data-yv-audio-toolbar] [data-yv-search] {
       position: absolute;
       inset-block-start: 1rem;
       inset-inline-end: 1rem;
@@ -499,7 +509,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     [data-yv-audio],
-    [data-yv-audio-toolbar]:first-child [data-yv-search] {
+    [data-yv-audio-toolbar]:not([data-yv-reader-content] ~ *) [data-yv-search] {
       transition: none;
     }
   }

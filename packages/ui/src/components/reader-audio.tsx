@@ -27,6 +27,12 @@ import { ChevronBackwardIcon } from './icons/chevron-backward';
 import { AudioDrawer, getPlaybackProgress, PlaybackPositionContext } from './reader-audio-drawer';
 
 const preambleVerses = [1];
+type ChapterRequest = {
+  book: string;
+  chapter: string;
+  targetBook: string;
+  targetChapter: string;
+};
 
 export function ReaderAudio({
   audioMode,
@@ -46,10 +52,20 @@ export function ReaderAudio({
   const playButtonRef = useRef<HTMLButtonElement>(null);
   // A controlled host can commit book and chapter separately. Look up the
   // requested chapter, but wait for both fields before playing or closing.
-  const [pendingChapter, setPendingChapter] = useState<string>();
+  const [pendingChapter, setPendingChapter] = useState<ChapterRequest>();
   const chapterReference = `${book}.${chapter}`;
-  if (pendingChapter && (!hasSession || pendingChapter === chapterReference || verseFocus))
-    setPendingChapter(undefined);
+  if (pendingChapter) {
+    const { targetBook, targetChapter } = pendingChapter;
+    // A third value is a new host destination, not a partially committed step.
+    if (
+      !hasSession ||
+      verseFocus ||
+      (book === targetBook && chapter === targetChapter) ||
+      (book !== pendingChapter.book && book !== targetBook) ||
+      (chapter !== pendingChapter.chapter && chapter !== targetChapter)
+    )
+      setPendingChapter(undefined);
+  }
   const awaitingFocus =
     verseFocus !== null &&
     (verseFocus.versionId !== versionId ||
@@ -57,7 +73,11 @@ export function ReaderAudio({
       verseFocus.chapter !== chapter);
   const awaitingNavigation = !!pendingChapter || awaitingFocus;
   const isVerseRange = verseFocus && verseFocus.verses.length > 0 && !verseFocus.showsFullChapter;
-  const passageId = pendingChapter ?? (isVerseRange ? verseFocus.passageId : chapterReference);
+  const passageId = pendingChapter
+    ? pendingChapter.targetBook + '.' + pendingChapter.targetChapter
+    : isVerseRange
+      ? verseFocus.passageId
+      : chapterReference;
   const [playbackFailures, setPlaybackFailures] = useState<{
     passageId: string;
     recordingKeys: string[];
@@ -108,6 +128,7 @@ export function ReaderAudio({
   const drawer = audioMode === 'drawer';
   const player = hasSession && (
     <ReaderPlayer
+      chapterButtonRef={chapterButtonRef}
       drawerButtonRef={drawer ? playButtonRef : undefined}
       passageId={awaitingNavigation ? '' : passageId}
       isWholeChapter={!isVerseRange}
@@ -171,6 +192,7 @@ export function ReaderAudio({
 }
 
 function ReaderPlayer({
+  chapterButtonRef,
   drawerButtonRef,
   passageId,
   isWholeChapter,
@@ -182,13 +204,14 @@ function ReaderPlayer({
   onRecordingUnavailable,
   close,
 }: {
+  chapterButtonRef: React.RefObject<HTMLButtonElement | null>;
   drawerButtonRef?: React.RefObject<HTMLButtonElement | null>;
   passageId: string;
   isWholeChapter: boolean;
   clip?: AudioBibleRecording;
   availableRecordings: AudioBibleRecording[];
   retryRecordingLoad?: () => void;
-  onChapterRequest: (passageId: string) => void;
+  onChapterRequest: (request: ChapterRequest) => void;
   onRecordingKeyChange: (recordingKey: string) => void;
   onRecordingUnavailable: (recordingKey: string) => void;
   close: () => void;
@@ -237,11 +260,16 @@ function ReaderPlayer({
   }, [passageId, isWholeChapter, booksLoading, booksData, book, chapter]);
   const navigateToChapter = useCallback(
     (targetChapter: NonNullable<typeof nextChapter>) => {
-      onChapterRequest(targetChapter.bookId + '.' + targetChapter.chapterId);
+      onChapterRequest({
+        book,
+        chapter,
+        targetBook: targetChapter.bookId,
+        targetChapter: targetChapter.chapterId,
+      });
       setBook(targetChapter.bookId);
       setChapter(targetChapter.chapterId);
     },
-    [onChapterRequest, setBook, setChapter],
+    [book, chapter, onChapterRequest, setBook, setChapter],
   );
   // The source can change through the picker, host selection or media fallback.
   // Keep the offset for a refreshed source and the displayed verse for a new narrator.
@@ -398,8 +426,9 @@ function ReaderPlayer({
   );
   const collapse = useCallback(() => {
     setExpanded(false);
-    drawerButtonRef?.current?.focus({ preventScroll: true });
-  }, [drawerButtonRef]);
+    const trigger = drawerButtonRef?.current;
+    (trigger?.disabled ? chapterButtonRef.current : trigger)?.focus({ preventScroll: true });
+  }, [drawerButtonRef, chapterButtonRef]);
   const recordingError = retryRecordingLoad && (
     <ReaderLoadError message={t('generic.requestErrorBody')} retry={retryRecordingLoad} />
   );
