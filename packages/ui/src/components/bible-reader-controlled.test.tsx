@@ -29,8 +29,12 @@ import {
   type BibleVersion,
   type Highlight,
 } from '@youversion/platform-core';
-import { YouVersionAuthContext, type HookOverrides } from '@youversion/platform-react-hooks';
-import { HookOverrideProvider } from '@/test/hook-overrides';
+import {
+  YouVersionAuthContext,
+  YouVersionContext,
+  type HookOverrides,
+} from '@youversion/platform-react-hooks';
+import { HookOverrideProvider, TestQueryClientProvider } from '@/test/hook-overrides';
 import {
   BibleReader,
   type BibleReaderRootProps,
@@ -190,9 +194,15 @@ const mockPassage: BiblePassage = {
 
 // Toolbar is mounted alongside Content so the adversarial surface (chapter /
 // version pickers, settings) is present in every test.
-function readerJsx(props: Partial<BibleReaderRootProps> = {}) {
+function readerJsx(props: Partial<BibleReaderRootProps> = {}, key?: string) {
   return (
-    <BibleReader.Root defaultVersionId={111} defaultBook="JHN" defaultChapter="1" {...props}>
+    <BibleReader.Root
+      key={key}
+      defaultVersionId={111}
+      defaultBook="JHN"
+      defaultChapter="1"
+      {...props}
+    >
       <BibleReader.Content />
       <BibleReader.Toolbar />
     </BibleReader.Root>
@@ -1210,6 +1220,202 @@ it('reads Notes only when built-in markers or Save can display them', async () =
     await waitFor(() => expect(read).toHaveBeenCalledTimes(calls + 1));
     view.unmount();
   }
+});
+
+it.each([
+  { userInfo: null, authenticationEnabled: undefined },
+  { userInfo: null, authenticationEnabled: false },
+  { userInfo: mockUserInfo, authenticationEnabled: false },
+])(
+  'shows only available Reader actions with authenticationEnabled=$authenticationEnabled and user=$userInfo.userId',
+  async ({ userInfo, authenticationEnabled }) => {
+    const { container } = render(
+      <YouVersionContext.Provider
+        value={{ appKey: 'test', authEnabled: true, hookOverrides: defaultOverrides() }}
+      >
+        <YouVersionAuthContext.Provider
+          value={{
+            userInfo,
+            setUserInfo: vi.fn(),
+            isLoading: false,
+            error: null,
+            isHostControlled: false,
+          }}
+        >
+          <TestQueryClientProvider>
+            <ReuseShadowBoundary>{readerJsx({ authenticationEnabled })}</ReuseShadowBoundary>
+          </TestQueryClientProvider>
+        </YouVersionAuthContext.Provider>
+      </YouVersionContext.Provider>,
+    );
+
+    selectVerse(container, 1);
+    await screen.findByRole('button', { name: /^copy$/i });
+    expect(screen.getByRole('button', { name: /^share$/i })).toBeVisible();
+    const available = authenticationEnabled !== false;
+    expect(!!screen.queryByTestId('user-menu-trigger')).toBe(available);
+    expect(!!screen.queryByRole('button', { name: /^save$/i })).toBe(available);
+    expect(getApplyButtons().length > 0).toBe(available);
+  },
+);
+
+it('reads authenticationEnabled at mount and applies a change with a new key', async () => {
+  const tree = (key: string, authenticationEnabled: boolean) => (
+    <YouVersionAuthContext.Provider
+      value={{ userInfo: null, setUserInfo: vi.fn(), isLoading: false, error: null }}
+    >
+      <HookOverrideProvider overrides={defaultOverrides()}>
+        <ReuseShadowBoundary>{readerJsx({ authenticationEnabled }, key)}</ReuseShadowBoundary>
+      </HookOverrideProvider>
+    </YouVersionAuthContext.Provider>
+  );
+  const { container, rerender } = render(tree('child', false));
+  selectVerse(container, 1);
+  await screen.findByRole('button', { name: /^copy$/i });
+  expect(getApplyButtons()).toHaveLength(0);
+
+  rerender(tree('child', true));
+  expect(getApplyButtons()).toHaveLength(0);
+
+  rerender(tree('adult', true));
+  selectVerse(container, 1);
+  await screen.findByRole('button', { name: /^copy$/i });
+  expect(getApplyButtons()).not.toHaveLength(0);
+});
+
+it('keeps the selection for retry when the default Reader loses its account binding', async () => {
+  const config = YouVersionPlatformConfiguration;
+  const session = { userId: 'user-1', scope: 'profile' };
+  config.saveUserInfo({ id: session.userId });
+  config.saveAuthData('initial', 'refresh', null, session);
+  config.saveGrantedPermissions(['highlights']);
+  onTestFinished(() => config.clearAuthTokens());
+  const { container, createHighlight } = renderReaderWithHighlightAuth(mockUserInfo);
+  selectVerse(container, 1);
+  const yellow = await screen.findByRole('button', { name: 'Add yellow highlight' });
+
+  // A token rotation can reach storage before its event or matching binding.
+  localStorage.setItem('accessToken', 'rotated');
+  fireEvent.click(yellow);
+  expect(createHighlight).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: /^copy$/i })).toBeVisible();
+  act(() => {
+    config.saveUserInfo({ id: session.userId });
+  });
+  expect(getApplyButtons()).toHaveLength(0);
+  act(() => {
+    config.saveAuthData('rotated', 'refresh', null, session);
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Add yellow highlight' }));
+  await waitFor(() => expect(createHighlight).toHaveBeenCalledOnce());
+});
+
+it('keeps existing highlight and note grants usable without Reader authentication', async () => {
+  YouVersionPlatformConfiguration.saveUserInfo({ id: 'user-1' });
+  YouVersionPlatformConfiguration.saveAuthData('notes-token', 'refresh', null, {
+    userId: 'user-1',
+    scope: 'profile read_notes write_notes',
+  });
+  YouVersionPlatformConfiguration.saveGrantedPermissions(['highlights']);
+  const read = vi
+    .spyOn(NotesClient.prototype, 'getNotes')
+    .mockResolvedValue({ data: [], next_page_token: null });
+  onTestFinished(() => {
+    read.mockRestore();
+    YouVersionPlatformConfiguration.clearAuthTokens();
+    localStorage.clear();
+  });
+  const { container, createHighlight } = renderReaderWithHighlightAuth(mockUserInfo, {
+    authenticationEnabled: false,
+  });
+
+  selectVerse(container, 1);
+  fireEvent.click(await screen.findByRole('button', { name: 'Add yellow highlight' }));
+  await waitFor(() => expect(createHighlight).toHaveBeenCalledTimes(1));
+
+  selectVerse(container, 2);
+  fireEvent.click(await screen.findByRole('button', { name: /^save$/i }));
+  expect(await screen.findByRole('textbox')).toBeVisible();
+});
+
+it.each([true, false])(
+  'after sign-in returns, only an auth-enabled Reader reopens a pending note (authenticationEnabled=%s)',
+  async (authenticationEnabled) => {
+    const signIn = vi
+      .spyOn(YouVersionAPIUsers, 'signIn')
+      .mockImplementation((_url, _scopes, _permissions, beforeRedirect) => {
+        beforeRedirect?.('note-state');
+        return Promise.resolve();
+      });
+    const read = vi
+      .spyOn(NotesClient.prototype, 'getNotes')
+      .mockResolvedValue({ data: [], next_page_token: null });
+    onTestFinished(() => {
+      signIn.mockRestore();
+      read.mockRestore();
+      YouVersionPlatformConfiguration.clearAuthTokens();
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    const tree = (props: Partial<BibleReaderRootProps>, returned: boolean) => (
+      <YouVersionContext.Provider
+        value={{ appKey: 'test', authEnabled: true, hookOverrides: defaultOverrides() }}
+      >
+        <YouVersionAuthContext.Provider
+          value={{
+            userInfo: returned ? mockUserInfo : null,
+            setUserInfo: vi.fn(),
+            isLoading: false,
+            error: null,
+            isHostControlled: false,
+            redirectUri: 'https://host.example/callback',
+            oauthCallbackState: returned ? 'note-state' : null,
+          }}
+        >
+          <TestQueryClientProvider>
+            <ReuseShadowBoundary>{readerJsx(props)}</ReuseShadowBoundary>
+          </TestQueryClientProvider>
+        </YouVersionAuthContext.Provider>
+      </YouVersionContext.Provider>
+    );
+
+    // A Reader with sign-in enabled leaves a note pending for the redirect.
+    const before = render(tree({}, false));
+    selectVerse(before.container, 1);
+    fireEvent.click(await screen.findByRole('button', { name: /^save$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^yes please$/i }));
+    await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
+    before.unmount();
+    before.container.remove();
+
+    // The page reloads signed in, with permission to write notes.
+    YouVersionPlatformConfiguration.saveUserInfo({ id: 'user-1' });
+    YouVersionPlatformConfiguration.saveAuthData('notes-token', 'refresh', null, {
+      userId: 'user-1',
+      scope: 'profile read_notes write_notes',
+    });
+    const after = render(tree({ authenticationEnabled }, true));
+    if (authenticationEnabled) {
+      expect(await screen.findByRole('textbox')).toBeVisible();
+      return;
+    }
+    // Save works, so the note stayed closed by choice rather than for lack of access.
+    selectVerse(after.container, 2);
+    expect(await screen.findByRole('button', { name: /^save$/i })).toBeVisible();
+    expect(screen.queryByRole('textbox', { hidden: true })).toBeNull();
+  },
+);
+
+it('keeps host-controlled highlights available without Reader authentication', async () => {
+  const onHighlightApply = vi.fn();
+  const { container } = renderReader({
+    authenticationEnabled: false,
+    highlights: [],
+    onHighlightApply,
+  });
+  selectVerse(container, 1);
+  fireEvent.click(await screen.findByRole('button', { name: 'Add yellow highlight' }));
+  expect(onHighlightApply).toHaveBeenCalledTimes(1);
 });
 
 it('keeps Copy and the verse selection after No Thanks on highlight sign-in', async () => {

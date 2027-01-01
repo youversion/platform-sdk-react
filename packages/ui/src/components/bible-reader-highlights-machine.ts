@@ -19,7 +19,7 @@
  *                  pending highlight + auth + permission.
  *       idle · signInDialog · permissionDialog · awaitingAuth
  *     writer region (serialized optimistic writes)
- *       idle ─(queue has work)─▶ writing ─(actor done)─▶ checkQueue ─▶ …
+ *       idle ─(queue ready and account free)─▶ writing ─(actor done)─▶ idle
  *
  * External inputs (fetched highlights, auth flags, scope) are delivered as
  * events by the adapter; the machine never reaches into React.
@@ -33,7 +33,7 @@
  *
  * Fix (this machine): `reconcileOverlay` NEVER retires remove-overlay entries.
  * A removed verse's optimistic `null` overlay is held until a reset path
- * (scope change, sign-out, or a newer write re-claiming the verse). Apply
+ * (scope change, sign-out, or a superseding edit). Apply
  * entries still retire on reflection, because the existing convergence tests
  * assert that after a fetch reflects an apply, later server-side changes to that
  * verse render (other-device convergence). Removes have no such convergence
@@ -48,6 +48,7 @@ import { isPaletteHighlightColor, type HighlightedVerses } from '@/lib/highlight
 import {
   appendPendingHighlight,
   clearPendingHighlight,
+  discardPendingHighlightVerses,
   peekPendingHighlights,
   readPendingHighlights,
   stashPendingHighlight,
@@ -89,6 +90,13 @@ type WriteOp = {
   paint: boolean;
 };
 
+type WriteInput = {
+  services: HighlightServicesRef;
+  op: WriteOp;
+  onDetachedSave: () => void;
+  onFinished: () => void;
+};
+
 type WriteResult = {
   op: WriteOp;
   failures: BibleReaderHighlightError[];
@@ -109,6 +117,7 @@ export type HighlightServices = {
   }) => Promise<Highlight>;
   deleteHighlight: (passageId: string, options: { version_id: number }) => Promise<void>;
   refetch: () => void;
+  isCurrentAccount: (owner: string | null) => boolean;
   hasHighlightsPermission: () => boolean;
   invalidateHighlightsPermission: () => void;
   consumeDataExchangeReturn: () => { status: DataExchangeStatus } | null;
@@ -128,6 +137,8 @@ export type HighlightsMachineInput = {
   flagOn: boolean;
   hasAuthProvider: boolean;
   isAuthenticated: boolean;
+  /** `false`: never prompt, never replay a pending highlight. Fixed for the actor's life. */
+  authenticationEnabled?: boolean;
   /**
    * The id of the signed-in account (`null` when unidentified). A host can
    * swap `userInfo` from one signed-in user to another, and `isAuthenticated`
@@ -140,6 +151,7 @@ export type HighlightsMachineInput = {
 export type TapOutcome = 'applied' | 'flow' | 'noop';
 
 type HighlightsContext = {
+  authenticationEnabled: boolean;
   services: HighlightServicesRef;
   scope: HighlightScope;
   flagOn: boolean;
@@ -151,6 +163,8 @@ type HighlightsContext = {
   reconcile: Map<number, ReconcileEntry>;
   writeIntent: Map<number, WriteIntentToken>;
   queue: WriteOp[];
+  /** A detached request still owns its account's place in write order. */
+  writingAccounts: ReadonlySet<string | null>;
   dataExchangeConsumed: boolean;
   /** Set by the TAP_COLOR handlers so the adapter can read the synchronous outcome. */
   lastTapOutcome: TapOutcome;
@@ -174,6 +188,8 @@ export type HighlightsEvent =
   | { type: 'CANCEL_PERMISSION' }
   | { type: 'DISCARD_AUTHORIZATION' }
   | { type: 'ENQUEUE'; op: WriteOp }
+  | { type: 'WRITE_FINISHED'; owner: string | null }
+  | { type: 'DETACHED_WRITE_SAVED'; owner: string | null; scope: HighlightScope }
   | { type: 'PERMISSION_LOST' };
 
 type ProcessWriteDoneEvent = DoneActorEvent<WriteResult>;
@@ -212,26 +228,19 @@ function versesInRun(run: VerseRun): number[] {
   return verses;
 }
 
-/**
- * Pulls an HTTP status off a thrown ApiClient error (possibly wrapped in our own
- * `BibleReaderHighlightError`). Defers to core's `getHttpStatus` for the actual
- * status contract so the error shape stays owned by the client layer.
- */
-function extractStatus(error: BibleReaderHighlightError): number | undefined {
-  return getHttpStatus(error.cause);
+// A catalog GET or local version filter can also return 403 before any
+// highlight mutation. Only the mutation can establish a denied write.
+function writeStatus(error: BibleReaderHighlightError): number | undefined {
+  return getHttpStatus(error.cause, { method: error.operation === 'apply' ? 'POST' : 'DELETE' });
 }
 
-/**
- * A 401/403 means the app lost (or never had) the highlights permission.
- *
- * DEFERRED (accepted for dark launch): a 401 from an *expired token* (not a
- * missing permission) also lands here and misroutes to the permission re-prompt
- * instead of a token refresh / re-auth. Follow-up: distinguish auth-expiry from
- * permission-denied at this boundary.
- */
-function isPermissionError(error: BibleReaderHighlightError): boolean {
-  const status = extractStatus(error);
+function isDenial(status: number | undefined): boolean {
   return status === 401 || status === 403;
+}
+
+function hasCurrentGrant(context: HighlightsContext): boolean {
+  const services = context.services.current;
+  return services.isCurrentAccount(context.userId) && services.hasHighlightsPermission();
 }
 
 function logWriteFailures(failures: BibleReaderHighlightError[], color: string): void {
@@ -260,23 +269,27 @@ export function scopesEqual(a: HighlightScope, b: HighlightScope): boolean {
 }
 
 /**
- * Claims a set of verses for a write: stamps each with the op's ownership
- * `token`, drops any pending reconciliation (a newer write supersedes it), and
- * paints the optimistic overlay (`color` for an apply, `null` for a remove).
+ * Claims each verse with the write's token and paints the optimistic overlay
+ * (`color` for an apply, `null` for a remove).
  * Shared by every write entry point so the claim shape stays in one place.
  */
 function claimVerses(
-  context: Pick<HighlightsContext, 'writeIntent' | 'reconcile' | 'overlay'>,
+  context: Pick<
+    HighlightsContext,
+    'writeIntent' | 'reconcile' | 'overlay' | 'authenticationEnabled'
+  >,
   verses: number[],
   token: WriteIntentToken,
   color: string | null,
 ): Pick<HighlightsContext, 'writeIntent' | 'reconcile' | 'overlay'> {
   const writeIntent = new Map(context.writeIntent);
-  const reconcile = new Map(context.reconcile);
+  // Without prompts a denial skips refresh. Keep the last confirmed result
+  // beneath a pending edit so cancellation can restore it.
+  const reconcile = context.authenticationEnabled ? new Map(context.reconcile) : context.reconcile;
   const overlay = { ...context.overlay };
   for (const verse of verses) {
     writeIntent.set(verse, token);
-    reconcile.delete(verse);
+    if (context.authenticationEnabled) reconcile.delete(verse);
     overlay[verse] = color;
   }
   return { writeIntent, reconcile, overlay };
@@ -304,69 +317,80 @@ export function selectHighlightedVerses(
  * actor always RESOLVES with a per-sub-write settlement — a batch can partially
  * succeed and the two halves need opposite treatment in `settleWrite`.
  */
-const processWrite = fromPromise<WriteResult, { services: HighlightServicesRef; op: WriteOp }>(
-  async ({ input }) => {
-    const svc = input.services.current;
-    const { op } = input;
-    const failures: BibleReaderHighlightError[] = [];
-    const failedVerses: number[] = [];
-    const succeededVerses: number[] = [];
+async function writeBatch(input: WriteInput, signal: AbortSignal): Promise<WriteResult> {
+  const svc = input.services.current;
+  const { op } = input;
+  const failures: BibleReaderHighlightError[] = [];
+  const failedVerses: number[] = [];
+  const succeededVerses: number[] = [];
 
-    if (op.kind === 'apply') {
-      const runs = collapseVerseRuns(op.verses);
-      const results = await Promise.all(
-        runs.map((run) =>
-          Result.tryPromise({
-            try: () =>
-              svc.createHighlight({
-                version_id: op.scope.versionId,
-                passage_id: formatPassageId(op.scope.book, op.scope.chapter, run),
-                color: op.color,
-              }),
-            catch: (cause) =>
-              new BibleReaderHighlightError(
-                'apply',
-                formatPassageId(op.scope.book, op.scope.chapter, run),
-                cause,
-              ),
-          }),
-        ),
-      );
-      runs.forEach((run, index) => {
-        const result = results[index];
-        if (result === undefined) return; // unreachable: 1:1 with runs
-        const runVerses = versesInRun(run);
-        if (Result.isError(result)) {
-          failures.push(result.error);
-          failedVerses.push(...runVerses);
-        } else {
-          succeededVerses.push(...runVerses);
-        }
-      });
-    } else {
-      const results = await Promise.all(
-        op.verses.map((verse) => {
-          const passageId = `${op.scope.book}.${op.scope.chapter}.${verse}`;
-          return Result.tryPromise({
-            try: () => svc.deleteHighlight(passageId, { version_id: op.scope.versionId }),
-            catch: (cause) => new BibleReaderHighlightError('remove', passageId, cause),
-          });
+  if (op.kind === 'apply') {
+    const runs = collapseVerseRuns(op.verses);
+    const results = await Promise.all(
+      runs.map((run) =>
+        Result.tryPromise({
+          try: () =>
+            svc.createHighlight({
+              version_id: op.scope.versionId,
+              passage_id: formatPassageId(op.scope.book, op.scope.chapter, run),
+              color: op.color,
+            }),
+          catch: (cause) =>
+            new BibleReaderHighlightError(
+              'apply',
+              formatPassageId(op.scope.book, op.scope.chapter, run),
+              cause,
+            ),
         }),
-      );
-      op.verses.forEach((verse, index) => {
-        const result = results[index];
-        if (result === undefined) return; // unreachable: 1:1 with verses
-        if (Result.isError(result)) {
-          failures.push(result.error);
-          failedVerses.push(verse);
-        } else {
-          succeededVerses.push(verse);
-        }
-      });
-    }
+      ),
+    );
+    runs.forEach((run, index) => {
+      const result = results[index];
+      if (result === undefined) return; // unreachable: 1:1 with runs
+      const runVerses = versesInRun(run);
+      if (Result.isError(result)) {
+        failures.push(result.error);
+        failedVerses.push(...runVerses);
+      } else {
+        succeededVerses.push(...runVerses);
+      }
+    });
+  } else {
+    const results = await Promise.all(
+      op.verses.map((verse) => {
+        const passageId = `${op.scope.book}.${op.scope.chapter}.${verse}`;
+        return Result.tryPromise({
+          try: () => svc.deleteHighlight(passageId, { version_id: op.scope.versionId }),
+          catch: (cause) => new BibleReaderHighlightError('remove', passageId, cause),
+        });
+      }),
+    );
+    op.verses.forEach((verse, index) => {
+      const result = results[index];
+      if (result === undefined) return; // unreachable: 1:1 with verses
+      if (Result.isError(result)) {
+        failures.push(result.error);
+        failedVerses.push(verse);
+      } else {
+        succeededVerses.push(verse);
+      }
+    });
+  }
 
-    return { op, failures, failedVerses, succeededVerses };
-  },
+  // A reset stops the actor, but the server may still commit its request.
+  // Never settle a detached batch against a replacement queue.
+  if (
+    signal.aborted &&
+    succeededVerses.length &&
+    !failures.some((failure) => isDenial(writeStatus(failure)))
+  ) {
+    input.onDetachedSave();
+  }
+  return { op, failures, failedVerses, succeededVerses };
+}
+
+const processWrite = fromPromise<WriteResult, WriteInput>(({ input, signal }) =>
+  writeBatch(input, signal).finally(input.onFinished),
 );
 
 // ── Machine ───────────────────────────────────────────────────────────────────
@@ -386,8 +410,18 @@ export const bibleReaderHighlightsMachine = setup({
     isDisabledNow: ({ context }) => !context.flagOn || !context.hasAuthProvider,
     scopeIsDifferent: ({ context, event }) =>
       event.type === 'SCOPE_CHANGED' && !scopesEqual(context.scope, event.scope),
-    queueHasWork: ({ context }) => context.queue.length > 0,
+    accountChanged: ({ context, event }) =>
+      event.type === 'AUTH_CHANGED' && (!event.isAuthenticated || event.userId !== context.userId),
+    queueAccountChanged: ({ context }) =>
+      context.queue.length > 0 && !context.services.current.isCurrentAccount(context.userId),
+    queueLostGrant: ({ context }) =>
+      context.queue.length > 0 &&
+      !context.authenticationEnabled &&
+      !context.services.current.hasHighlightsPermission(),
+    queueCanStart: ({ context }) =>
+      context.queue.length > 0 && !context.writingAccounts.has(context.userId),
     signedOut: ({ context }) => !context.isAuthenticated,
+    authenticationDisabled: ({ context }) => !context.authenticationEnabled,
 
     // ── TAP_COLOR fork ──
     tapInert: ({ event }) =>
@@ -398,7 +432,10 @@ export const bibleReaderHighlightsMachine = setup({
       event.verses.length > 0 &&
       isPaletteHighlightColor(event.color) &&
       context.isAuthenticated &&
-      context.services.current.hasHighlightsPermission(),
+      hasCurrentGrant(context),
+    // A cached grant that failed tapCanWrite belongs to an unverified session.
+    tapGrantMismatch: ({ context }) =>
+      context.isAuthenticated && context.services.current.hasHighlightsPermission(),
     tapNeedsSignIn: ({ context, event }) =>
       event.type === 'TAP_COLOR' &&
       event.verses.length > 0 &&
@@ -433,23 +470,12 @@ export const bibleReaderHighlightsMachine = setup({
       };
     }),
 
-    /**
-     * Clears the write state on sign-out or on an account change, so the next
-     * account does not see optimistic entries from the previous one. The
-     * cleared `writeIntent` tokens also defuse in-flight writes: a write that
-     * settles later fails the per-verse ownership check, the same as after a
-     * scope change.
-     */
-    resetWriteStateOnAccountChange: assign(({ context, event }) => {
-      if (event.type !== 'AUTH_CHANGED') return {};
-      if (event.isAuthenticated && event.userId === context.userId) return {};
-      return {
-        overlay: {},
-        reconcile: new Map<number, ReconcileEntry>(),
-        writeIntent: new Map<number, WriteIntentToken>(),
-        queue: [],
-      };
-    }),
+    resetWrites: assign(() => ({
+      overlay: {},
+      reconcile: new Map<number, ReconcileEntry>(),
+      writeIntent: new Map<number, WriteIntentToken>(),
+      queue: [],
+    })),
 
     resetForScopeChange: assign(({ event }) => {
       if (event.type !== 'SCOPE_CHANGED') return {};
@@ -487,7 +513,7 @@ export const bibleReaderHighlightsMachine = setup({
         if (entry.op !== 'apply') continue; // remove entries never retire (vapor fix)
         if (serverColors[verse] === entry.color) {
           reconcile.delete(verse);
-          if (verse in overlay) {
+          if (!context.writeIntent.has(verse) && verse in overlay) {
             delete overlay[verse];
             changed = true;
           }
@@ -499,11 +525,9 @@ export const bibleReaderHighlightsMachine = setup({
     consumeDataExchangeOnce: assign(({ context }) => {
       if (context.dataExchangeConsumed) return {};
       const returned = context.services.current.consumeDataExchangeReturn();
-      // Act on a decline/failure the moment the return is consumed — BEFORE the
-      // auth gate. The shipped auth provider hydrates asynchronously, so this
-      // runs unauthenticated on the first pass after a redirect return; a decline
-      // means the intent is dead regardless of who ends up signed in.
-      if (returned && returned.status !== 'granted') {
+      // Consume before session hydration. Only a granted return to a Reader
+      // with prompts enabled can replay the intent on this or a later mount.
+      if (returned && (returned.status !== 'granted' || !context.authenticationEnabled)) {
         clearPendingHighlight();
       }
       return { dataExchangeConsumed: true };
@@ -555,6 +579,7 @@ export const bibleReaderHighlightsMachine = setup({
     startRemoveWrite: enqueueActions(({ enqueue, context, event }) => {
       if (event.type !== 'REMOVE') return;
       if (!context.isAuthenticated) return; // nothing rendered to remove when signed out
+      if (!context.authenticationEnabled && !hasCurrentGrant(context)) return;
       const color = event.color.toLowerCase();
       const rendered = selectHighlightedVerses(context.serverColors, context.overlay);
       const targetVerses = event.verses.filter((verse) => rendered[verse] === color);
@@ -618,9 +643,25 @@ export const bibleReaderHighlightsMachine = setup({
       }
     }),
 
+    // Retire the older intent when the user edits, before a remount can
+    // replay it or a late settlement can discard a newer Reader's intent.
+    supersedePendingEdit: ({ context, event }) => {
+      if (event.type === 'ENQUEUE' && !context.authenticationEnabled) {
+        discardPendingHighlightVerses(event.op.scope, event.op.verses);
+      }
+    },
+
     enqueueOp: assign(({ context, event }) => {
       if (event.type !== 'ENQUEUE') return {};
       return { queue: [...context.queue, event.op] };
+    }),
+
+    cancelQueuedWrites: assign(({ context }) => {
+      const overlay: HighlightOverlay = {};
+      for (const [verse, saved] of context.reconcile) {
+        overlay[verse] = saved.op === 'apply' ? saved.color : null;
+      }
+      return { overlay, writeIntent: new Map<number, WriteIntentToken>(), queue: [] };
     }),
 
     shiftQueue: assign(({ context }) => ({ queue: context.queue.slice(1) })),
@@ -628,9 +669,8 @@ export const bibleReaderHighlightsMachine = setup({
     /**
      * Per-sub-write settlement of a finished batch: succeeded verses register for
      * reconciliation (overlay holds until a fetch reflects the write), failed
-     * verses revert (only if still owned by this op's token), exactly one refetch
-     * fires, and failures route by status (401/403 → invalidate + maybe re-prompt;
-     * network/5xx → revert overlay only).
+     * verses revert only if still owned by this op. With prompts disabled,
+     * a denial cancels outstanding edits without refreshing or prompting.
      */
     settleWrite: enqueueActions(({ enqueue, context, event }) => {
       // Wired only to the processWrite `onDone`, which delivers WriteResult via output.
@@ -644,44 +684,59 @@ export const bibleReaderHighlightsMachine = setup({
       // `writeIntent`, so a write that settles after one owns nothing.
       const ownsAnyVerse = op.verses.some((verse) => context.writeIntent.get(verse) === op.token);
 
+      const permissionDenied = failures.some((failure) => isDenial(writeStatus(failure)));
+      // Without prompts a denial is final: drop the writes queued behind it.
+      const stopQueue =
+        !context.authenticationEnabled &&
+        (permissionDenied || !context.services.current.hasHighlightsPermission());
+
       enqueue.assign(({ context: current }) => {
         const overlay = { ...current.overlay };
         const reconcile = new Map(current.reconcile);
         const writeIntent = new Map(current.writeIntent);
+        const keepSaved = !current.authenticationEnabled && scopesEqual(op.scope, current.scope);
         for (const verse of succeededVerses) {
-          if (current.writeIntent.get(verse) === op.token) {
+          const ownsVerse = writeIntent.get(verse) === op.token;
+          // Writes settle in order. A newer edit owns the visible color, but
+          // this success is still the value to restore if that edit is denied.
+          if (ownsVerse || (keepSaved && writeIntent.has(verse))) {
             reconcile.set(verse, { op: op.kind, color: op.color });
-            // Settled writes release their claim so intents can't accumulate
-            // until sign-out. A newer op has already re-claimed the verse (its
-            // token differs), so the guard leaves that fresher claim intact.
-            writeIntent.delete(verse);
           }
+          if (ownsVerse) writeIntent.delete(verse);
         }
         for (const verse of failedVerses) {
-          if (current.writeIntent.get(verse) === op.token) {
-            if (verse in overlay) delete overlay[verse];
-            writeIntent.delete(verse);
-          }
+          if (writeIntent.get(verse) !== op.token) continue;
+          const saved = reconcile.get(verse);
+          if (saved) overlay[verse] = saved.op === 'apply' ? saved.color : null;
+          else delete overlay[verse];
+          writeIntent.delete(verse);
         }
         return { overlay, reconcile, writeIntent };
       });
 
-      // Exactly one GET per settled batch, success or failure — this is what
-      // reconciles partial successes to server truth now that the hooks layer no
-      // longer auto-refetches per write.
-      enqueue(({ context: current }) => current.services.current.refetch());
+      // Don't repeat a refused version lookup. A partial save still needs reconciliation.
+      if (stopQueue) enqueue('cancelQueuedWrites');
+      else if (
+        permissionDenied ||
+        succeededVerses.length > 0 ||
+        !failures.some((failure) => isDenial(getHttpStatus(failure.cause)))
+      ) {
+        enqueue(({ context: current }) => current.services.current.refetch());
+      }
 
       if (failures.length === 0) return;
 
       enqueue(() => logWriteFailures(failures, op.color));
 
-      const permissionDenied = failures.some(isPermissionError);
       if (permissionDenied) {
         // Server says the permission is gone (or never applied): invalidate the
-        // optimistic cache. Server truth wins.
-        enqueue(({ context: current }) =>
-          current.services.current.invalidateHighlightsPermission(),
-        );
+        // optimistic cache. Server truth wins. Without prompts the Reader cannot
+        // restore a grant, so a 401 (often just an expired token) keeps it.
+        if (context.authenticationEnabled || failures.some((f) => writeStatus(f) === 403)) {
+          enqueue(({ context: current }) =>
+            current.services.current.invalidateHighlightsPermission(),
+          );
+        }
         // Only an apply keeps the pending highlight + re-prompts: a user apply
         // and a resume-applied pending both re-stash + re-open the permission
         // dialog so the original tap is never silently lost. Removes deliberately
@@ -691,7 +746,7 @@ export const bibleReaderHighlightsMachine = setup({
         // A disowned op belongs to a previous account, scope, or session — its
         // 401/403 must not stash the old account's highlight or open the
         // permission dialog over whoever is signed in now.
-        if (op.kind === 'apply' && ownsAnyVerse) {
+        if (op.kind === 'apply' && ownsAnyVerse && context.authenticationEnabled) {
           // Keep this highlight pending and re-prompt the just-in-time dialog.
           // Append (not replace): a sibling batch that already lost permission may
           // hold a different color/verses, and both intents must survive the grant.
@@ -738,6 +793,7 @@ export const bibleReaderHighlightsMachine = setup({
 }).createMachine({
   id: 'bibleReaderHighlights',
   context: ({ input }) => ({
+    authenticationEnabled: input.authenticationEnabled ?? true,
     services: input.services,
     scope: input.scope,
     flagOn: input.flagOn,
@@ -749,15 +805,28 @@ export const bibleReaderHighlightsMachine = setup({
     reconcile: new Map(),
     writeIntent: new Map(),
     queue: [],
+    writingAccounts: new Set<string | null>(),
     dataExchangeConsumed: false,
     lastTapOutcome: 'noop',
   }),
-  // These three inputs update context regardless of the active state; state
+  // These events update context regardless of the active state; state
   // moves are driven by `always` guards that read the freshly-assigned context.
   on: {
+    // Release the account even if the writer was detached or the Reader disabled.
+    // Only the invoking actor's onDone/onError may advance its queue.
+    WRITE_FINISHED: {
+      actions: assign(({ context, event }) => {
+        const writingAccounts = new Set(context.writingAccounts);
+        writingAccounts.delete(event.owner);
+        return { writingAccounts };
+      }),
+    },
     // The reset runs first, while `context.userId` still holds the previous
     // account. `assignAuth` then overwrites it.
-    AUTH_CHANGED: { actions: ['resetWriteStateOnAccountChange', 'assignAuth'] },
+    AUTH_CHANGED: [
+      { guard: 'accountChanged', actions: ['resetWrites', 'assignAuth'] },
+      { actions: 'assignAuth' },
+    ],
     HIGHLIGHTS_UPDATED: { actions: 'reconcileOverlay' },
     SCOPE_CHANGED: { guard: 'scopeIsDifferent', actions: 'resetForScopeChange' },
     DISCARD_AUTHORIZATION: { actions: 'clearPending' },
@@ -792,6 +861,8 @@ export const bibleReaderHighlightsMachine = setup({
             TAP_COLOR: [
               { guard: 'tapInert', actions: 'setOutcomeNoop' },
               { guard: 'tapCanWrite', target: '.idle', actions: 'startApplyWrite' },
+              { guard: 'tapGrantMismatch', actions: 'setOutcomeNoop' },
+              { guard: 'authenticationDisabled', actions: 'setOutcomeNoop' },
               { guard: 'tapNeedsSignIn', target: '.signInDialog', actions: 'stashPendingTap' },
               { target: '.permissionDialog', actions: 'stashPendingTap' },
             ],
@@ -801,6 +872,8 @@ export const bibleReaderHighlightsMachine = setup({
             resuming: {
               entry: 'consumeDataExchangeOnce',
               always: [
+                // The grant is recorded on entry; the pending highlight is never replayed.
+                { guard: 'authenticationDisabled', target: 'idle' },
                 { guard: 'noPending', target: 'idle' },
                 { guard: 'pendingNotAuthed', target: 'awaitingAuth' },
                 {
@@ -852,24 +925,53 @@ export const bibleReaderHighlightsMachine = setup({
           initial: 'idle',
           on: {
             // FIFO enqueue works in any writer state; `idle.always` starts it.
-            ENQUEUE: { actions: 'enqueueOp' },
+            ENQUEUE: { actions: ['supersedePendingEdit', 'enqueueOp'] },
+            DETACHED_WRITE_SAVED: {
+              guard: ({ context, event }) =>
+                context.isAuthenticated &&
+                event.owner === context.userId &&
+                scopesEqual(event.scope, context.scope) &&
+                hasCurrentGrant(context),
+              actions: ({ context }) => context.services.current.refetch(),
+            },
           },
           states: {
             idle: {
-              always: [{ guard: 'queueHasWork', target: 'writing' }],
+              always: [
+                // Another Reader can revoke the shared grant while a write is in flight.
+                { guard: 'queueAccountChanged', actions: 'resetWrites' },
+                { guard: 'queueLostGrant', actions: 'cancelQueuedWrites' },
+                { guard: 'queueCanStart', target: 'writing' },
+              ],
             },
             writing: {
+              entry: assign(({ context }) => ({
+                writingAccounts: new Set(context.writingAccounts).add(context.userId),
+              })),
+              // An account reset empties the queue. Detach the previous account's
+              // request before its completion can shift the new account's queue.
+              always: { guard: ({ context }) => context.queue.length === 0, target: 'idle' },
               invoke: {
                 src: 'processWrite',
-                input: ({ context }) => ({ services: context.services, op: context.queue[0]! }),
-                onDone: { target: 'checkQueue', actions: ['settleWrite', 'shiftQueue'] },
+                input: ({ context, self }) => {
+                  const op = context.queue[0]!;
+                  const owner = context.userId;
+                  return {
+                    services: context.services,
+                    op,
+                    onFinished: () => self.send({ type: 'WRITE_FINISHED', owner }),
+                    onDetachedSave: () =>
+                      self.send({ type: 'DETACHED_WRITE_SAVED', owner, scope: op.scope }),
+                  };
+                },
+                onDone: [
+                  { guard: 'queueAccountChanged', target: 'idle', actions: 'resetWrites' },
+                  { target: 'idle', actions: ['settleWrite', 'shiftQueue'] },
+                ],
                 // processWrite catches internally and never rejects, but keep the
                 // queue alive if it ever does.
-                onError: { target: 'checkQueue', actions: 'shiftQueue' },
+                onError: { target: 'idle', actions: 'shiftQueue' },
               },
-            },
-            checkQueue: {
-              always: [{ guard: 'queueHasWork', target: 'writing' }, { target: 'idle' }],
             },
           },
         },

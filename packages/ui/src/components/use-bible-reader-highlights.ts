@@ -3,7 +3,10 @@
 import { isHighlightsLive } from '@/lib/feature-flags';
 import { deriveHighlightedVerses } from '@/lib/highlight-projection';
 import { isPaletteHighlightColor, normalizeHighlightHex } from '@/lib/highlight-colors';
-import type { Highlight } from '@youversion/platform-core';
+import {
+  YouVersionPlatformConfiguration as config,
+  type Highlight,
+} from '@youversion/platform-core';
 import type { BibleReaderHighlightIntent } from './bible-reader.types';
 import { READER_SIGN_IN_SCOPES } from './bible-reader-auth';
 import {
@@ -20,7 +23,7 @@ import {
   YouVersionAuthContext,
 } from '@youversion/platform-react-hooks';
 import { useActorRef, useSelector } from '@xstate/react';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 export type { BibleReaderHighlightIntent as BibleReaderHighlightIntentPayload } from './bible-reader.types';
 
@@ -41,6 +44,8 @@ export type UseBibleReaderHighlightsOptions = {
   chapter: string;
   /** The chapter still painted during passage navigation. */
   retainedScope?: HighlightScope | null;
+  /** `false` never prompts or replays a pending highlight. Read once, at mount. */
+  authenticationEnabled?: boolean;
   /** Retains legacy scopes when a host owns Reader sign-in. */
   hostOwnsSignIn?: boolean;
   /** Presence selects controlled mode (latched by the caller at first mount). */
@@ -62,7 +67,8 @@ export type UseBibleReaderHighlightsReturn = {
    * optimistically (`'applied'`); otherwise it opens the sign-in dialog (signed
    * out) or the just-in-time permission dialog (signed in, no permission) and
    * returns `'flow'`. Returns `'noop'` when highlighting is inert (flag off, no
-   * verses, or no auth provider). The caller uses the outcome to decide whether
+   * verses, no auth provider, or an account mismatch) or when it would need a prompt and
+   * `authenticationEnabled` is `false`. The caller uses the outcome to decide whether
    * to keep the verse selection: `'flow'` keeps it. The reader hides the verse
    * menu while the prompt is open and shows it again on cancel. Confirming the
    * prompt hides the menu and keeps the selection until the redirect starts.
@@ -79,8 +85,9 @@ export type UseBibleReaderHighlightsReturn = {
    * `YouVersionAuthProvider` is present so a color tap can enter the auth flow
    * and writes can reach the API. `false` for copy/share-only integrators (no
    * auth provider), where the machine sits in `disabled` and taps resolve to
-   * `noop`. The caller ANDs this with the feature flag to decide whether to
-   * render the (otherwise inert) color-swatch row.
+   * `noop`. Also `false` when `authenticationEnabled` is `false` and there is no
+   * session with the highlights permission. The caller ANDs this with the
+   * feature flag to decide whether to render the (otherwise inert) color-swatch row.
    */
   highlightsInteractive: boolean;
   /** Whether the just-in-time permission confirm dialog is open. */
@@ -176,6 +183,7 @@ export function useBibleReaderHighlights({
   book,
   chapter,
   retainedScope,
+  authenticationEnabled = true,
   hostOwnsSignIn,
   controlled,
   onAuthRedirectStarted,
@@ -243,9 +251,22 @@ export function useBibleReaderHighlights({
   // latest closures without re-spawning. The ref is initialized with the first
   // render's services and then kept current each render (the "latest ref"
   // pattern) so freshness holds without a null-hole or re-spawn.
+  const isCurrentAccount = (owner: string | null) =>
+    owner === userId && owner === config.storedUserInfo?.id && !config.hasMismatchedOAuthSession;
+  // Another Reader may revoke the grant without changing this provider's profile.
+  const highlightsInteractive = useSyncExternalStore(
+    config.subscribeToAuthSessionChanges,
+    () => {
+      if (!hasAuthProvider || isControlled) return false;
+      if (!isAuthenticated || !hasHighlightsPermission()) return authenticationEnabled;
+      return isCurrentAccount(userId);
+    },
+    () => hasAuthProvider && !isControlled && authenticationEnabled,
+  );
   const services: HighlightServices = {
     createHighlight,
     deleteHighlight,
+    isCurrentAccount,
     refetch: () => {
       // Highlight writes target the requested scope even during navigation.
       if (isDisplayingRetainedChapter) refetchDestination();
@@ -275,6 +296,7 @@ export function useBibleReaderHighlights({
       flagOn,
       hasAuthProvider,
       isAuthenticated,
+      authenticationEnabled,
       userId,
     },
   });
@@ -429,12 +451,7 @@ export function useBibleReaderHighlights({
       live && isDisplayingRetainedChapter
         ? parseServerColors(destinationHighlights, versionId, `${book}.${chapter}`)
         : highlightedVerses,
-    // Interactivity mirrors the machine's enabled/disabled gate: with no auth
-    // provider the machine is inert and the color row must not render. The flag
-    // is ANDed in by the caller. (`live` also folds in `isAuthenticated`, which
-    // we intentionally exclude here — a signed-out tap still enters the sign-in
-    // flow, so the row stays interactive.)
-    highlightsInteractive: hasAuthProvider,
+    highlightsInteractive,
     permissionDialogOpen,
     signInDialogOpen,
     ...api,

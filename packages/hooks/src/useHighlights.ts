@@ -23,14 +23,12 @@ import { useHookOverride } from './useHookOverride';
 export type UseHighlightsResult = UseNamedQueryResult<'highlights', Collection<Highlight>> & {
   /**
    * Creates a highlight. Intentionally does NOT auto-refetch: a single logical
-   * apply can fan out into several writes, so callers must call `refetch()` once
-   * after their write batch settles. See the NOTE in the hook body for the why.
+   * apply can fan out into several writes. Callers coordinate one refresh per
+   * batch when their recovery policy allows it.
    */
   createHighlight: (data: CreateHighlight) => Promise<Highlight>;
   /**
-   * Deletes a highlight. Intentionally does NOT auto-refetch: callers must call
-   * `refetch()` once after their write batch settles. See the NOTE in the hook
-   * body for the why.
+   * Deletes a highlight. The caller coordinates refreshes as for createHighlight.
    */
   deleteHighlight: (passageId: string, deleteOptions: DeleteHighlightOptions) => Promise<void>;
 };
@@ -91,9 +89,8 @@ export function useHighlights(
   // (useCreateNote/useUpdateNote) do refresh matching Notes and highlights.
   // A single logical apply/remove can fan out into several writes (one per contiguous run for
   // apply, one per verse for delete); auto-refetching per call would issue a
-  // GET per write. Callers coalesce instead — issue the batch, then `refetch()`
-  // once after it settles. The seam hook (`useBibleReaderHighlights`) is the
-  // sole consumer and does exactly that.
+  // GET per write. The Reader normally refreshes once per batch. After a denied
+  // write with prompts disabled it skips the refresh (ADR 0006).
   const createHighlight = useCallback(
     (data: CreateHighlight): Promise<Highlight> => highlightsClient.createHighlight(data),
     [highlightsClient],

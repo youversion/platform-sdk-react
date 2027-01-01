@@ -22,8 +22,8 @@ import {
   type HighlightServicesRef,
 } from './bible-reader-highlights-machine';
 
-function httpError(status: number): Error {
-  return Object.assign(new Error(`HTTP ${status}`), { status });
+function httpError(status: number, method = 'POST'): Error {
+  return Object.assign(new Error(`HTTP ${status}`), { status, method });
 }
 
 type Deferred = { promise: Promise<void>; resolve: () => void };
@@ -46,6 +46,7 @@ function makeServices(overrides: Partial<HighlightServices> = {}): MachineTestSe
     createHighlight: vi.fn().mockResolvedValue(undefined),
     deleteHighlight: vi.fn().mockResolvedValue(undefined),
     refetch,
+    isCurrentAccount: () => true,
     hasHighlightsPermission: () => true,
     invalidateHighlightsPermission: vi.fn(),
     consumeDataExchangeReturn: () => null,
@@ -59,10 +60,15 @@ function makeServices(overrides: Partial<HighlightServices> = {}): MachineTestSe
 const scopeJHN3: HighlightScope = { versionId: 111, book: 'JHN', chapter: '3' };
 const scopeJHN4: HighlightScope = { versionId: 111, book: 'JHN', chapter: '4' };
 
-function startMachine(ref: HighlightServicesRef, scope: HighlightScope = scopeJHN3) {
+function startMachine(
+  ref: HighlightServicesRef,
+  scope: HighlightScope = scopeJHN3,
+  authenticationEnabled = true,
+) {
   const actor = createActor(bibleReaderHighlightsMachine, {
     input: {
       services: ref,
+      authenticationEnabled,
       scope,
       flagOn: true,
       hasAuthProvider: true,
@@ -81,6 +87,169 @@ afterEach(() => {
 });
 
 describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
+  it.each(['apply', 'remove'] as const)(
+    'keeps a successful %s when a sibling denial cancels a queued recolor without prompts',
+    async (kind) => {
+      vi.spyOn(console, 'error').mockImplementation(vi.fn());
+      const write = vi
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(httpError(401, kind === 'apply' ? 'POST' : 'DELETE'));
+      const { ref, refetch } = makeServices({
+        createHighlight: kind === 'apply' ? write : vi.fn(),
+        deleteHighlight: kind === 'remove' ? write : vi.fn(),
+      });
+      const actor = startMachine(ref, scopeJHN3, false);
+      if (kind === 'remove') {
+        actor.send({ type: 'HIGHLIGHTS_UPDATED', serverColors: { 2: 'ffec5b', 5: 'ffec5b' } });
+      }
+      actor.send({
+        type: kind === 'apply' ? 'TAP_COLOR' : 'REMOVE',
+        color: 'ffec5b',
+        verses: [2, 5],
+      });
+      actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2] });
+      expect(actor.getSnapshot().context.overlay[2]).toBe('b4ffc1');
+
+      await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+      const { overlay, writeIntent } = actor.getSnapshot().context;
+      expect(overlay).toEqual({ 2: kind === 'apply' ? 'ffec5b' : null });
+      expect(writeIntent.size).toBe(0);
+      expect(ref.current.createHighlight).toHaveBeenCalledTimes(kind === 'apply' ? 2 : 0);
+      expect(refetch).not.toHaveBeenCalled();
+      expect(peekPendingHighlights()).toEqual([]);
+      actor.stop();
+    },
+  );
+
+  it.each(['apply', 'remove'] as const)(
+    'restores an earlier %s when a later denial cancels its queued recolor',
+    async (kind) => {
+      vi.spyOn(console, 'error').mockImplementation(vi.fn());
+      const first = deferred();
+      const write = vi
+        .fn()
+        .mockReturnValueOnce(first.promise)
+        .mockRejectedValueOnce(httpError(401));
+      const { ref, refetch } = makeServices({ createHighlight: write, deleteHighlight: write });
+      const actor = startMachine(ref, scopeJHN3, false);
+      if (kind === 'remove') {
+        actor.send({ type: 'HIGHLIGHTS_UPDATED', serverColors: { 2: 'ffec5b' } });
+      }
+      actor.send({ type: kind === 'apply' ? 'TAP_COLOR' : 'REMOVE', color: 'ffec5b', verses: [2] });
+      actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [5] });
+      actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2] });
+      first.resolve();
+      await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(refetch).toHaveBeenCalledTimes(1);
+      const saved = { 2: kind === 'apply' ? 'ffec5b' : null };
+      expect(actor.getSnapshot().context.overlay).toEqual(saved);
+
+      // A 401 preserves the grant. A second denied edit still needs the original value.
+      write.mockRejectedValueOnce(httpError(401));
+      actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2] });
+      await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+      expect(write).toHaveBeenCalledTimes(3);
+      expect(actor.getSnapshot().context.overlay).toEqual(saved);
+      actor.stop();
+    },
+  );
+
+  it.each([
+    {
+      source: 'local filter',
+      error: Object.assign(new Error('Excluded version'), { status: 403 }),
+    },
+    { source: 'catalog', error: httpError(403, 'GET') },
+  ])(
+    'keeps the next allowed edit when the $source refuses the previous version',
+    async ({ error }) => {
+      vi.spyOn(console, 'error').mockImplementation(vi.fn());
+      const lookup = deferred();
+      const createHighlight = vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          await lookup.promise;
+          throw error;
+        })
+        .mockResolvedValue(undefined);
+      const { ref, refetch } = makeServices({ createHighlight });
+      const actor = startMachine(ref, scopeJHN3, false);
+      actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [2] });
+      actor.send({ type: 'SCOPE_CHANGED', scope: { ...scopeJHN3, versionId: 222 } });
+      actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [8] });
+      lookup.resolve();
+      await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+      expect(ref.current.invalidateHighlightsPermission).not.toHaveBeenCalled();
+      expect(createHighlight).toHaveBeenNthCalledWith(2, {
+        version_id: 222,
+        passage_id: 'JHN.3.8',
+        color: 'b4ffc1',
+      });
+      expect(refetch).toHaveBeenCalledOnce();
+      actor.stop();
+    },
+  );
+
+  it('supersedes only the removed verses in the matching pending passage', async () => {
+    appendPendingHighlight({
+      ...scopeJHN3,
+      verses: [2, 3],
+      color: 'ffec5b',
+      timestamp: Date.now(),
+    });
+    const { ref } = makeServices();
+    const actor = startMachine(ref, scopeJHN4, false);
+    actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2] });
+    actor.send({ type: 'SCOPE_CHANGED', scope: scopeJHN3 });
+    actor.send({ type: 'HIGHLIGHTS_UPDATED', serverColors: { 3: 'b4ffc1' } });
+    actor.send({ type: 'REMOVE', color: 'b4ffc1', verses: [3] });
+    await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+    expect(readPendingHighlights()).toEqual([
+      expect.objectContaining({ ...scopeJHN3, verses: [2] }),
+    ]);
+    actor.stop();
+  });
+
+  it('leaves pending verses alone when a stale account tries to remove a highlight', () => {
+    const pending = { ...scopeJHN3, verses: [3], color: 'ffec5b', timestamp: Date.now() };
+    appendPendingHighlight(pending);
+    const { ref } = makeServices({ isCurrentAccount: () => false });
+    const actor = startMachine(ref, scopeJHN3, false);
+    actor.send({ type: 'HIGHLIGHTS_UPDATED', serverColors: { 3: 'b4ffc1' } });
+    actor.send({ type: 'REMOVE', color: 'b4ffc1', verses: [3] });
+    expect(ref.current.deleteHighlight).not.toHaveBeenCalled();
+    expect(readPendingHighlights()).toEqual([pending]);
+    actor.stop();
+  });
+
+  it('checks the shared grant again for removals and queued writes without prompts', async () => {
+    const first = deferred();
+    let granted = true;
+    const createHighlight = vi.fn().mockReturnValue(first.promise);
+    const deleteHighlight = vi.fn();
+    const { ref, refetch } = makeServices({
+      hasHighlightsPermission: () => granted,
+      createHighlight,
+      deleteHighlight,
+    });
+    const actor = startMachine(ref, scopeJHN3, false);
+    actor.send({ type: 'HIGHLIGHTS_UPDATED', serverColors: { 1: 'ffec5b' } });
+    actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [2] });
+    actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2] });
+    granted = false;
+    actor.send({ type: 'REMOVE', color: 'ffec5b', verses: [1] });
+    expect(actor.getSnapshot().context.overlay).toEqual({ 2: 'b4ffc1' });
+    first.resolve();
+    await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+    expect(createHighlight).toHaveBeenCalledTimes(1);
+    expect(deleteHighlight).not.toHaveBeenCalled();
+    expect(refetch).not.toHaveBeenCalled();
+    expect(actor.getSnapshot().context.overlay).toEqual({ 2: 'ffec5b' });
+    actor.stop();
+  });
+
   it('releases a verse writeIntent entry once its write settles', async () => {
     const { ref, refetch } = makeServices();
     const actor = startMachine(ref);
@@ -290,43 +459,85 @@ describe('bibleReaderHighlightsMachine — account change', () => {
     expect(swapped.writeIntent.size).toBe(0);
     expect(swapped.userId).toBe('user-b');
 
-    // The write from user A settles after the swap. Without its intent token,
-    // it cannot repaint or reconcile.
+    // The previous request may finish, but its writer is already detached.
+    expect(actor.getSnapshot().matches({ enabled: { writer: 'idle' } })).toBe(true);
     pending.resolve();
-    await vi.waitFor(() => expect(refetch).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(refetch).not.toHaveBeenCalled();
     const ctx = actor.getSnapshot().context;
     expect(ctx.overlay).toEqual({});
     expect(ctx.reconcile.size).toBe(0);
     actor.stop();
   });
 
-  it('does not stash or open the permission dialog when a disowned write 401s after an account swap', async () => {
-    const pending = deferred();
+  it.each([true, false])(
+    'protects the new account’s grant and first write after an account swap (authenticationEnabled=%s)',
+    async (authenticationEnabled) => {
+      const pending = deferred();
+      const createHighlight = vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          await pending.promise;
+          throw httpError(authenticationEnabled ? 401 : 403);
+        })
+        .mockResolvedValue(undefined);
+      const { ref, refetch } = makeServices({ createHighlight });
+      const actor = startMachine(ref, scopeJHN3, authenticationEnabled);
+      vi.spyOn(console, 'error').mockImplementation(vi.fn());
+
+      actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [16] });
+      await vi.waitFor(() => expect(createHighlight).toHaveBeenCalledOnce());
+      actor.send({
+        type: 'AUTH_CHANGED',
+        flagOn: true,
+        hasAuthProvider: true,
+        isAuthenticated: true,
+        userId: 'user-b',
+      });
+      actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [16] });
+      expect(createHighlight).toHaveBeenCalledTimes(2);
+      pending.resolve();
+      await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+      expect(refetch).toHaveBeenCalledOnce();
+      expect(ref.current.invalidateHighlightsPermission).not.toHaveBeenCalled();
+      expect(actor.getSnapshot().context.overlay).toEqual({ 16: 'b4ffc1' });
+      expect(peekPendingHighlights()).toEqual([]);
+      expect(actor.getSnapshot().matches({ enabled: { flow: 'permissionDialog' } })).toBe(false);
+      actor.stop();
+    },
+  );
+
+  it('waits for the returning account’s earlier save before sending a recolor', async () => {
+    const yellow = deferred();
+    const green = deferred();
     const createHighlight = vi
       .fn()
-      .mockReturnValue(pending.promise.then(() => Promise.reject(httpError(401))));
-    const { ref, refetch } = makeServices({ createHighlight });
+      .mockReturnValueOnce(yellow.promise)
+      .mockReturnValueOnce(green.promise);
+    const { ref } = makeServices({ createHighlight });
     const actor = startMachine(ref);
-    vi.spyOn(console, 'error').mockImplementation(vi.fn());
-
-    actor.send({ type: 'TAP_COLOR', color: 'FFEC5B', verses: [16] });
-    await vi.waitFor(() => expect(createHighlight).toHaveBeenCalled());
-
-    // User B signs in while user A's write is still in flight.
-    actor.send({
+    const auth = {
       type: 'AUTH_CHANGED',
       flagOn: true,
       hasAuthProvider: true,
       isAuthenticated: true,
-      userId: 'user-b',
-    });
+    } as const;
 
-    // User A's write settles with a 401 under user B's session. The disowned
-    // op must not stash user A's highlight or prompt user B for permission.
-    pending.resolve();
-    await vi.waitFor(() => expect(refetch).toHaveBeenCalled());
-    expect(peekPendingHighlights()).toEqual([]);
-    expect(actor.getSnapshot().matches({ enabled: { flow: 'permissionDialog' } })).toBe(false);
+    actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [16] });
+    expect(createHighlight).toHaveBeenCalledOnce();
+    actor.send({ ...auth, userId: 'user-b' });
+    actor.send({ ...auth, userId: 'user-a' });
+    actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [16] });
+    expect(actor.getSnapshot().context.overlay).toEqual({ 16: 'b4ffc1' });
+    expect(createHighlight).toHaveBeenCalledOnce();
+
+    yellow.resolve();
+    await vi.waitFor(() => expect(createHighlight).toHaveBeenCalledTimes(2));
+    expect(createHighlight).toHaveBeenLastCalledWith(expect.objectContaining({ color: 'b4ffc1' }));
+    expect(actor.getSnapshot().context.queue).toHaveLength(1);
+    green.resolve();
+    await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+    expect(actor.getSnapshot().context.overlay).toEqual({ 16: 'b4ffc1' });
     actor.stop();
   });
 
