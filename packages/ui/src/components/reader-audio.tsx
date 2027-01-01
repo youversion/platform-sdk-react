@@ -50,28 +50,6 @@ export function ReaderAudio({
   const { t } = useTranslation(undefined, { i18n });
   const [playbackVersionId, setPlaybackVersionId] = useState(versionId);
   const [isLyricsOpen, setIsLyricsOpen] = useState(false);
-  const [preferredRecordingKey, setPreferredRecordingKey] = useState<string>();
-  const [preferredStableId, setPreferredStableId] = useState(readPreferredStableId);
-  const selectRecordings = useCallback<AudioBibleSelection>(
-    (reference, catalog) => {
-      const allowed = audioBibleSelection ? audioBibleSelection(reference, catalog) : catalog;
-      if (!preferredStableId) return allowed;
-      const preferred = allowed.find((recording) => recording.stable_id === preferredStableId);
-      return preferred ? [preferred, ...allowed.filter((item) => item !== preferred)] : allowed;
-    },
-    [audioBibleSelection, preferredStableId],
-  );
-  const handleRecordingSelect = useCallback(({ recording, recordingKey }: AudioBibleRecording) => {
-    setPreferredRecordingKey(recordingKey);
-    if (recording.stable_id.trim()) {
-      setPreferredStableId(recording.stable_id);
-      setStorageItem(
-        getLocalStorage(),
-        READER_STORAGE_KEYS.audioBibleStableId,
-        recording.stable_id,
-      );
-    }
-  }, []);
   const [supportsHls] = useState(canPlayHls);
   const playButtonRef = useRef<HTMLButtonElement>(null);
   // A controlled host can commit book and chapter separately. Look up the
@@ -88,6 +66,38 @@ export function ReaderAudio({
   const awaitingNavigation = !!pendingChapter || awaitingFocus;
   const isVerseRange = verseFocus && verseFocus.verses.length > 0 && !verseFocus.showsFullChapter;
   const passageId = pendingChapter ?? (isVerseRange ? verseFocus.passageId : chapterReference);
+  const [preferredStableId, setPreferredStableId] = useState(readPreferredStableId);
+  const [currentRecording, setCurrentRecording] = useState<{
+    passageId: string;
+    recordingKey: string;
+    stableId: string;
+  }>();
+  const currentStableId = currentRecording?.stableId;
+  const selectRecordings = useCallback<AudioBibleSelection>(
+    (reference, catalog) => {
+      const allowed = audioBibleSelection ? audioBibleSelection(reference, catalog) : catalog;
+      if (!preferredStableId) return allowed;
+      // On a new passage, try the saved choice, then the voice already in use.
+      const priority = (id: string) =>
+        id === preferredStableId ? 0 : id === currentStableId ? 1 : 2;
+      return [...allowed].sort((a, b) => priority(a.stable_id) - priority(b.stable_id));
+    },
+    [audioBibleSelection, preferredStableId, currentStableId],
+  );
+  const handleRecordingSelect = useCallback(
+    ({ recording, recordingKey }: AudioBibleRecording) => {
+      setCurrentRecording({ passageId, recordingKey, stableId: recording.stable_id });
+      if (recording.stable_id.trim()) {
+        setPreferredStableId(recording.stable_id);
+        setStorageItem(
+          getLocalStorage(),
+          READER_STORAGE_KEYS.audioBibleStableId,
+          recording.stable_id,
+        );
+      }
+    },
+    [passageId],
+  );
   const [playbackFailures, setPlaybackFailures] = useState<{
     passageId: string;
     recordingKeys: string[];
@@ -111,7 +121,11 @@ export function ReaderAudio({
     {
       supportsHls,
       select: selectRecordings,
-      preferredRecordingKey,
+      // A recovered request can add a picker option without interrupting this passage.
+      preferredRecordingKey:
+        !preferredStableId || currentRecording?.passageId === passageId
+          ? currentRecording?.recordingKey
+          : undefined,
       excludedRecordingKeys,
       loadAllRecordings: isLyricsOpen,
     },
@@ -122,13 +136,26 @@ export function ReaderAudio({
     !data && !loading && recordings.error && getHttpStatus(recordings.error) !== 403
       ? recordings.refetch
       : undefined;
+  const active = data?.activeRecording;
   // Reset the player without remounting the Reader's catalog owner.
   if (playbackVersionId !== versionId) {
     setPlaybackVersionId(versionId);
     setIsLyricsOpen(false);
-    setPreferredRecordingKey(undefined);
+    setCurrentRecording(undefined);
     setPlaybackFailures(undefined);
   } else if (isLyricsOpen && !loading && !data && !retryRecordingLoad) setIsLyricsOpen(false);
+  else if (
+    isLyricsOpen &&
+    active &&
+    (currentRecording?.passageId !== passageId ||
+      currentRecording.recordingKey !== active.recordingKey)
+  ) {
+    setCurrentRecording({
+      passageId,
+      recordingKey: active.recordingKey,
+      stableId: active.recording.stable_id,
+    });
+  }
   return (
     <>
       {(data || isLyricsOpen) && (
