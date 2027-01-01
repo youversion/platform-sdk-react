@@ -313,13 +313,36 @@ it.each(['lyrics', 'drawer'] as const)(
     );
     expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
     if (mode === 'drawer') {
-      // The host may decline the request and leave both controlled fields unchanged.
+      const collapse = () =>
+        user.click(within(player()).getByRole('button', { name: 'Collapse audio controls' }));
+      const expand = () =>
+        user.click(screen.getByRole('button', { name: 'Expand audio controls' }));
+      const timer = () => screen.getByRole('combobox', { name: 'Sleep Timer' });
+      await user.selectOptions(timer(), '5');
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Playback speed' }), '1.5');
       await user.click(screen.getByRole('button', { name: 'Next chapter' }));
-      await user.click(within(player()).getByRole('button', { name: 'Collapse audio controls' }));
+      await collapse();
+      // The host commits after dismissal. Playback and settings follow it.
+      view.rerender(reader('JHN', '2'));
+      await expand();
+      expect(timer()).toHaveValue('5');
+      const media = view.container.querySelector('audio');
+      if (!media) throw new Error('Expected a mounted Reader audio session');
+      expect(media.playbackRate).toBe(1.5);
+      expect(media).toHaveAttribute('src', 'https://example.test/JHN.2');
+      expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
+      // A declined automatic advance must still be cancellable when collapsed.
+      await collapse();
+      changeChapter.mockClear();
+      media.currentTime = 12;
+      fireEvent.ended(media);
+      expect(changeChapter).toHaveBeenCalledWith('INTRO');
+      await expand();
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
       await user.click(screen.getByRole('button', { name: 'Play' }));
-      expect(view.container.ownerDocument.querySelector('audio')).toHaveAttribute(
+      expect(view.container.querySelector('audio')).toHaveAttribute(
         'src',
-        'https://example.test/JHN.1',
+        'https://example.test/JHN.2',
       );
     }
   },

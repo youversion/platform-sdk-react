@@ -22,6 +22,7 @@ import { readerFontStack } from '@/lib/verse-html-utils';
 import { useBibleReaderContext } from './bible-reader-context';
 import { Dialog, DialogContent } from './ui/dialog';
 import { Button } from './ui/button';
+import { ChevronDownIcon } from './icons/chevron-down';
 import { PlayIcon } from './icons/play';
 import { ChevronBackwardIcon } from './icons/chevron-backward';
 import { AudioDrawer, getPlaybackProgress, PlaybackPositionContext } from './reader-audio-drawer';
@@ -128,6 +129,7 @@ export function ReaderAudio({
   const drawer = audioMode === 'drawer';
   const player = hasSession && (
     <ReaderPlayer
+      awaitingChapter={!!pendingChapter}
       chapterButtonRef={chapterButtonRef}
       drawerButtonRef={drawer ? playButtonRef : undefined}
       passageId={awaitingNavigation ? '' : passageId}
@@ -192,6 +194,7 @@ export function ReaderAudio({
 }
 
 function ReaderPlayer({
+  awaitingChapter,
   chapterButtonRef,
   drawerButtonRef,
   passageId,
@@ -205,6 +208,7 @@ function ReaderPlayer({
   close,
 }: {
   chapterButtonRef: React.RefObject<HTMLButtonElement | null>;
+  awaitingChapter: boolean;
   drawerButtonRef?: React.RefObject<HTMLButtonElement | null>;
   passageId: string;
   isWholeChapter: boolean;
@@ -425,13 +429,10 @@ function ReaderPlayer({
     ],
   );
   const collapse = useCallback(() => {
-    // If a controlled host declines a chapter step there is no active clip to
-    // preserve. Let the user return to the chapter still on screen.
-    if (!passageId) close();
-    else setExpanded(false);
+    setExpanded(false);
     const trigger = drawerButtonRef?.current;
     (trigger?.disabled ? chapterButtonRef.current : trigger)?.focus({ preventScroll: true });
-  }, [drawerButtonRef, chapterButtonRef, passageId, close]);
+  }, [drawerButtonRef, chapterButtonRef]);
   const recordingError = retryRecordingLoad && (
     <ReaderLoadError message={t('generic.requestErrorBody')} retry={retryRecordingLoad} />
   );
@@ -480,7 +481,7 @@ function ReaderPlayer({
             variant="secondary"
             size="icon"
             className="yv:relative yv:rounded-full"
-            disabled={!clip && !retryRecordingLoad}
+            disabled={!clip && !retryRecordingLoad && !awaitingChapter}
             aria-expanded={expanded}
             aria-label={expanded ? t('audio.collapseControls') : t('audio.expandControls')}
             onClick={() => setExpanded(!expanded)}
@@ -490,7 +491,12 @@ function ReaderPlayer({
                 progress={getPlaybackProgress(clip, playbackPositionSeconds).playedPercent}
               />
             )}
-            {clip && shouldPlay ? (
+            {awaitingChapter ? (
+              <ChevronDownIcon
+                aria-hidden="true"
+                className={expanded ? undefined : 'yv:rotate-180'}
+              />
+            ) : clip && shouldPlay ? (
               <span aria-hidden="true" className="yv:flex yv:items-center yv:gap-0.5">
                 {[12, 18, 10].map((height, index) => (
                   <span
@@ -512,6 +518,20 @@ function ReaderPlayer({
                 aria-label={chapterTitle}
                 className="yv:mx-auto yv:max-w-lg yv:bg-background yv:rounded-t-3xl yv:border yv:border-border"
               >
+                {/* A delayed host commit and a declined one look identical. Only
+                    explicit cancellation should discard the pending session. */}
+                {awaitingChapter && (
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    onClick={() => {
+                      close();
+                      chapterButtonRef.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    {t('cancel')}
+                  </Button>
+                )}
                 {recordingError}
                 {controls}
               </div>,
