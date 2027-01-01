@@ -42,16 +42,33 @@ action commits its own authorization handoff. In the enabled flow it returns to
 The Notes handoff must be persisted successfully before this event is sent.
 
 When the Reader sets `authenticationEnabled={false}` (fixed at mount), neither
-dialog is reachable. `resuming` still records a data-exchange grant but goes
-straight to `idle` without replaying the stash, and an unauthorized `TAP_COLOR`
-resolves to `noop`. A denied write (401/403) drops the writes queued behind it and
-skips the refetch. Successful saves and removals in that batch remain visible
-even when a canceled edit targeted the same verse. Only a 403 clears the cached
-grant, because this Reader cannot prompt to restore it after an expired token.
+dialog is reachable. On a data-exchange return, `resuming` records any grant,
+discards the stash and goes straight to `idle`. An unauthorized `TAP_COLOR`
+resolves to `noop`. Removes and queued writes also check the current grant.
+
+After ordinary sign-in, queuing a new authorized edit removes those verses
+from older pending highlights in the same version, book and chapter. This
+prevents another Reader from replaying a stale color during the write.
+
+A version filter refusal or failed catalog lookup does not revoke the Highlights
+grant or cancel other edits. A denied Highlights POST or DELETE (401/403)
+cancels queued writes and skips the refetch. The Reader restores confirmed
+saves and removals from this and earlier batches beneath canceled edits.
+Only a Highlights write that returns 403 clears the cached grant, because
+this Reader cannot prompt to restore it after an expired token.
 
 Changing accounts clears the queue, detaches the previous account’s writer,
 and discards its pending permission request. A tap made while signed out
 can still resume after sign-in.
+Reads and writes capture their authorization before any Bible version lookup.
+A stale grant cannot start a write. The Reader keeps the selection for retry
+and updates the color row when the session or shared grant changes.
+The writer checks the stored account before starting a batch and when it
+finishes, even if the provider has yet to render the new account. A late
+response cannot invalidate the new account's grant or discard its first edit.
+If the original account returns to the same passage before a detached save
+finishes, the Reader refreshes that passage once, provided the grant is still
+valid and the batch had no permission denial.
 
 A fresh tap that needs permission replaces the pending list. If an in-flight
 batch loses permission, only denied verses without a newer queued or pending
@@ -103,6 +120,7 @@ stateDiagram-v2
       [*] --> w_idle
       w_idle --> writing: enabled and queue has work
       writing --> w_idle: batch settled or account changed
+      w_idle --> w_idle: grant lost without prompts / cancel queue
     }
   }
 ```

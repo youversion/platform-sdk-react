@@ -24,7 +24,14 @@ The only local traces of highlight state are:
 - the in-memory optimistic overlay while a write is in flight,
 - the pending highlight during an auth round-trip,
 - an optimistic localStorage cache of the *permission* grant (not highlight
-  data), which the server can invalidate at any time via 401/403.
+  data), which a 401 or 403 normally invalidates.
+
+**Reader exception (YPE-6897).** With `authenticationEnabled={false}`, the
+Reader cannot prompt to restore a grant. A 401 may indicate an expired token,
+so the Reader keeps the grant for a later authenticated attempt. A 403 still
+clears it. Either denial cancels queued edits without prompting or refreshing.
+A hosted consent return records the grant and discards the pending highlights
+so another Reader cannot replay them later.
 
 ### Why
 

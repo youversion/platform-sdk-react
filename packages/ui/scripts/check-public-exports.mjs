@@ -4,10 +4,9 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 
 const uiRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const coreRoot = resolve(uiRoot, '../core');
-const require = createRequire(import.meta.url);
+const require = createRequire(join(uiRoot, 'package.json'));
 
-const coreEsm = await import(pathToFileURL(join(coreRoot, 'dist/index.js')).href);
+const coreEsm = await import('@youversion/platform-core');
 const uiEsm = await import(pathToFileURL(join(uiRoot, 'dist/index.js')).href);
 const uiCjs = require(join(uiRoot, 'dist/index.cjs'));
 

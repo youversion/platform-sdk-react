@@ -62,6 +62,11 @@ Existing grants, host-controlled highlights, Copy, and Share still work. A
 highlight or note left pending by another Reader is never resumed.
 This setting leaves sign-in elsewhere in your app unchanged.
 
+Readers in the same tab share the highlight consent return. If a Reader with
+sign-in disabled handles the return first, it records the grant and discards
+the pending highlights. To resume an edit after consent, direct the return to
+a page where only the initiating Reader mounts.
+
 ```tsx
 <BibleReader.Root authenticationEnabled={false}>
   <BibleReader.Content />

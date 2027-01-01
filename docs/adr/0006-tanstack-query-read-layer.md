@@ -65,7 +65,13 @@ operation's recovery contract. Never insert a write response into a cached list:
 it cannot establish the complete, filtered result. Record exceptions here with
 the reason a fresh read cannot meet the requirement.
 
-The highlights machine calls `refetch` for an exact key. For a verified account,
+The highlights machine calls `refetch` for an exact key. When Reader prompts
+are disabled and a highlight write returns 401 or 403, even a partially
+successful batch skips the refresh to avoid another unauthorized request.
+The Reader retains confirmed results in its chapter overlay until reconciliation
+or reset. See [the Reader exception](./YPE-1034-highlights-server-only.md).
+
+For a verified account,
 `useRefreshAfterNoteMutation` refreshes active chapter Notes and Highlights after
 create, update or delete and marks inactive matches stale. Callers using unverified
 tokens own their refresh. Match the provider configuration and account captured

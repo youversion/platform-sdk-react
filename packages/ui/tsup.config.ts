@@ -57,14 +57,14 @@ export default defineConfig({
   ],
   target: 'es2020',
   // Core stays a runtime dependency so UI and hooks share one copy. The
-  // X-YVP-Sdk stamp lives in published core (core `prepublishOnly`). Inlining
+  // X-YVP-Sdk stamp lives in published hooks (hooks `prepublishOnly`). Inlining
   // all of core duplicated Configuration + zod in the partner graph.
   // Consumers provide these. jsdom is Node-only (optional peer of platform-core);
   // never inline it into the UI browser bundle.
   external: ['react', 'react/jsx-runtime', 'react-dom', 'jsdom', '@youversion/platform-core'],
   dts: false, // types come from `tsc` + API Extractor
-  // Whitespace only. Syntax/identifier minify would change the core stamp
-  // shape if anyone later inlines core, and it is not needed for size-limit.
+  // Whitespace only. Syntax/identifier minify would change the hooks stamp
+  // shape if anyone later inlines hooks, and it is not needed for size-limit.
   esbuildOptions(options) {
     options.minifyWhitespace = true;
     options.minifySyntax = false;

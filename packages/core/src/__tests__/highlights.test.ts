@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { ApiClient } from '../client';
 import { HighlightsClient } from '../highlights';
 import { CreateHighlightEnvelopeSchema } from '../schemas/highlight';
+import { YouVersionPlatformConfiguration as config } from '../YouVersionPlatformConfiguration';
 import { server } from './setup';
 
 const apiHost = process.env.YVP_API_HOST;
@@ -29,6 +30,40 @@ describe('HighlightsClient', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('keeps reads and writes on the initiating account across a Bible version lookup', async () => {
+    const token = vi.spyOn(config, 'accessToken', 'get').mockReturnValue('first');
+    vi.spyOn(config, 'permittedLanguageTags', 'get').mockReturnValue(['en']);
+    const headers: string[] = [];
+    server.use(
+      http.get(`https://${apiHost}/v1/bibles/111`, () => {
+        token.mockReturnValue('second');
+        return HttpResponse.json({ id: 111, language_tag: 'en' });
+      }),
+      http.get(`https://${apiHost}/v1/highlights`, ({ request }) => {
+        headers.push(request.headers.get('authorization') ?? '');
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post(`https://${apiHost}/v1/highlights`, async ({ request }) => {
+        headers.push(request.headers.get('authorization') ?? '');
+        return HttpResponse.json(
+          CreateHighlightEnvelopeSchema.parse(await request.json()).highlight,
+        );
+      }),
+      http.delete(`https://${apiHost}/v1/highlights/MAT.1.2`, ({ request }) => {
+        headers.push(request.headers.get('authorization') ?? '');
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    await Promise.all([
+      highlightsClient.getHighlights({ version_id: 111, passage_id: 'MAT.1' }),
+      highlightsClient.createHighlight({ version_id: 111, passage_id: 'MAT.1.1', color: 'ffec5b' }),
+      highlightsClient.deleteHighlight('MAT.1.2', { version_id: 111 }),
+    ]);
+    expect(config.accessToken).toBe('second');
+    expect(headers).toEqual(['Bearer first', 'Bearer first', 'Bearer first']);
   });
 
   describe('getHighlights', () => {

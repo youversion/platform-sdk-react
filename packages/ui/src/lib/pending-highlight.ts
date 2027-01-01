@@ -186,6 +186,36 @@ export function readPendingHighlights(now: number = Date.now()): PendingHighligh
   return entries;
 }
 
+/**
+ * An authorized edit supersedes an older sign-in intent for the same verses.
+ * Keep the rest of the selection and any work for other passages.
+ */
+export function discardPendingHighlightVerses(
+  scope: Pick<PendingHighlight, 'versionId' | 'book' | 'chapter'>,
+  verses: number[],
+): void {
+  const entries = peekPendingHighlights();
+  if (!entries.length) return;
+  const edited = new Set(verses);
+  let changed = false;
+  for (const entry of entries) {
+    if (
+      entry.versionId !== scope.versionId ||
+      entry.book !== scope.book ||
+      entry.chapter !== scope.chapter
+    )
+      continue;
+    const remaining = entry.verses.filter((verse) => !edited.has(verse));
+    if (remaining.length === entry.verses.length) continue;
+    entry.verses = remaining;
+    changed = true;
+  }
+  if (!changed) return;
+  const pending = entries.filter((entry) => entry.verses.length > 0);
+  if (pending.length) writeEntries(pending);
+  else clearPendingHighlight();
+}
+
 /** Discards all pending entries. Safe to call when there are none. */
 export function clearPendingHighlight(): void {
   removeStorageItem(getSessionStorage(), STORAGE_KEY);
