@@ -104,6 +104,41 @@ describe('highlight auth flow — sign-in dialog (signed out)', () => {
     expect(signIn).not.toHaveBeenCalled();
   });
 
+  it('does not replay an unconfirmed tap after the host signs in with the dialog open', () => {
+    const write = vi
+      .spyOn(HighlightsClient.prototype, 'createHighlight')
+      .mockImplementation(async (data) => data);
+    const reader = renderHook(() => useBibleReaderHighlights(options), { wrapper: Providers });
+    act(() => {
+      reader.result.current.apply('ffec5b', [16]);
+    });
+    expect(reader.result.current.signInDialogOpen).toBe(true);
+
+    signedIn = true;
+    act(() => YouVersionPlatformConfiguration.saveGrantedPermissions(['highlights']));
+    reader.rerender();
+    expect(reader.result.current.signInDialogOpen).toBe(false);
+    expect(readPendingHighlights()).toEqual([]);
+    reader.unmount();
+
+    renderHook(() => useBibleReaderHighlights(options), { wrapper: Providers });
+    expect(write).not.toHaveBeenCalled();
+    expect(readPendingHighlights()).toEqual([]);
+  });
+
+  it('preserves a replacement tap from a second Reader when the first declines sign-in', () => {
+    const first = renderHook(() => useBibleReaderHighlights(options), { wrapper: Providers });
+    const second = renderHook(() => useBibleReaderHighlights(options), { wrapper: Providers });
+    act(() => {
+      first.result.current.apply('ffec5b', [16]);
+      second.result.current.apply('b4ffc1', [16]);
+    });
+    act(() => first.result.current.cancelSignInDialog());
+    expect(readPendingHighlights()).toMatchObject([{ color: 'b4ffc1', verses: [16] }]);
+    act(() => second.result.current.cancelSignInDialog());
+    expect(readPendingHighlights()).toEqual([]);
+  });
+
   it('declining the sign-in dialog discards the pending highlight and does not sign in', () => {
     const signIn = vi.spyOn(YouVersionAPIUsers, 'signIn').mockResolvedValue(undefined);
 

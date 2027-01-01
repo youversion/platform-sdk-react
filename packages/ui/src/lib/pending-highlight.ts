@@ -18,6 +18,8 @@
 import { getSessionStorage, removeStorageItem, setStorageItem } from '@youversion/platform-core';
 
 export type PendingHighlight = {
+  /** Identifies the Reader that can dismiss this unconfirmed sign-in tap. */
+  signInReaderId?: string;
   /** Only taps made while signed out can be claimed by the next sign-in. */
   userId: string | null;
   /** Verse numbers to highlight. */
@@ -73,7 +75,7 @@ function parsePendingHighlight(item: JsonObject): PendingHighlight | undefined {
   if (!Array.isArray(verses) || !verses.every(isFiniteNumber)) return undefined;
   if (!isText(color) || !isText(book) || !isText(chapter)) return undefined;
   if (!isFiniteNumber(versionId) || !isFiniteNumber(timestamp)) return undefined;
-  return {
+  const pending: PendingHighlight = {
     userId,
     verses,
     color,
@@ -82,6 +84,8 @@ function parsePendingHighlight(item: JsonObject): PendingHighlight | undefined {
     chapter,
     timestamp,
   };
+  if (isText(item.signInReaderId)) pending.signInReaderId = item.signInReaderId;
+  return pending;
 }
 
 function parsePendingHighlightList(raw: string): PendingHighlight[] | undefined {
@@ -238,13 +242,27 @@ export function claimPendingHighlights(userId: string): void {
   if (entries.every((entry) => entry.userId === userId)) return;
   const eligible = entries.filter((entry) => canResumeHighlight(entry, userId));
   if (eligible.length === 0) clearPendingHighlight();
-  else writeEntries(eligible.map((entry) => ({ ...entry, userId })));
+  else {
+    for (const entry of eligible) {
+      entry.userId = userId;
+      delete entry.signInReaderId;
+    }
+    writeEntries(eligible);
+  }
 }
 
 /** A Reader closing its prompt must leave the other Reader's pending edits alone. */
 export function discardPendingHighlightsFor(userId: string | null): void {
+  discardMatchingHighlights((entry) => entry.userId === userId);
+}
+
+export function discardPendingSignInTap(readerId: string): void {
+  discardMatchingHighlights((entry) => entry.signInReaderId === readerId);
+}
+
+function discardMatchingHighlights(matches: (entry: PendingHighlight) => boolean): void {
   const entries = peekPendingHighlights();
-  const remaining = entries.filter((entry) => entry.userId !== userId);
+  const remaining = entries.filter((entry) => !matches(entry));
   if (remaining.length === entries.length) return;
   if (remaining.length === 0) clearPendingHighlight();
   else writeEntries(remaining);

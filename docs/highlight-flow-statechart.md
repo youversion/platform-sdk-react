@@ -118,7 +118,7 @@ stateDiagram-v2
       idle --> permissionDialog: TAP_COLOR no permission / stash pending
 
       signInDialog --> idle: CONFIRM_SIGN_IN / start sign-in redirect
-      signInDialog --> idle: DECLINE_SIGN_IN / clear pending, keep selection
+      signInDialog --> idle: DECLINE_SIGN_IN or host sign-in / discard this Reader's unconfirmed tap
 
       permissionDialog --> idle: CONFIRM_PERMISSION / start data-exchange
       permissionDialog --> idle: CANCEL_PERMISSION / clear pending, keep selection

@@ -50,6 +50,7 @@ import {
   clearPendingHighlight,
   discardPendingHighlightsFor,
   discardPendingHighlightVerses,
+  discardPendingSignInTap,
   peekPendingHighlights,
   readPendingHighlights,
   stashPendingHighlight,
@@ -563,10 +564,10 @@ export const bibleReaderHighlightsMachine = setup({
      * redirect round-trip / resumes after the grant, and report the `flow`
      * outcome so the caller keeps the verse selection.
      */
-    stashPendingTap: enqueueActions(({ enqueue, context, event }) => {
+    stashPendingTap: enqueueActions(({ enqueue, context, event, self }) => {
       if (event.type !== 'TAP_COLOR') return;
       if (!isPaletteHighlightColor(event.color)) return;
-      stashPendingHighlight({
+      const tap: PendingHighlight = {
         userId: context.userId,
         verses: event.verses,
         color: event.color.toLowerCase(),
@@ -574,7 +575,9 @@ export const bibleReaderHighlightsMachine = setup({
         book: context.scope.book,
         chapter: context.scope.chapter,
         timestamp: Date.now(),
-      });
+      };
+      if (!context.isAuthenticated) tap.signInReaderId = self.sessionId;
+      stashPendingHighlight(tap);
       enqueue.assign({ lastTapOutcome: () => 'flow' as const });
     }),
 
@@ -761,14 +764,14 @@ export const bibleReaderHighlightsMachine = setup({
     }),
 
     // ── Dialog side effects (fire-and-forget redirects, matching the hook) ──
-    startSignIn: ({ context }) => {
+    startSignIn: ({ context, self }) => {
       void context.services.current.startSignInForHighlights().then(
         () => {
           context.services.current.onAuthRedirectStarted?.();
         },
         (error) => {
           console.error('[YouVersion SDK] Failed to start sign-in for highlights', error);
-          discardPendingHighlightsFor(context.userId);
+          discardPendingSignInTap(self.sessionId);
           context.services.current.onAuthRedirectFailed?.();
         },
       );
@@ -785,7 +788,8 @@ export const bibleReaderHighlightsMachine = setup({
         },
       );
     },
-    discardPromptEdits: ({ context }) => discardPendingHighlightsFor(context.userId),
+    discardSignInTap: ({ self }) => discardPendingSignInTap(self.sessionId),
+    discardPermissionEdits: ({ context }) => discardPendingHighlightsFor(context.userId),
     clearPending: () => clearPendingHighlight(),
   },
 }).createMachine({
@@ -880,16 +884,22 @@ export const bibleReaderHighlightsMachine = setup({
             },
             idle: {},
             signInDialog: {
+              // Signing in elsewhere does not confirm this Reader's pending tap.
+              always: {
+                guard: ({ context }) => context.isAuthenticated,
+                target: 'idle',
+                actions: 'discardSignInTap',
+              },
               on: {
                 CONFIRM_SIGN_IN: { target: 'idle', actions: 'startSignIn' },
-                DECLINE_SIGN_IN: { target: 'idle', actions: 'discardPromptEdits' },
+                DECLINE_SIGN_IN: { target: 'idle', actions: 'discardSignInTap' },
               },
             },
             permissionDialog: {
               on: {
                 CLOSE_ACCOUNT_PROMPT: { target: 'idle' },
                 CONFIRM_PERMISSION: { target: 'idle', actions: 'startDataExchange' },
-                CANCEL_PERMISSION: { target: 'idle', actions: 'discardPromptEdits' },
+                CANCEL_PERMISSION: { target: 'idle', actions: 'discardPermissionEdits' },
               },
             },
           },
