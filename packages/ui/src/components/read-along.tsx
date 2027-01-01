@@ -2,7 +2,13 @@ import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useBibleReaderContext } from './bible-reader-context';
 
-export function ReadAlong({ verses }: { verses?: number[] }): React.ReactNode {
+export function ReadAlong({
+  verses,
+  follow,
+}: {
+  verses?: number[];
+  follow: boolean;
+}): React.ReactNode {
   const { passageHost } = useBibleReaderContext();
   const marker = useRef<HTMLSpanElement>(null);
 
@@ -21,7 +27,7 @@ export function ReadAlong({ verses }: { verses?: number[] }): React.ReactNode {
     if (!scrollport || !passageHost || !bar || !verses) return;
     // Measure in passage coordinates. Scrolling the text moves the marker with it
     // and never schedules another reveal.
-    const measure = () => {
+    const measure = (reveal: boolean) => {
       const fragments = verses.flatMap((verse) =>
         Array.from(passageHost.querySelectorAll(`.yv-v[v="${verse}"]`)),
       );
@@ -38,17 +44,18 @@ export function ReadAlong({ verses }: { verses?: number[] }): React.ReactNode {
       bar.hidden = false;
       bar.style.transform = `translateY(${offset}px)`;
       bar.style.height = bottom - top + 'px';
+      if (!reveal) return;
       const viewport = scrollport.getBoundingClientRect();
       if (top < viewport.top || bottom > viewport.bottom) {
         scrollport.scrollTop += top - viewport.top;
       }
     };
-    measure();
-    const observer = new ResizeObserver(measure);
+    measure(follow);
+    const observer = new ResizeObserver(() => measure(false));
     observer.observe(passageHost);
     observer.observe(scrollport);
     return () => observer.disconnect();
-  }, [passageHost, verses]);
+  }, [passageHost, verses, follow]);
   return passageHost && verses
     ? createPortal(
         <span

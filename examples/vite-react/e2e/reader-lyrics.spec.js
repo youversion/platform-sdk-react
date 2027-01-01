@@ -14,6 +14,7 @@ async function openReader(
     unplayableRecordingId,
     booksReady,
     longVerse,
+    copyright,
     scripture,
     mode,
   } = {},
@@ -65,7 +66,7 @@ async function openReader(
         data: ['Listener', 'Alternate', 'Untimed'].map((id) =>
           catalogRow(id, {
             has_timings: id !== 'Untimed',
-            copyright: 'Complete attribution for ' + id,
+            copyright: copyright ?? 'Complete attribution for ' + id,
             bible_ids: [3034],
           }),
         ),
@@ -654,6 +655,7 @@ test('reads along without capturing chapter scroll or restarting on expand', asy
   await expect(dialog).toBeHidden();
   await button(en['audio.expandControls']).click();
   await expect(dialog).toBeVisible();
+  await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBeGreaterThan(300);
   expect(await media.evaluate((el) => el.currentTime)).toBeCloseTo(0.64, 1);
 });
 
@@ -818,4 +820,113 @@ test('keeps the marker in the right margin across indented RTL verses with reduc
   await expect.poll(async () => (await bar.boundingBox()).y).toBeGreaterThan(first.y);
   expect((await bar.boundingBox()).x).toBe(first.x);
   await expect(bar).toHaveCSS('transition-duration', '0s');
+});
+
+for (const label of [en.settingsAriaLabel, 'Search the Bible']) {
+  test(`keeps ${label} anchored while audio loads and returns focus to More`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const ready = Promise.withResolvers();
+    const button = await openReader(page, {
+      mode: 'lyrics',
+      recordingReady: { Listener: ready.promise, Alternate: ready.promise, Untimed: ready.promise },
+    });
+    await button(label).click();
+    ready.resolve();
+    await expect(button(en['audio.play'])).toBeEnabled();
+    await expect(button(label)).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(button(en.moreMenuAriaLabel)).toBeFocused();
+  });
+}
+
+test('keeps the bottom toolbar between drawer and footer and scrolls inside a sized block', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const button = await openReader(page, { mode: 'drawer', longVerse: 'First '.repeat(400) });
+  await expect(button(en['audio.play'])).toBeEnabled();
+  const main = page.locator('main main');
+  // Exercise host CSS compositions with the same loaded Reader and catalog.
+  await main.evaluate((content) => {
+    const toolbar = content.previousElementSibling;
+    content.after(toolbar);
+    const footer = document.createElement('footer');
+    footer.textContent = 'Footer';
+    toolbar.after(footer);
+    const wrapper = document.createElement('div');
+    wrapper.style.height = '160px';
+    content.before(wrapper);
+    wrapper.append(content);
+  });
+  expect((await main.boundingBox()).height).toBe(160);
+  expect(await main.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await main.evaluate((el) => el.parentElement.replaceWith(el));
+  const toolbar = page.locator('[data-yv-audio-toolbar]');
+  const footer = page.locator('main footer');
+  await expect(button(en.moreMenuAriaLabel)).toBeVisible();
+  expect((await toolbar.boundingBox()).y).toBeLessThan((await footer.boundingBox()).y);
+  await button(en['audio.play']).click();
+  const drawer = page.getByRole('group', { name: 'JHN 1' });
+  await expect(drawer).toBeVisible();
+  expect((await drawer.boundingBox()).y).toBeLessThan((await toolbar.boundingBox()).y);
+  expect((await toolbar.boundingBox()).y).toBeLessThan((await footer.boundingBox()).y);
+});
+
+test('scrolls long drawer attribution and follows a searched verse in a new chapter', async ({
+  page,
+}) => {
+  const { dialog, button, media } = await openPlayback(page, {
+    mode: 'drawer',
+    copyright: 'Attribution '.repeat(800),
+    longVerse: 'First '.repeat(400),
+  });
+  await button(en['audio.pause']).click();
+  await dialog.getByRole('button', { name: /Attribution/ }).click();
+  const attribution = page.getByRole('dialog', { name: 'Listener' });
+  await attribution.hover();
+  await page.mouse.wheel(0, 350);
+  await expect.poll(() => attribution.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await page.route('**/v1/search-verses**', (route) =>
+    route.fulfill({
+      json: {
+        verses: [{ reference: 'JHN.2.4' }],
+        did_you_mean: [],
+        search_instead_for: null,
+        next_page_token: null,
+      },
+    }),
+  );
+  await button('Search the Bible').click();
+  const query = page.getByRole('textbox', { name: 'Search the Bible' });
+  await query.fill('love');
+  await query.press('Enter');
+  await page.getByRole('button', { name: /JHN[. ]2[.:]4/i }).click();
+  await expect(page.getByRole('slider')).toHaveValue('8');
+  await expect(media).toHaveJSProperty('paused', true);
+  await button(en['audio.play']).click();
+  expect(await playbackPosition(media, '#ListenerJHN.2')).toBeGreaterThanOrEqual(8);
+  await expect(page.locator('main main .yv-v[v="4"]').first()).toBeInViewport();
+});
+
+test('restores focus only when the ending drawer owns it', async ({ page }) => {
+  const { button, media } = await openPlayback(page, {
+    mode: 'drawer',
+    missingAudioPassageId: 'JHN.2',
+  });
+  const picker = button(en.changeBibleBookAndChapterAriaLabel);
+  const settings = button(en.settingsAriaLabel);
+  for (const target of [settings, button(en['audio.pause'])]) {
+    if (target !== settings) {
+      await button(en.previousChapterAriaLabel).click();
+      await button(en['audio.play']).click();
+      await expect(media).toHaveJSProperty('paused', false);
+    }
+    await target.focus();
+    await media.evaluate((el) => {
+      el.currentTime = 11.9;
+    });
+    await expect(media).toHaveCount(0);
+    await expect(target === settings ? settings : picker).toBeFocused();
+  }
 });

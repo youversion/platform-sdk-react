@@ -61,11 +61,16 @@ type PassageText =
  * Zero required props. Optional open control is for a host-owned trigger.
  * Fresh session on open comes from unmounting popover content on close.
  */
-export function BibleReaderSearch({
+export function BibleReaderSearch(props: BibleReaderSearchProps): ReactElement {
+  return <ReaderSearch {...props} />;
+}
+
+export function ReaderSearch({
   open: openProp,
   defaultOpen,
   onOpenChange,
-}: BibleReaderSearchProps): ReactElement {
+  onCloseAutoFocus,
+}: BibleReaderSearchProps & { onCloseAutoFocus?: (event: Event) => void }): ReactElement {
   const { t } = useTranslation(undefined, { i18n });
   const { background, onSearchPress, versionId, book, chapter } = useBibleReaderContext();
   const history = useRecentSearches();
@@ -115,6 +120,7 @@ export function BibleReaderSearch({
         className="yv:flex yv:h-[min(32rem,var(--radix-popover-content-available-height))] yv:max-h-[calc(100dvh-2rem)] yv:w-sm yv:flex-col yv:gap-0 yv:p-4"
         onCloseAutoFocus={(event) => {
           if (navigating.current) event.preventDefault();
+          else onCloseAutoFocus?.(event);
           navigating.current = false;
         }}
         onOpenAutoFocus={(event) => {

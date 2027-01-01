@@ -3,7 +3,15 @@
 import { createPortal } from 'react-dom';
 import { ReadAlong } from './read-along';
 import { AudioProgressRing } from './audio-progress-ring';
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { getAdjacentChapter, getHttpStatus } from '@youversion/platform-core';
 import {
@@ -36,10 +44,12 @@ type ChapterRequest = {
 };
 
 export function ReaderAudio({
+  chapterRequest,
   audioMode,
   audioBibleSelection,
   chapterButtonRef,
 }: {
+  chapterRequest?: React.Ref<(book: string, chapter: string) => void>;
   audioMode?: 'lyrics' | 'drawer';
   audioBibleSelection?: AudioBibleSelection;
   chapterButtonRef: React.RefObject<HTMLButtonElement | null>;
@@ -54,6 +64,13 @@ export function ReaderAudio({
   // A controlled host can commit book and chapter separately. Look up the
   // requested chapter, but wait for both fields before playing or closing.
   const [pendingChapter, setPendingChapter] = useState<ChapterRequest>();
+  const requestChapter = useCallback(
+    (targetBook: string, targetChapter: string) => {
+      if (hasSession) setPendingChapter({ book, chapter, targetBook, targetChapter });
+    },
+    [book, chapter, hasSession],
+  );
+  useImperativeHandle(chapterRequest, () => requestChapter, [requestChapter]);
   const chapterReference = `${book}.${chapter}`;
   if (pendingChapter) {
     const { targetBook, targetChapter } = pendingChapter;
@@ -127,6 +144,16 @@ export function ReaderAudio({
   const available = loading || (hasSession && retryRecordingLoad) ? lastAvailable : !!data;
   if (available !== lastAvailable) setLastAvailable(available);
   const drawer = audioMode === 'drawer';
+  // React focus events include the portaled controls. Loading the next chapter
+  // can disable the focused control before we know that playback has ended.
+  const drawerHadFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (hasSession || !drawerHadFocus.current) return;
+    drawerHadFocus.current = false;
+    const play = playButtonRef.current;
+    if (!play || play.ownerDocument.activeElement !== play.ownerDocument.body) return;
+    (play.disabled ? chapterButtonRef.current : play)?.focus({ preventScroll: true });
+  }, [hasSession, chapterButtonRef]);
   const player = hasSession && (
     <ReaderPlayer
       awaitingChapter={!!pendingChapter}
@@ -137,7 +164,7 @@ export function ReaderAudio({
       clip={data?.activeRecording}
       retryRecordingLoad={retryRecordingLoad}
       availableRecordings={data?.availableRecordings ?? []}
-      onChapterRequest={setPendingChapter}
+      onChapterRequest={requestChapter}
       onRecordingKeyChange={setPreferredRecordingKey}
       onRecordingUnavailable={handleRecordingUnavailable}
       close={() => setHasSession(false)}
@@ -149,6 +176,13 @@ export function ReaderAudio({
         data-yv-audio={available ? 'available' : 'hidden'}
         aria-hidden={!available}
         inert={!available}
+        onFocusCapture={() => {
+          drawerHadFocus.current = drawer && hasSession;
+        }}
+        onBlurCapture={(event) => {
+          if (event.relatedTarget || !event.target.matches(':disabled'))
+            drawerHadFocus.current = false;
+        }}
       >
         {drawer && hasSession ? (
           player
@@ -215,7 +249,7 @@ function ReaderPlayer({
   clip?: AudioBibleRecording;
   availableRecordings: AudioBibleRecording[];
   retryRecordingLoad?: () => void;
-  onChapterRequest: (request: ChapterRequest) => void;
+  onChapterRequest: (book: string, chapter: string) => void;
   onRecordingKeyChange: (recordingKey: string) => void;
   onRecordingUnavailable: (recordingKey: string) => void;
   close: () => void;
@@ -225,8 +259,17 @@ function ReaderPlayer({
   useLayoutEffect(() => {
     drawerButtonRef?.current?.focus({ preventScroll: true });
   }, [drawerButtonRef]);
-  const { drawerHost, book, chapter, booksData, booksLoading, versionId, setBook, setChapter } =
-    useBibleReaderContext();
+  const {
+    drawerHost,
+    book,
+    chapter,
+    booksData,
+    booksLoading,
+    versionId,
+    setBook,
+    setChapter,
+    verseFocus,
+  } = useBibleReaderContext();
   const { version } = useVersion(versionId, { reuseActiveData: true });
   type PlaybackIntent = { shouldPlay: boolean } | { completedPassageId: string };
   const [playbackIntent, setPlaybackIntent] = useState<PlaybackIntent>({ shouldPlay: true });
@@ -264,16 +307,11 @@ function ReaderPlayer({
   }, [passageId, isWholeChapter, booksLoading, booksData, book, chapter]);
   const navigateToChapter = useCallback(
     (targetChapter: NonNullable<typeof nextChapter>) => {
-      onChapterRequest({
-        book,
-        chapter,
-        targetBook: targetChapter.bookId,
-        targetChapter: targetChapter.chapterId,
-      });
+      onChapterRequest(targetChapter.bookId, targetChapter.chapterId);
       setBook(targetChapter.bookId);
       setChapter(targetChapter.chapterId);
     },
-    [book, chapter, onChapterRequest, setBook, setChapter],
+    [onChapterRequest, setBook, setChapter],
   );
   // The source can change through the picker, host selection or media fallback.
   // Keep the offset for a refreshed source and the displayed verse for a new narrator.
@@ -396,6 +434,23 @@ function ReaderPlayer({
     if (playbackSessionRef.current)
       setPlaybackPositionSeconds(playbackSessionRef.current.seek(positionSeconds));
   }, []);
+  // Search displays the full chapter. Seek once per request, including repeat
+  // searches in the same chapter. Without a cue, leave the viewport at the result.
+  const jump =
+    drawerButtonRef &&
+    verseFocus?.showsFullChapter &&
+    verseFocus.scrollsToVerse &&
+    verseFocus.verses.length > 0 &&
+    passageId === book + '.' + chapter
+      ? verseFocus
+      : null;
+  const jumpCue = jump && cues.find((cue) => cue.verses.includes(jump.verses[0]!));
+  const handledJump = useRef<typeof jump>(null);
+  useLayoutEffect(() => {
+    if (!jump || !jumpCue || handledJump.current === jump) return;
+    handledJump.current = jump;
+    seekToSeconds(jumpCue.start);
+  }, [jump, jumpCue, seekToSeconds]);
   useLayoutEffect(() => {
     if (clip)
       resumeAnchor.current = {
@@ -537,7 +592,7 @@ function ReaderPlayer({
               </div>,
               drawerHost,
             )}
-          <ReadAlong verses={activeVerseNumbers} />
+          <ReadAlong verses={activeVerseNumbers} follow={!jump || !!jumpCue} />
         </>
       ) : (
         <>

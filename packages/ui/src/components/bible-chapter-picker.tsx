@@ -100,12 +100,14 @@ export type RootProps = {
 
 export type BibleChapterPickerRootProps = RootProps;
 
-type RootImplementationProps = RootProps & {
+type PickerProps = RootProps & Pick<BibleChapterPickerContentProps, 'onSelect'>;
+type RootImplementationProps = PickerProps & {
   initialDefaultBook: BibleBook['id'];
   initialDefaultChapter: string;
 };
 
 function RootImplementation({
+  onSelect,
   book: controlledBook,
   initialDefaultBook,
   onBookChange,
@@ -299,7 +301,7 @@ function RootImplementation({
             schedulePanelFocus(panel);
           }}
         >
-          <Content onRequestClose={() => setIsPopoverOpen(false)} />
+          <Content onSelect={onSelect} onRequestClose={() => setIsPopoverOpen(false)} />
         </PopoverContent>
       </BibleChapterPickerContext.Provider>
     </Popover>
@@ -307,6 +309,10 @@ function RootImplementation({
 }
 
 function Root(props: RootProps) {
+  return <ChapterPickerRoot {...props} />;
+}
+
+export function ChapterPickerRoot(props: PickerProps): ReactNode {
   const initialDefaults = useRef({
     book: props.defaultBook ?? '',
     chapter: props.defaultChapter ?? '',

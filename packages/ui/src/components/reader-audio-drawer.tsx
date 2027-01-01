@@ -494,6 +494,7 @@ export const AudioDrawer = memo(function AudioDrawer({
       )}
       <Dialog open={isAttributionOpen} onOpenChange={setIsAttributionOpen}>
         <DialogContent
+          scrollable
           theme={background}
           onOpenAutoFocus={(event) => {
             event.preventDefault();

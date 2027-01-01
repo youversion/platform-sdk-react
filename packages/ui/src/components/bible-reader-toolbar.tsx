@@ -16,9 +16,9 @@ import type { FontFamily } from '@/lib/verse-html-utils';
 import { ReuseShadowBoundary } from '@/lib/shadow-isolation';
 import { useBibleReaderContext } from './bible-reader-context';
 import { READER_SIGN_IN_SCOPES } from './bible-reader-auth';
-import { BibleChapterPicker } from './bible-chapter-picker';
+import { BibleChapterPicker, ChapterPickerRoot } from './bible-chapter-picker';
 import { BibleVersionPicker } from './bible-version-picker';
-import { BibleReaderSearch } from './bible-reader-search';
+import { BibleReaderSearch, ReaderSearch } from './bible-reader-search';
 import { BibleThemeSettingsContent } from './bible-theme-settings';
 import { ChevronBackwardIcon } from './icons/chevron-backward';
 import { ChevronForwardIcon } from './icons/chevron-forward';
@@ -242,6 +242,27 @@ export function Toolbar({
   const canNavigatePrevious = !booksLoading && prevResult !== null;
   const canNavigateNext = !booksLoading && nextResult !== null;
   const chapterButtonRef = useRef<HTMLButtonElement>(null);
+  const chapterRequest = useRef<((book: string, chapter: string) => void) | null>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  function restoreOverflowFocus(event: Event) {
+    const more = moreButton.current;
+    if (
+      !more?.getClientRects().length ||
+      more.getAttribute('aria-expanded') === 'true' ||
+      event.defaultPrevented
+    )
+      return;
+    const root = more.getRootNode();
+    // An outside click may already have moved focus to a different control.
+    if (
+      'activeElement' in root &&
+      root.activeElement &&
+      root.activeElement !== more.ownerDocument.body
+    )
+      return;
+    event.preventDefault();
+    more.focus({ preventScroll: true });
+  }
   const settings = onOpenBibleThemeSettings ? (
     <Button
       size="sm"
@@ -261,6 +282,7 @@ export function Toolbar({
 
       <PopoverContent
         sideOffset={16}
+        onCloseAutoFocus={restoreOverflowFocus}
         heading={t('readerSettingsHeading')}
         theme={background}
         closeButtonClassName="yv:focus-visible:ring-inset yv:focus-visible:ring-ring"
@@ -309,7 +331,8 @@ export function Toolbar({
         {yvContext?.authEnabled && <UserMenu />}
 
         <ReuseShadowBoundary>
-          <BibleChapterPicker.Root
+          <ChapterPickerRoot
+            onSelect={({ book, chapter }) => chapterRequest.current?.(book, chapter)}
             book={book}
             chapter={chapter}
             onBookChange={setBook}
@@ -333,6 +356,7 @@ export function Toolbar({
                     onClick={(e) => {
                       e.stopPropagation();
                       if (prevResult) {
+                        chapterRequest.current?.(prevResult.bookId, prevResult.chapterId);
                         setBook(prevResult.bookId);
                         setChapter(prevResult.chapterId);
                       }
@@ -367,6 +391,7 @@ export function Toolbar({
                     onClick={(e) => {
                       e.stopPropagation();
                       if (nextResult) {
+                        chapterRequest.current?.(nextResult.bookId, nextResult.chapterId);
                         setBook(nextResult.bookId);
                         setChapter(nextResult.chapterId);
                       }
@@ -382,7 +407,7 @@ export function Toolbar({
                 </div>
               )}
             </BibleChapterPicker.Trigger>
-          </BibleChapterPicker.Root>
+          </ChapterPickerRoot>
         </ReuseShadowBoundary>
 
         <ReuseShadowBoundary>
@@ -430,6 +455,7 @@ export function Toolbar({
         {audio && (
           <Suspense fallback={null}>
             <ReaderAudio
+              chapterRequest={chapterRequest}
               audioMode={audioMode}
               chapterButtonRef={chapterButtonRef}
               audioBibleSelection={audioBibleSelection}
@@ -439,7 +465,7 @@ export function Toolbar({
         {showSearch &&
           (audio ? (
             <div data-yv-search="">
-              <BibleReaderSearch />
+              <ReaderSearch onCloseAutoFocus={restoreOverflowFocus} />
             </div>
           ) : (
             <BibleReaderSearch />
@@ -448,7 +474,12 @@ export function Toolbar({
           <div data-yv-overflow="">
             <Popover>
               <PopoverTrigger asChild>
-                <Button size="icon" variant="secondary" aria-label={t('moreMenuAriaLabel')}>
+                <Button
+                  ref={moreButton}
+                  size="icon"
+                  variant="secondary"
+                  aria-label={t('moreMenuAriaLabel')}
+                >
                   <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
                     {[5, 12, 19].map((cx) => (
                       <circle key={cx} cx={cx} cy="12" r="2" />

@@ -505,6 +505,7 @@ function Root({
           {/* Keep child state when a host switches between one child and an array beside the drawer. */}
           <Fragment key="reader-content">{children}</Fragment>
           <div
+            data-yv-drawer-host=""
             ref={setDrawerHost}
             className="yv:shrink-0 yv:max-h-[min(75%,100%_-_8rem)] yv:overflow-auto yv:overscroll-contain yv:empty:hidden"
           />
@@ -1236,7 +1237,7 @@ function Content() {
     <main
       data-yv-reader-content=""
       ref={scrollContainerRef}
-      className="yv:*:max-w-lg yv:flex yv:flex-col yv:items-center yv:gap-6 yv:overflow-y-auto yv:px-6 yv:max-sm:px-4 yv:py-12 yv:short:py-2 yv:min-h-0 yv:flex-1"
+      className="yv:*:max-w-lg yv:flex yv:flex-col yv:items-center yv:gap-6 yv:overflow-y-auto yv:px-6 yv:max-sm:px-4 yv:py-12 yv:short:py-2 yv:h-full yv:min-h-0 yv:flex-1"
       onPointerDownCapture={(event) => {
         let activeElement = event.currentTarget.ownerDocument.activeElement;
         while (activeElement?.shadowRoot?.activeElement) {
