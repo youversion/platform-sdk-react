@@ -46,9 +46,11 @@ dialog is reachable. On a data-exchange return, `resuming` records any grant,
 discards the stash and goes straight to `idle`. An unauthorized `TAP_COLOR`
 resolves to `noop`. Removes and queued writes also check the current grant.
 
-After ordinary sign-in, queuing a new authorized edit removes those verses
-from older pending highlights in the same version, book and chapter. This
-prevents another Reader from replaying a stale color during the write.
+Queuing an authorized color change removes the edited verses from older
+pending highlights in the same version, book and chapter. If permission
+returns in the same tab and the new write is denied, the Reader retries
+the latest color after consent. With prompts disabled, removals also
+supersede pending highlights.
 
 A version filter refusal or failed catalog lookup does not revoke the Highlights
 grant or cancel other edits. A denied Highlights POST or DELETE (401/403)

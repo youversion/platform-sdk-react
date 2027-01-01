@@ -345,6 +345,47 @@ describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
 });
 
 describe('bibleReaderHighlightsMachine — pending stash on lost permission', () => {
+  it('retries the latest color when permission returns in the same tab and fails again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(vi.fn());
+    const createHighlight = vi
+      .fn()
+      .mockRejectedValueOnce(httpError(403))
+      .mockRejectedValueOnce(httpError(401))
+      .mockResolvedValue(undefined);
+    let granted = true;
+    const { ref, refetch } = makeServices({
+      createHighlight,
+      hasHighlightsPermission: () => granted,
+      invalidateHighlightsPermission: () => {
+        granted = false;
+      },
+    });
+    const actor = startMachine(ref);
+    actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [1, 2] });
+    await vi.waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
+    expect(peekPendingHighlights()).toMatchObject([{ verses: [1, 2], color: 'ffec5b' }]);
+
+    granted = true;
+    actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [2] });
+    await vi.waitFor(() => expect(refetch).toHaveBeenCalledTimes(2));
+    expect(peekPendingHighlights()).toMatchObject([
+      { verses: [1], color: 'ffec5b' },
+      { verses: [2], color: 'b4ffc1' },
+    ]);
+    expect(actor.getSnapshot().matches({ flow: { enabled: 'permissionDialog' } })).toBe(true);
+    actor.stop();
+
+    granted = true;
+    const resumed = startMachine(ref);
+    await vi.waitFor(() => expect(refetch).toHaveBeenCalledTimes(4));
+    expect(createHighlight).toHaveBeenLastCalledWith({
+      version_id: 111,
+      passage_id: 'JHN.3.2',
+      color: 'b4ffc1',
+    });
+    resumed.stop();
+  });
+
   it('resumes the newer saved color when an older request loses permission after navigation', async () => {
     const pending = deferred();
     const createHighlight = vi

@@ -643,7 +643,8 @@ export const bibleReaderHighlightsMachine = setup({
     // Retire the older intent when the user edits, before a remount can
     // replay it or a late settlement can discard a newer Reader's intent.
     supersedePendingEdit: ({ context, event }) => {
-      if (event.type === 'ENQUEUE' && !context.authenticationEnabled) {
+      if (event.type !== 'ENQUEUE') return;
+      if (event.op.kind === 'apply' || !context.authenticationEnabled) {
         discardPendingHighlightVerses(event.op.scope, event.op.verses);
       }
     },
