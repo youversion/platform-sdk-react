@@ -19,7 +19,7 @@
  *                  pending highlight + auth + permission.
  *       idle · signInDialog · permissionDialog · awaitingAuth
  *     writer region (serialized optimistic writes)
- *       idle ─(queue has work)─▶ writing ─(actor done)─▶ idle
+ *       idle ─(queue ready and account free)─▶ writing ─(actor done)─▶ idle
  *
  * External inputs (fetched highlights, auth flags, scope) are delivered as
  * events by the adapter; the machine never reaches into React.
@@ -94,6 +94,7 @@ type WriteInput = {
   services: HighlightServicesRef;
   op: WriteOp;
   onDetachedSave: () => void;
+  onFinished: () => void;
 };
 
 type WriteResult = {
@@ -162,6 +163,8 @@ type HighlightsContext = {
   reconcile: Map<number, ReconcileEntry>;
   writeIntent: Map<number, WriteIntentToken>;
   queue: WriteOp[];
+  /** A detached request still owns its account's place in write order. */
+  writingAccounts: ReadonlySet<string | null>;
   dataExchangeConsumed: boolean;
   /** Set by the TAP_COLOR handlers so the adapter can read the synchronous outcome. */
   lastTapOutcome: TapOutcome;
@@ -185,6 +188,7 @@ export type HighlightsEvent =
   | { type: 'CANCEL_PERMISSION' }
   | { type: 'DISCARD_AUTHORIZATION' }
   | { type: 'ENQUEUE'; op: WriteOp }
+  | { type: 'WRITE_FINISHED'; owner: string | null }
   | { type: 'DETACHED_WRITE_SAVED'; owner: string | null; scope: HighlightScope }
   | { type: 'PERMISSION_LOST' };
 
@@ -313,7 +317,7 @@ export function selectHighlightedVerses(
  * actor always RESOLVES with a per-sub-write settlement — a batch can partially
  * succeed and the two halves need opposite treatment in `settleWrite`.
  */
-const processWrite = fromPromise<WriteResult, WriteInput>(async ({ input, signal }) => {
+async function writeBatch(input: WriteInput, signal: AbortSignal): Promise<WriteResult> {
   const svc = input.services.current;
   const { op } = input;
   const failures: BibleReaderHighlightError[] = [];
@@ -383,7 +387,11 @@ const processWrite = fromPromise<WriteResult, WriteInput>(async ({ input, signal
     input.onDetachedSave();
   }
   return { op, failures, failedVerses, succeededVerses };
-});
+}
+
+const processWrite = fromPromise<WriteResult, WriteInput>(({ input, signal }) =>
+  writeBatch(input, signal).finally(input.onFinished),
+);
 
 // ── Machine ───────────────────────────────────────────────────────────────────
 
@@ -410,7 +418,8 @@ export const bibleReaderHighlightsMachine = setup({
       context.queue.length > 0 &&
       !context.authenticationEnabled &&
       !context.services.current.hasHighlightsPermission(),
-    queueHasWork: ({ context }) => context.queue.length > 0,
+    queueCanStart: ({ context }) =>
+      context.queue.length > 0 && !context.writingAccounts.has(context.userId),
     signedOut: ({ context }) => !context.isAuthenticated,
     authenticationDisabled: ({ context }) => !context.authenticationEnabled,
 
@@ -796,12 +805,22 @@ export const bibleReaderHighlightsMachine = setup({
     reconcile: new Map(),
     writeIntent: new Map(),
     queue: [],
+    writingAccounts: new Set<string | null>(),
     dataExchangeConsumed: false,
     lastTapOutcome: 'noop',
   }),
-  // These three inputs update context regardless of the active state; state
+  // These events update context regardless of the active state; state
   // moves are driven by `always` guards that read the freshly-assigned context.
   on: {
+    // Release the account even if the writer was detached or the Reader disabled.
+    // Only the invoking actor's onDone/onError may advance its queue.
+    WRITE_FINISHED: {
+      actions: assign(({ context, event }) => {
+        const writingAccounts = new Set(context.writingAccounts);
+        writingAccounts.delete(event.owner);
+        return { writingAccounts };
+      }),
+    },
     // The reset runs first, while `context.userId` still holds the previous
     // account. `assignAuth` then overwrites it.
     AUTH_CHANGED: [
@@ -922,10 +941,13 @@ export const bibleReaderHighlightsMachine = setup({
                 // Another Reader can revoke the shared grant while a write is in flight.
                 { guard: 'queueAccountChanged', actions: 'resetWrites' },
                 { guard: 'queueLostGrant', actions: 'cancelQueuedWrites' },
-                { guard: 'queueHasWork', target: 'writing' },
+                { guard: 'queueCanStart', target: 'writing' },
               ],
             },
             writing: {
+              entry: assign(({ context }) => ({
+                writingAccounts: new Set(context.writingAccounts).add(context.userId),
+              })),
               // An account reset empties the queue. Detach the previous account's
               // request before its completion can shift the new account's queue.
               always: { guard: ({ context }) => context.queue.length === 0, target: 'idle' },
@@ -937,6 +959,7 @@ export const bibleReaderHighlightsMachine = setup({
                   return {
                     services: context.services,
                     op,
+                    onFinished: () => self.send({ type: 'WRITE_FINISHED', owner }),
                     onDetachedSave: () =>
                       self.send({ type: 'DETACHED_WRITE_SAVED', owner, scope: op.scope }),
                   };

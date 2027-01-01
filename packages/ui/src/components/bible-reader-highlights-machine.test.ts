@@ -495,9 +495,9 @@ describe('bibleReaderHighlightsMachine — account change', () => {
         userId: 'user-b',
       });
       actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [16] });
+      expect(createHighlight).toHaveBeenCalledTimes(2);
       pending.resolve();
       await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
-      expect(createHighlight).toHaveBeenCalledTimes(2);
       expect(refetch).toHaveBeenCalledOnce();
       expect(ref.current.invalidateHighlightsPermission).not.toHaveBeenCalled();
       expect(actor.getSnapshot().context.overlay).toEqual({ 16: 'b4ffc1' });
@@ -506,6 +506,40 @@ describe('bibleReaderHighlightsMachine — account change', () => {
       actor.stop();
     },
   );
+
+  it('waits for the returning account’s earlier save before sending a recolor', async () => {
+    const yellow = deferred();
+    const green = deferred();
+    const createHighlight = vi
+      .fn()
+      .mockReturnValueOnce(yellow.promise)
+      .mockReturnValueOnce(green.promise);
+    const { ref } = makeServices({ createHighlight });
+    const actor = startMachine(ref);
+    const auth = {
+      type: 'AUTH_CHANGED',
+      flagOn: true,
+      hasAuthProvider: true,
+      isAuthenticated: true,
+    } as const;
+
+    actor.send({ type: 'TAP_COLOR', color: 'ffec5b', verses: [16] });
+    expect(createHighlight).toHaveBeenCalledOnce();
+    actor.send({ ...auth, userId: 'user-b' });
+    actor.send({ ...auth, userId: 'user-a' });
+    actor.send({ type: 'TAP_COLOR', color: 'b4ffc1', verses: [16] });
+    expect(actor.getSnapshot().context.overlay).toEqual({ 16: 'b4ffc1' });
+    expect(createHighlight).toHaveBeenCalledOnce();
+
+    yellow.resolve();
+    await vi.waitFor(() => expect(createHighlight).toHaveBeenCalledTimes(2));
+    expect(createHighlight).toHaveBeenLastCalledWith(expect.objectContaining({ color: 'b4ffc1' }));
+    expect(actor.getSnapshot().context.queue).toHaveLength(1);
+    green.resolve();
+    await vi.waitFor(() => expect(actor.getSnapshot().context.queue).toHaveLength(0));
+    expect(actor.getSnapshot().context.overlay).toEqual({ 16: 'b4ffc1' });
+    actor.stop();
+  });
 
   it('keeps the overlay when AUTH_CHANGED repeats the same account', async () => {
     const { ref, refetch } = makeServices();

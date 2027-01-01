@@ -57,6 +57,9 @@ Only a Highlights write that returns 403 clears the cached grant, because
 this Reader cannot prompt to restore it after an expired token.
 
 Changing accounts clears the queue and detaches the previous account's writer.
+A different account can write immediately. If the previous account returns,
+its new edits appear optimistically but wait for its unfinished batch to settle
+before sending another request.
 Reads and writes capture their authorization before any Bible version lookup.
 A stale grant cannot start a write. The Reader keeps the selection for retry
 and updates the color row when the session or shared grant changes.
@@ -118,7 +121,7 @@ stateDiagram-v2
     --
     state writer {
       [*] --> w_idle
-      w_idle --> writing: queue has work
+      w_idle --> writing: queue has work and account has no pending request
       writing --> w_idle: account reset clears the queue
       writing --> w_idle: processWrite done / settle + shift
       w_idle --> w_idle: grant lost without prompts / cancel queue
