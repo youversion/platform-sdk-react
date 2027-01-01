@@ -287,10 +287,11 @@ describe('bible-reader Swift-aligned typography', () => {
 
     // lh tracks the computed line height even when the variable has a unit.
     // The 1em fallback sits outside @supports so minifiers cannot merge it away.
+    expect(rulesForExactClass('ib')).toBe(rulesForExactClass('b'));
     expect(rulesForExactClass('b')).toContain('min-block-size: 1em');
     expect(rulesForExactClass('b')).not.toContain('1lh');
     expect(cssWithoutComments).toMatch(
-      /@supports \(min-block-size: 1lh\) \{\s*& \.b \{\s*min-block-size: 1lh;\s*\}\s*\}/,
+      /@supports \(min-block-size: 1lh\) \{\s*& \.b,\s*& \.ib \{\s*min-block-size: 1lh;\s*\}\s*\}/,
     );
     expect(rulesForExactClass('b')).not.toMatch(/(^|[^-])height:/);
 

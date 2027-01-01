@@ -117,6 +117,11 @@ const SWIFT_TYPOGRAPHY_FIXTURE_HTML = `
   <div class="imi">imi: Indented introduction paragraph that wraps onto a second line to show the indent.</div>
   <div class="ipq">ipq: Introduction quote that wraps onto a second line to show the first-line indent.</div>
   <div class="ipr">ipr: Right-aligned introduction</div><div class="pr">pr: Right-aligned paragraph</div>
+  <div class="ie">Mokomi:</div><div class="iex">Bwɛndi Bopele bokoma Matayo…</div>
+  <div class="ie"></div><div class="ie">   </div>
+  <div class="ie">Esika ekoma ibo:</div><div class="iex">Introduction before two blank lines.</div>
+  <div class="ib"></div><div class="ib">   </div>
+  <div class="ib">This introduction continues across several lines so the next paragraph should begin below the last word of the wrapped text.</div>
   <div class="q1">Stanza one</div><div class="b"></div><div class="q1">Stanza two</div><div class="qd">qd: Hebrew note</div>
   <div class="lim1">lim1: Embedded list entry</div>
   <div class="p"><span class="k">k: keyword</span> <span class="sls">sls: secondary</span> <span class="iqt">iqt: quoted</span></div>
@@ -708,6 +713,27 @@ export const SwiftTypographyFixture: Story = {
     await expect(getComputedStyle(standalone.querySelector('.imt1')!).marginTop).toBe('24px');
     await expect(getComputedStyle(standalone.querySelector('.is1 .rq')!).fontSize).toBe('19.92px');
     await expect(getComputedStyle(standalone.querySelector('.is1 .va')!).fontSize).toBe('15.6px');
+
+    for (const reader of [ltr, standalone]) {
+      const line = getComputedStyle(reader.querySelector('.b')!).height;
+      const [empty, whitespace, prose] = reader.querySelectorAll<HTMLElement>('.ib');
+      for (const blank of [empty!, whitespace!]) {
+        await expect(getComputedStyle(blank).height).toBe(line);
+        await expect(blank.closest('[v], a')).toBeNull();
+        await expect(blank.textContent?.trim()).toBe('');
+        await expect(blank.childElementCount).toBe(0);
+      }
+      await expect(prose!.clientHeight).toBeGreaterThan(parseFloat(line));
+      await expect(prose!.clientHeight).toBe(prose!.scrollHeight);
+      const markers = reader.querySelectorAll('.ie');
+      await expect(Array.from(markers, (marker) => getComputedStyle(marker).height)).toEqual([
+        line,
+        '0px',
+        '0px',
+        line,
+      ]);
+      await expect(reader.querySelectorAll('.ie + .iex')).toHaveLength(2);
+    }
 
     for (const reader of [ltr, rtl, standalone]) {
       const start = reader === rtl ? 'right' : 'left';

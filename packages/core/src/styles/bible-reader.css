@@ -49,7 +49,6 @@
   & .toca1, /* \toca1 - Alt language long TOC text */
   & .toca2, /* \toca2 - Alt language short TOC text */
   & .toca3, /* \toca3 - Alt language book abbreviation */
-  & .ie, /* \ie - Introduction end marker */
   & .mte, /* \mte - Major title at ending (print convention) */
   & .cl {
     /* \cl - Chapter label */
@@ -680,10 +679,9 @@
     text-align: end;
   }
 
-  /* \ib - Introduction blank line */
-  & .ib {
+  /* \ie - Introduction end label. Empty markers take no space. */
+  & .ie {
     display: block;
-    height: 1em;
   }
 
   /* \iex - Introduction explanatory/bridge text */
@@ -963,8 +961,9 @@
      POETRY
      ============================================================ */
 
-  /* \b - Blank line (stanza break in poetry) */
-  & .b {
+  /* \b - Poetry break, \ib - Introduction blank line */
+  & .b,
+  & .ib {
     display: block;
     /* Empty breaks keep one blank line; breaks with text grow to fit it.
        @supports keeps the 1em fallback through Lightning CSS minification,
@@ -974,7 +973,8 @@
   }
 
   @supports (min-block-size: 1lh) {
-    & .b {
+    & .b,
+    & .ib {
       min-block-size: 1lh;
     }
   }
