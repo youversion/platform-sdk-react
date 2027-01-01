@@ -152,7 +152,8 @@ export function appendPendingHighlight(pending: PendingHighlight, now: number = 
   const claimedVerses = new Set(pending.verses);
   const merged: PendingHighlight[] = [];
   for (const entry of existing) {
-    if (entry.userId !== pending.userId) continue;
+    // The writer already excluded verses superseded by a newer signed-out tap.
+    if (!canResumeHighlight(entry, pending.userId)) continue;
     if (
       entry.versionId !== pending.versionId ||
       entry.book !== pending.book ||
@@ -225,6 +226,28 @@ export function discardPendingHighlightVerses(
   const pending = entries.filter((entry) => entry.verses.length > 0);
   if (pending.length) writeEntries(pending);
   else clearPendingHighlight();
+}
+
+export function canResumeHighlight(entry: PendingHighlight, userId: string | null): boolean {
+  return entry.userId === null || entry.userId === userId;
+}
+
+/** Bind signed-out taps and keep only retries belonging to the returning account. */
+export function claimPendingHighlights(userId: string): void {
+  const entries = peekPendingHighlights();
+  if (entries.every((entry) => entry.userId === userId)) return;
+  const eligible = entries.filter((entry) => canResumeHighlight(entry, userId));
+  if (eligible.length === 0) clearPendingHighlight();
+  else writeEntries(eligible.map((entry) => ({ ...entry, userId })));
+}
+
+/** A Reader closing its prompt must leave the other Reader's pending edits alone. */
+export function discardPendingHighlightsFor(userId: string | null): void {
+  const entries = peekPendingHighlights();
+  const remaining = entries.filter((entry) => entry.userId !== userId);
+  if (remaining.length === entries.length) return;
+  if (remaining.length === 0) clearPendingHighlight();
+  else writeEntries(remaining);
 }
 
 /** Discards all pending entries. Safe to call when there are none. */

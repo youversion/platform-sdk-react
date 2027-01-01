@@ -78,7 +78,11 @@ valid and the batch had no permission denial.
 
 A fresh tap that needs permission replaces the pending list. If an in-flight
 batch loses permission, only denied verses without a newer queued or pending
-edit are added to the list. Verse numbers are compared within a Bible version,
+edit are added to the list. A newer signed-out tap in another Reader wins
+on overlapping verses. On sign-in, the Reader keeps that tap and retries
+only the remaining edits owned by the returning account. Dismissing one
+prompt leaves the other Reader’s edits intact.
+Verse numbers are compared within a Bible version,
 book, and chapter. A denial while highlights are off waits until highlights
 are enabled before opening a dialog, provided prompts are allowed.
 

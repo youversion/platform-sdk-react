@@ -45,7 +45,10 @@ import { collapseVerseRuns, formatPassageId, type VerseRun } from '@/lib/usfm-ra
 import { isPaletteHighlightColor, type HighlightedVerses } from '@/lib/highlight-colors';
 import {
   appendPendingHighlight,
+  canResumeHighlight,
+  claimPendingHighlights,
   clearPendingHighlight,
+  discardPendingHighlightsFor,
   discardPendingHighlightVerses,
   peekPendingHighlights,
   readPendingHighlights,
@@ -444,9 +447,7 @@ export const bibleReaderHighlightsMachine = setup({
     // the clear-on-expiry/consume side effect stays in the actions/consume paths.
     noPending: () => peekPendingHighlights().length === 0,
     pendingForAnotherAccount: ({ context }) =>
-      peekPendingHighlights().some(
-        (entry) => entry.userId !== null && entry.userId !== context.userId,
-      ),
+      !peekPendingHighlights().some((entry) => canResumeHighlight(entry, context.userId)),
     hasPermission: ({ context }) => context.services.current.hasHighlightsPermission(),
   },
   actions: {
@@ -467,9 +468,8 @@ export const bibleReaderHighlightsMachine = setup({
       if (!context.isAuthenticated && event.userId === context.userId) return;
       // The stash is shared across Readers. Clear only this account's intent
       // before resume guards can run, independently of closing its dialog.
-      if (peekPendingHighlights().some((entry) => entry.userId === context.userId)) {
-        enqueue('clearPending');
-      }
+      const owner = context.userId;
+      enqueue(() => discardPendingHighlightsFor(owner));
       enqueue.raise({ type: 'CLOSE_ACCOUNT_PROMPT' });
     }),
 
@@ -600,11 +600,8 @@ export const bibleReaderHighlightsMachine = setup({
       enqueue.raise({ type: 'ENQUEUE', op });
     }),
 
-    // A signed-out tap replaces the entire stash. Bind it before a second
-    // redirect so a different account cannot finish this permission request.
-    claimSignedOutTap: ({ context }) => {
-      const [tap] = peekPendingHighlights();
-      if (tap?.userId === null) stashPendingHighlight({ ...tap, userId: context.userId });
+    claimPending: ({ context }) => {
+      if (context.userId) claimPendingHighlights(context.userId);
     },
 
     /**
@@ -619,7 +616,8 @@ export const bibleReaderHighlightsMachine = setup({
       if (pendings.length === 0) return;
       clearPendingHighlight();
       for (const pending of pendings) {
-        if (!isPaletteHighlightColor(pending.color)) continue;
+        if (!canResumeHighlight(pending, context.userId) || !isPaletteHighlightColor(pending.color))
+          continue;
         const scope: HighlightScope = {
           versionId: pending.versionId,
           book: pending.book,
@@ -751,7 +749,7 @@ export const bibleReaderHighlightsMachine = setup({
           ) &&
           !pending.some(
             (saved) =>
-              saved.userId === userId &&
+              canResumeHighlight(saved, userId) &&
               scopesEqual(saved, op.scope) &&
               saved.verses.includes(verse),
           ),
@@ -770,7 +768,7 @@ export const bibleReaderHighlightsMachine = setup({
         },
         (error) => {
           console.error('[YouVersion SDK] Failed to start sign-in for highlights', error);
-          clearPendingHighlight();
+          discardPendingHighlightsFor(context.userId);
           context.services.current.onAuthRedirectFailed?.();
         },
       );
@@ -782,11 +780,12 @@ export const bibleReaderHighlightsMachine = setup({
         },
         (error) => {
           console.error('[YouVersion SDK] Failed to start data exchange for highlights', error);
-          clearPendingHighlight();
+          discardPendingHighlightsFor(context.userId);
           context.services.current.onAuthRedirectFailed?.();
         },
       );
     },
+    discardPromptEdits: ({ context }) => discardPendingHighlightsFor(context.userId),
     clearPending: () => clearPendingHighlight(),
   },
 }).createMachine({
@@ -870,7 +869,7 @@ export const bibleReaderHighlightsMachine = setup({
                 { guard: 'signedOut', target: 'awaitingAuth' },
                 { guard: 'pendingForAnotherAccount', target: 'idle', actions: 'clearPending' },
                 { guard: 'hasPermission', target: 'idle', actions: 'applyPendingHighlight' },
-                { target: 'permissionDialog', actions: 'claimSignedOutTap' },
+                { target: 'permissionDialog', actions: 'claimPending' },
               ],
             },
             awaitingAuth: {
@@ -883,14 +882,14 @@ export const bibleReaderHighlightsMachine = setup({
             signInDialog: {
               on: {
                 CONFIRM_SIGN_IN: { target: 'idle', actions: 'startSignIn' },
-                DECLINE_SIGN_IN: { target: 'idle', actions: 'clearPending' },
+                DECLINE_SIGN_IN: { target: 'idle', actions: 'discardPromptEdits' },
               },
             },
             permissionDialog: {
               on: {
                 CLOSE_ACCOUNT_PROMPT: { target: 'idle' },
                 CONFIRM_PERMISSION: { target: 'idle', actions: 'startDataExchange' },
-                CANCEL_PERMISSION: { target: 'idle', actions: 'clearPending' },
+                CANCEL_PERMISSION: { target: 'idle', actions: 'discardPromptEdits' },
               },
             },
           },

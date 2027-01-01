@@ -822,3 +822,64 @@ it('checks the account again when a resumed write starts after a host layout eff
   );
   expect(write).not.toHaveBeenCalled();
 });
+
+it.each([
+  { original: [16], returning: 'user-1', retry: false },
+  { original: [16, 17], returning: 'user-1', retry: true },
+  { original: [16, 17], returning: 'user-2', retry: false },
+  { original: [16, 17], returning: 'user-1', retry: false, cancel: true },
+  { original: [16, 17], returning: 'user-1', retry: true, prompt: true },
+])(
+  'preserves a newer signed-out tap after a denied write (%o)',
+  async ({ original, returning, retry, cancel, prompt }) => {
+    const config = YouVersionPlatformConfiguration;
+    config.saveGrantedPermissions(['highlights']);
+    let deny!: () => void;
+    const write = vi
+      .spyOn(HighlightsClient.prototype, 'createHighlight')
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            deny = () => reject(httpError(403));
+          }),
+      )
+      .mockImplementation(async (data) => data);
+    const first = renderHook(() => useBibleReaderHighlights(options), {
+      wrapper: createProviders(() => true),
+    });
+    const other = renderHook(() => useBibleReaderHighlights(options), {
+      wrapper: createProviders(() => false),
+    });
+    act(() => {
+      first.result.current.apply('ffec5b', original);
+    });
+    await waitFor(() => expect(write).toHaveBeenCalledOnce());
+    act(() => {
+      other.result.current.apply('b4ffc1', [16]);
+    });
+    expect(other.result.current.signInDialogOpen).toBe(true);
+    await act(async () => deny());
+    expect(first.result.current.permissionDialogOpen).toBe(original.length > 1);
+    expect(readPendingHighlights()).toContainEqual(
+      expect.objectContaining({ userId: null, color: 'b4ffc1', verses: [16] }),
+    );
+    if (cancel) act(() => first.result.current.cancelPermissionDialog());
+    first.unmount();
+    other.unmount();
+
+    config.saveUserInfo({ id: returning });
+    const wrapper = createProviders(() => true, new YouVersionUserInfo({ id: returning }));
+    if (prompt) {
+      const consent = renderHook(() => useBibleReaderHighlights(options), { wrapper });
+      expect(consent.result.current.permissionDialogOpen).toBe(true);
+      expect(write).toHaveBeenCalledOnce();
+      consent.unmount();
+    }
+    config.saveGrantedPermissions(['highlights']);
+    renderHook(() => useBibleReaderHighlights(options), { wrapper });
+    const expected = [{ version_id: 111, passage_id: 'JHN.3.16', color: 'b4ffc1' }];
+    if (retry) expected.push({ version_id: 111, passage_id: 'JHN.3.17', color: 'ffec5b' });
+    await waitFor(() => expect(write.mock.calls.slice(1).map(([data]) => data)).toEqual(expected));
+    expect(readPendingHighlights()).toEqual([]);
+  },
+);
