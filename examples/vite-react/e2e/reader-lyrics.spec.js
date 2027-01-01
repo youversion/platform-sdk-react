@@ -13,6 +13,7 @@ async function openLyrics(
     recordingOverrides,
     missingAudioPassageId,
     unplayableRecordingId,
+    unplayablePassageId,
     booksReady,
     longVerse,
     playLabel = en['audio.play'],
@@ -90,7 +91,8 @@ async function openLyrics(
         {
           format: 'mp3',
           url:
-            recordingId === unplayableRecordingId
+            recordingId === unplayableRecordingId &&
+            (!unplayablePassageId || passageId === unplayablePassageId)
               ? 'data:audio/mpeg;base64,AAAA'
               : silentAudioUrl + '#' + recordingId + passageId + search,
         },
@@ -566,7 +568,7 @@ for (const saved of [false, true]) {
   test(`keeps the playing fallback on reconnect with ${saved ? 'a saved' : 'no saved'} narrator`, async ({
     page,
   }) => {
-    const { dialog, media } = await openLyrics(page);
+    const { dialog, media, button } = await openLyrics(page);
     const picker = dialog.getByRole('combobox', { name: 'Switch Narrator' });
     if (saved) await picker.selectOption({ label: 'Alternate' });
     const failed = saved ? 'Alternate' : 'Listener';
@@ -584,10 +586,57 @@ for (const saved of [false, true]) {
     await expect(picker.getByRole('option', { name: failed })).toHaveCount(1);
     await expect(picker.locator('option:checked')).toHaveText(fallback);
     await playbackPosition(media, '#' + fallback + 'JHN.2');
+    if (saved) {
+      // Reopening alone keeps the fallback. Leaving the passage releases it.
+      await button('Back').click();
+      await expect(dialog).toHaveCount(0);
+      await button('Play').click();
+      await playbackPosition(media, '#' + fallback + 'JHN.2');
+      await button('Back').click();
+      await expect(dialog).toHaveCount(0);
+      await button('Previous chapter').click();
+      await button('Next chapter').click();
+      await button('Play').click();
+      await playbackPosition(media, '#' + failed + 'JHN.2');
+    }
     await next.click();
     await playbackPosition(media, '#AlternateACT.INTRO');
   });
 }
+
+test('keeps the last working fallback when the saved media fails to play', async ({ page }) => {
+  const { dialog, media } = await openLyrics(page, {
+    unplayableRecordingId: 'Untimed',
+    unplayablePassageId: 'ACT.INTRO',
+  });
+  await dialog
+    .getByRole('combobox', { name: 'Switch Narrator' })
+    .selectOption({ label: 'Untimed' });
+  await playbackPosition(media, '#UntimedJHN.1');
+  await page.route('**/{Listener,Untimed}/books/JHN/chapters/2', (route) =>
+    route.fulfill({ status: 404, json: {} }),
+  );
+  const next = dialog.getByRole('button', { name: 'Next chapter' });
+  for (const source of ['#AlternateJHN.2', '#AlternateACT.INTRO', '#UntimedACT.1']) {
+    await next.click();
+    await playbackPosition(media, source);
+  }
+});
+
+test('uses host order when the exact blank-ID recording is unavailable', async ({ page }) => {
+  const { dialog, media } = await openLyrics(page, {
+    recordingOverrides: { Alternate: { stable_id: '' }, Untimed: { stable_id: '' } },
+  });
+  await dialog
+    .getByRole('combobox', { name: 'Switch Narrator' })
+    .selectOption({ label: 'Untimed' });
+  await playbackPosition(media, '#UntimedJHN.1');
+  await page.route('**/Untimed/books/JHN/chapters/2', (route) =>
+    route.fulfill({ status: 404, json: {} }),
+  );
+  await dialog.getByRole('button', { name: 'Next chapter' }).click();
+  await playbackPosition(media, '#ListenerJHN.2');
+});
 
 test('continues with the next narrator when the preferred media cannot play', async ({ page }) => {
   const { dialog, media } = await openLyrics(page, { unplayableRecordingId: 'Listener' });

@@ -33,7 +33,8 @@ const preambleVerses = [1];
 
 function readPreferredStableId(): string | undefined {
   try {
-    return getLocalStorage()?.getItem(READER_STORAGE_KEYS.audioBibleStableId) ?? undefined;
+    const saved = getLocalStorage()?.getItem(READER_STORAGE_KEYS.audioBibleStableId);
+    return saved?.trim() ? saved : undefined;
   } catch {
     return undefined;
   }
@@ -69,32 +70,37 @@ export function ReaderAudio({
   const [preferredStableId, setPreferredStableId] = useState(readPreferredStableId);
   // The catalog key distinguishes explicit picks even when stable IDs are blank or duplicated.
   const [selectedRecordingKey, setSelectedRecordingKey] = useState<string>();
-  const [currentRecording, setCurrentRecording] = useState<{
+  // Pin the choice while this passage is open, even during a reconnect.
+  const [passageChoice, setPassageChoice] = useState<{
     passageId: string;
     recordingKey: string;
-    recording: AudioBibleRecording['recording'];
   }>();
-  const currentStableId = currentRecording?.recording.stable_id;
-  const currentRouteId = currentRecording?.recording.id;
+  // A chapter response alone cannot tell us whether the media will play.
+  const [lastPlayed, setLastPlayed] =
+    useState<Pick<AudioBibleRecording, 'recordingKey' | 'recording'>>();
+  const currentStableId = lastPlayed?.recording.stable_id;
+  const currentRouteId = lastPlayed?.recording.id;
   const selectRecordings = useCallback<AudioBibleSelection>(
     (reference, catalog) => {
       const allowed = audioBibleSelection ? audioBibleSelection(reference, catalog) : catalog;
-      if (!preferredStableId && !selectedRecordingKey) return allowed;
       // If the exact pick misses, prefer the saved choice, then the voice already in use.
       const priority = ({ stable_id, id }: AudioBibleRecording['recording']) => {
         // Within one listing, the route distinguishes voices sharing a stable ID.
         if (stable_id === preferredStableId) return id === currentRouteId ? 0 : 1;
-        if (stable_id === currentStableId) return id === currentRouteId ? 2 : 3;
+        if (stable_id === currentStableId) {
+          if (id === currentRouteId) return 2;
+          if (stable_id.trim()) return 3;
+        }
         return 4;
       };
       return [...allowed].sort((a, b) => priority(a) - priority(b));
     },
-    [audioBibleSelection, preferredStableId, selectedRecordingKey, currentStableId, currentRouteId],
+    [audioBibleSelection, preferredStableId, currentStableId, currentRouteId],
   );
   const handleRecordingSelect = useCallback(
     ({ recording, recordingKey }: AudioBibleRecording) => {
       setSelectedRecordingKey(recordingKey);
-      setCurrentRecording({ passageId, recordingKey, recording });
+      setPassageChoice({ passageId, recordingKey });
       if (recording.stable_id.trim()) {
         setPreferredStableId(recording.stable_id);
         setStorageItem(
@@ -128,13 +134,11 @@ export function ReaderAudio({
     { versionId, passageId: awaitingFocus ? '' : passageId },
     {
       supportsHls,
-      select: selectRecordings,
-      // A recovered request can add a picker option without interrupting this passage.
+      select: preferredStableId || selectedRecordingKey ? selectRecordings : audioBibleSelection,
       preferredRecordingKey:
-        currentRecording?.passageId === passageId
-          ? currentRecording.recordingKey
-          : (selectedRecordingKey ??
-            (preferredStableId ? undefined : currentRecording?.recordingKey)),
+        passageChoice?.recordingKey ??
+        selectedRecordingKey ??
+        (preferredStableId ? undefined : lastPlayed?.recordingKey),
       excludedRecordingKeys,
       loadAllRecordings: isLyricsOpen,
     },
@@ -151,21 +155,14 @@ export function ReaderAudio({
     setPlaybackVersionId(versionId);
     setIsLyricsOpen(false);
     setSelectedRecordingKey(undefined);
-    setCurrentRecording(undefined);
+    setPassageChoice(undefined);
+    setLastPlayed(undefined);
     setPlaybackFailures(undefined);
+  } else if (passageChoice && passageChoice.passageId !== passageId) {
+    setPassageChoice(undefined);
   } else if (isLyricsOpen && !loading && !data && !retryRecordingLoad) setIsLyricsOpen(false);
-  else if (
-    isLyricsOpen &&
-    active &&
-    (currentRecording?.passageId !== passageId ||
-      currentRecording.recordingKey !== active.recordingKey ||
-      currentRouteId !== active.recording.id)
-  ) {
-    setCurrentRecording({
-      passageId,
-      recordingKey: active.recordingKey,
-      recording: active.recording,
-    });
+  else if (isLyricsOpen && active && passageChoice?.recordingKey !== active.recordingKey) {
+    setPassageChoice({ passageId, recordingKey: active.recordingKey });
   }
   return (
     <>
@@ -205,6 +202,7 @@ export function ReaderAudio({
               availableRecordings={data?.availableRecordings ?? []}
               onChapterRequest={setPendingChapter}
               onRecordingSelect={handleRecordingSelect}
+              onRecordingStarted={setLastPlayed}
               onRecordingUnavailable={handleRecordingUnavailable}
               close={() => setIsLyricsOpen(false)}
             />
@@ -223,6 +221,7 @@ function Lyrics({
   retryRecordingLoad,
   onChapterRequest,
   onRecordingSelect,
+  onRecordingStarted,
   onRecordingUnavailable,
   close,
 }: {
@@ -233,6 +232,7 @@ function Lyrics({
   retryRecordingLoad?: () => void;
   onChapterRequest: (passageId: string) => void;
   onRecordingSelect: (recording: AudioBibleRecording) => void;
+  onRecordingStarted: (recording: Pick<AudioBibleRecording, 'recordingKey' | 'recording'>) => void;
   onRecordingUnavailable: (recordingKey: string) => void;
   close: () => void;
 }) {
@@ -290,10 +290,10 @@ function Lyrics({
     positionSeconds: number;
     recordingKey: string;
   } | null>(null);
-  const latestPlaybackState = useRef({ shouldPlay, cues: clip?.cues });
+  const latestPlaybackState = useRef({ shouldPlay, clip });
   useLayoutEffect(() => {
     if (resumeAnchor.current?.passageId !== passageId) resumeAnchor.current = null;
-    latestPlaybackState.current = { shouldPlay, cues: clip?.cues };
+    latestPlaybackState.current = { shouldPlay, clip };
     if (!('completedPassageId' in playbackIntent)) return;
     if (
       playbackIntent.completedPassageId !== passageId ||
@@ -324,6 +324,10 @@ function Lyrics({
           setPlaybackIntent({ shouldPlay: false });
       },
       (event) => {
+        if (event === 'started' && latestPlaybackState.current.clip) {
+          const { recordingKey, recording } = latestPlaybackState.current.clip;
+          onRecordingStarted({ recordingKey, recording });
+        }
         if (event === 'completed') setPlaybackIntent({ completedPassageId: passageId });
         if (event === 'started' || event === 'resumed') setPlaybackIntent({ shouldPlay: true });
         if (event === 'unavailable' && activeRecordingKey) {
@@ -338,7 +342,7 @@ function Lyrics({
     const cue =
       verse === undefined
         ? undefined
-        : latestPlaybackState.current.cues?.find((candidateCue) =>
+        : latestPlaybackState.current.clip?.cues?.find((candidateCue) =>
             candidateCue.verses.includes(verse),
           );
     const resumeAt =
@@ -357,7 +361,16 @@ function Lyrics({
       // Preserve playback intent when replacing a chapter or narrator.
       session.dispose({ suppressCallbacks: true });
     };
-  }, [url, start, end, activeRecordingKey, passageId, isWholeChapter, onRecordingUnavailable]);
+  }, [
+    url,
+    start,
+    end,
+    activeRecordingKey,
+    passageId,
+    isWholeChapter,
+    onRecordingStarted,
+    onRecordingUnavailable,
+  ]);
   useLayoutEffect(() => {
     const audio = audioElementRef.current;
     if (!audio) return;
