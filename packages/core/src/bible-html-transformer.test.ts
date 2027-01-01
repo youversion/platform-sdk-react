@@ -25,6 +25,20 @@ function createAdapters() {
   };
 }
 
+it('collapses whitespace-only introduction markers without altering labels or inline markup', () => {
+  const html =
+    '<div class="ie"> &nbsp; </div><div class="ie">A&nbsp;B</div><div class="ie"><span class="it">C</span></div>';
+  const doc = parse(transformBibleHtmlForBrowser(html).html);
+  const markers = doc.querySelectorAll('.ie');
+  expect(Array.from(markers, (marker) => marker.textContent)).toEqual(['', 'A\u00a0B', 'C']);
+  expect(doc.querySelector('.ie .it')?.textContent).toBe('C');
+
+  const previous = '<div class="ie" data-yv-transformed=""><span class="it">&nbsp;</span></div>';
+  expect(
+    parse(transformBibleHtmlForBrowser(previous).html).querySelector('.ie .it')?.textContent,
+  ).toBe('');
+});
+
 it('keeps mixed footnotes and endnotes in source order without extracting cross-references', () => {
   const html = `<div class="p">
     <span class="yv-v" v="1"></span>First<span class="yv-n fe"><span class="fr">5.1 </span><span class="ft" onclick="unused()">Endnote</span></span>

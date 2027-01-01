@@ -118,7 +118,7 @@ const SWIFT_TYPOGRAPHY_FIXTURE_HTML = `
   <div class="ipq">ipq: Introduction quote that wraps onto a second line to show the first-line indent.</div>
   <div class="ipr">ipr: Right-aligned introduction</div><div class="pr">pr: Right-aligned paragraph</div>
   <div class="ie">Mokomi:</div><div class="iex">Bwɛndi Bopele bokoma Matayo…</div>
-  <div class="ie"></div><div class="ie">   </div>
+  <div class="ie"></div><div class="ie">   </div><div class="ie">&nbsp;</div>
   <div class="ie">Esika ekoma ibo:</div><div class="iex">Introduction before two blank lines.</div>
   <div class="ib"></div><div class="ib">   </div>
   <div class="ib">This introduction continues across several lines so the next paragraph should begin below the last word of the wrapped text.</div>
@@ -647,7 +647,9 @@ export const SwiftTypographyFixture: Story = {
               // SAFETY: CSSProperties omits custom properties; this is a valid CSS length variable.
               { '--yv-reader-font-size': '24px' } as React.CSSProperties
             }
-            dangerouslySetInnerHTML={{ __html: SWIFT_TYPOGRAPHY_FIXTURE_HTML }}
+            dangerouslySetInnerHTML={{
+              __html: transformBibleHtml(SWIFT_TYPOGRAPHY_FIXTURE_HTML).html,
+            }}
           />
         </section>
       </div>
@@ -728,6 +730,7 @@ export const SwiftTypographyFixture: Story = {
       const markers = reader.querySelectorAll('.ie');
       await expect(Array.from(markers, (marker) => getComputedStyle(marker).height)).toEqual([
         line,
+        '0px',
         '0px',
         '0px',
         line,
