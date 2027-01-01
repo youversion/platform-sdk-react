@@ -87,6 +87,7 @@ type WriteOp = {
 };
 
 type WriteInput = {
+  owner: string | null;
   services: HighlightServicesRef;
   op: WriteOp;
   onDetachedSave: () => void;
@@ -181,6 +182,7 @@ export type HighlightsEvent =
   | { type: 'CONFIRM_PERMISSION' }
   | { type: 'CANCEL_PERMISSION' }
   | { type: 'DISCARD_AUTHORIZATION' }
+  | { type: 'CLOSE_ACCOUNT_PROMPT' }
   | { type: 'ENQUEUE'; op: WriteOp }
   | { type: 'DETACHED_WRITE_SAVED'; owner: string | null; scope: HighlightScope }
   | { type: 'PERMISSION_LOST' };
@@ -246,8 +248,9 @@ function logWriteFailures(failures: BibleReaderHighlightError[], color: string):
   }
 }
 
-function opToPending(op: WriteOp, verses: number[]): PendingHighlight {
+function opToPending(op: WriteOp, verses: number[], userId: string): PendingHighlight {
   return {
+    userId,
     verses,
     color: op.color,
     versionId: op.scope.versionId,
@@ -317,6 +320,12 @@ const processWrite = fromPromise<WriteResult, WriteInput>(async ({ input, signal
   const failedVerses: number[] = [];
   const deniedVerses: number[] = [];
   const succeededVerses: number[] = [];
+
+  // React can switch accounts between building the initial queue during
+  // render and starting this actor after commit. Never send with a new token.
+  if (!svc.isCurrentAccount(input.owner)) {
+    return { op, failures, failedVerses: op.verses, deniedVerses, succeededVerses };
+  }
 
   if (op.kind === 'apply') {
     const runs = collapseVerseRuns(op.verses);
@@ -434,16 +443,11 @@ export const bibleReaderHighlightsMachine = setup({
     // Guards must be pure, so they PEEK (never clear expired/malformed entries);
     // the clear-on-expiry/consume side effect stays in the actions/consume paths.
     noPending: () => peekPendingHighlights().length === 0,
-    pendingNotAuthed: ({ context }) =>
-      peekPendingHighlights().length > 0 && !context.isAuthenticated,
-    pendingAuthedHasPermission: ({ context }) =>
-      peekPendingHighlights().length > 0 &&
-      context.isAuthenticated &&
-      context.services.current.hasHighlightsPermission(),
-    pendingAuthedNoPermission: ({ context }) =>
-      peekPendingHighlights().length > 0 &&
-      context.isAuthenticated &&
-      !context.services.current.hasHighlightsPermission(),
+    pendingForAnotherAccount: ({ context }) =>
+      peekPendingHighlights().some(
+        (entry) => entry.userId !== null && entry.userId !== context.userId,
+      ),
+    hasPermission: ({ context }) => context.services.current.hasHighlightsPermission(),
   },
   actions: {
     setOutcomeNoop: assign({ lastTapOutcome: () => 'noop' }),
@@ -459,16 +463,14 @@ export const bibleReaderHighlightsMachine = setup({
     }),
 
     discardPreviousAccountIntent: enqueueActions(({ context, event, enqueue }) => {
-      // Preserve signed-out taps during sign-in, but never transfer an authenticated tap.
-      if (
-        event.type === 'AUTH_CHANGED' &&
-        context.userId !== null &&
-        event.userId !== context.userId
-      ) {
-        // Re-enabling runs the resume guards before raised events are handled.
-        if (!context.flagOn || !context.hasAuthProvider) enqueue('clearPending');
-        else enqueue.raise({ type: 'DISCARD_AUTHORIZATION' });
+      if (event.type !== 'AUTH_CHANGED' || context.userId === null) return;
+      if (!context.isAuthenticated && event.userId === context.userId) return;
+      // The stash is shared across Readers. Clear only this account's intent
+      // before resume guards can run, independently of closing its dialog.
+      if (peekPendingHighlights().some((entry) => entry.userId === context.userId)) {
+        enqueue('clearPending');
       }
+      enqueue.raise({ type: 'CLOSE_ACCOUNT_PROMPT' });
     }),
 
     resetWrites: assign(() => ({
@@ -565,6 +567,7 @@ export const bibleReaderHighlightsMachine = setup({
       if (event.type !== 'TAP_COLOR') return;
       if (!isPaletteHighlightColor(event.color)) return;
       stashPendingHighlight({
+        userId: context.userId,
         verses: event.verses,
         color: event.color.toLowerCase(),
         versionId: context.scope.versionId,
@@ -596,6 +599,13 @@ export const bibleReaderHighlightsMachine = setup({
       };
       enqueue.raise({ type: 'ENQUEUE', op });
     }),
+
+    // A signed-out tap replaces the entire stash. Bind it before a second
+    // redirect so a different account cannot finish this permission request.
+    claimSignedOutTap: ({ context }) => {
+      const [tap] = peekPendingHighlights();
+      if (tap?.userId === null) stashPendingHighlight({ ...tap, userId: context.userId });
+    },
 
     /**
      * Apply every pending highlight after a granted return. Each entry writes to
@@ -727,7 +737,8 @@ export const bibleReaderHighlightsMachine = setup({
           current.services.current.invalidateHighlightsPermission(),
         );
       }
-      if (stopQueue || op.kind === 'remove') return;
+      const { userId } = context;
+      if (stopQueue || op.kind === 'remove' || !userId) return;
 
       // The queue head is this batch. A newer edit may be queued behind it
       // or already waiting for consent, even after navigating away.
@@ -738,10 +749,15 @@ export const bibleReaderHighlightsMachine = setup({
           !laterWrites.some(
             (later) => scopesEqual(later.scope, op.scope) && later.verses.includes(verse),
           ) &&
-          !pending.some((saved) => scopesEqual(saved, op.scope) && saved.verses.includes(verse)),
+          !pending.some(
+            (saved) =>
+              saved.userId === userId &&
+              scopesEqual(saved, op.scope) &&
+              saved.verses.includes(verse),
+          ),
       );
       if (retry.length > 0) {
-        enqueue(() => appendPendingHighlight(opToPending(op, retry)));
+        enqueue(() => appendPendingHighlight(opToPending(op, retry, userId)));
         if (enabled) enqueue.raise({ type: 'PERMISSION_LOST' });
       }
     }),
@@ -851,26 +867,16 @@ export const bibleReaderHighlightsMachine = setup({
                 // The grant is recorded on entry; the pending highlight is never replayed.
                 { guard: 'authenticationDisabled', target: 'idle' },
                 { guard: 'noPending', target: 'idle' },
-                { guard: 'pendingNotAuthed', target: 'awaitingAuth' },
-                {
-                  guard: 'pendingAuthedHasPermission',
-                  target: 'idle',
-                  actions: 'applyPendingHighlight',
-                },
-                { target: 'permissionDialog' },
+                { guard: 'signedOut', target: 'awaitingAuth' },
+                { guard: 'pendingForAnotherAccount', target: 'idle', actions: 'clearPending' },
+                { guard: 'hasPermission', target: 'idle', actions: 'applyPendingHighlight' },
+                { target: 'permissionDialog', actions: 'claimSignedOutTap' },
               ],
             },
             awaitingAuth: {
-              // Wait for the authenticated flip, then resolve the pending intent.
-              // No self-target: when still unauthenticated, none match and we stay.
               always: [
                 { guard: 'noPending', target: 'idle' },
-                {
-                  guard: 'pendingAuthedHasPermission',
-                  target: 'idle',
-                  actions: 'applyPendingHighlight',
-                },
-                { guard: 'pendingAuthedNoPermission', target: 'permissionDialog' },
+                { guard: ({ context }) => context.isAuthenticated, target: 'resuming' },
               ],
             },
             idle: {},
@@ -881,15 +887,8 @@ export const bibleReaderHighlightsMachine = setup({
               },
             },
             permissionDialog: {
-              // The host can sign the user out while this dialog is open. A
-              // confirm would then start a data exchange that rejects
-              // unauthenticated, so route back to idle and drop the pending
-              // intent as soon as the sign-out lands (assignAuth on the root
-              // AUTH_CHANGED updates isAuthenticated, then this always fires).
-              // permissionDialog is only ever entered while authenticated, so
-              // this guard never misfires on entry.
-              always: [{ guard: 'signedOut', target: 'idle', actions: 'clearPending' }],
               on: {
+                CLOSE_ACCOUNT_PROMPT: { target: 'idle' },
                 CONFIRM_PERMISSION: { target: 'idle', actions: 'startDataExchange' },
                 CANCEL_PERMISSION: { target: 'idle', actions: 'clearPending' },
               },
@@ -935,6 +934,7 @@ export const bibleReaderHighlightsMachine = setup({
               const owner = context.userId;
               return {
                 services: context.services,
+                owner,
                 op,
                 onDetachedSave: () =>
                   self.send({ type: 'DETACHED_WRITE_SAVED', owner, scope: op.scope }),

@@ -60,8 +60,12 @@ Only a Highlights write that returns 403 clears the cached grant, because
 this Reader cannot prompt to restore it after an expired token.
 
 Changing accounts clears the queue, detaches the previous account’s writer,
-and discards its pending permission request. A tap made while signed out
-can still resume after sign-in.
+and discards its pending permission request. Authenticated taps and denied
+writes carry the account ID across remounts. A signed-out tap can resume
+after sign-in and belongs to that account if a permission prompt is needed.
+The Reader discards legacy entries without an ownership field. Controlled
+Readers leave the pending list alone when their auth provider changes.
+
 Reads and writes capture their authorization before any Bible version lookup.
 A stale grant cannot start a write. The Reader keeps the selection for retry
 and updates the color row when the session or shared grant changes.
@@ -98,11 +102,12 @@ stateDiagram-v2
       [*] --> resuming
       resuming --> idle: prompts disabled or no pending
       resuming --> awaitingAuth: pending & not authed
-      resuming --> idle: pending & authed & permission / applyPending
-      resuming --> permissionDialog: pending & authed & no permission
+      resuming --> idle: different account / discard pending
+      resuming --> idle: matching account & permission / applyPending
+      resuming --> permissionDialog: eligible tap & no permission / bind account
 
-      awaitingAuth --> idle: authed & permission / applyPending
-      awaitingAuth --> permissionDialog: authed & no permission
+      awaitingAuth --> resuming: authenticated
+      awaitingAuth --> idle: no pending
 
       idle --> idle: TAP_COLOR authorized / optimistic write
       idle --> signInDialog: TAP_COLOR signed out / stash pending

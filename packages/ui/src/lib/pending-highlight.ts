@@ -18,6 +18,8 @@
 import { getSessionStorage, removeStorageItem, setStorageItem } from '@youversion/platform-core';
 
 export type PendingHighlight = {
+  /** Only taps made while signed out can be claimed by the next sign-in. */
+  userId: string | null;
   /** Verse numbers to highlight. */
   verses: number[];
   /** Highlight color, 6-char lowercase hex without `#`. */
@@ -59,6 +61,9 @@ function isJsonObject(value: JsonValue): value is JsonObject {
 }
 
 function parsePendingHighlight(item: JsonObject): PendingHighlight | undefined {
+  // Legacy entries lack ownership. Never treat them as signed-out taps.
+  const userId = item.userId;
+  if (userId !== null && !isText(userId)) return undefined;
   const verses = item.verses;
   const color = item.color;
   const book = item.book;
@@ -69,6 +74,7 @@ function parsePendingHighlight(item: JsonObject): PendingHighlight | undefined {
   if (!isText(color) || !isText(book) || !isText(chapter)) return undefined;
   if (!isFiniteNumber(versionId) || !isFiniteNumber(timestamp)) return undefined;
   return {
+    userId,
     verses,
     color,
     versionId,
@@ -101,7 +107,11 @@ function parsePendingHighlightList(raw: string): PendingHighlight[] | undefined 
 function writeEntries(entries: PendingHighlight[]): void {
   // A rejected write (quota / disabled storage) is tolerable here: the flow
   // simply won't resume after the redirect.
-  setStorageItem(getSessionStorage(), STORAGE_KEY, JSON.stringify(entries));
+  const storage = getSessionStorage();
+  if (!setStorageItem(storage, STORAGE_KEY, JSON.stringify(entries))) {
+    // A failed ownership update must not leave a signed-out tap available to another account.
+    removeStorageItem(storage, STORAGE_KEY);
+  }
 }
 
 /**
@@ -142,6 +152,7 @@ export function appendPendingHighlight(pending: PendingHighlight, now: number = 
   const claimedVerses = new Set(pending.verses);
   const merged: PendingHighlight[] = [];
   for (const entry of existing) {
+    if (entry.userId !== pending.userId) continue;
     if (
       entry.versionId !== pending.versionId ||
       entry.book !== pending.book ||

@@ -13,10 +13,11 @@ import {
   DataExchangeClient,
   HighlightsClient,
   YouVersionAPIUsers,
+  YouVersionUserInfo,
   YouVersionPlatformConfiguration,
 } from '@youversion/platform-core';
 import { YouVersionAuthContext, YouVersionContext } from '@youversion/platform-react-hooks';
-import type { ReactNode } from 'react';
+import { useLayoutEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HIGHLIGHTS_LIVE, setHighlightsLive } from '@/lib/feature-flags';
 import { readPendingHighlights, stashPendingHighlight } from '@/lib/pending-highlight';
@@ -26,13 +27,13 @@ import { useBibleReaderHighlights } from './use-bible-reader-highlights';
 
 let signedIn = false;
 
-function createProviders(isSignedIn: () => boolean) {
+function createProviders(isSignedIn: () => boolean, user = mockUserInfo) {
   return function Providers({ children }: { children: ReactNode }) {
     return (
       <YouVersionContext.Provider value={{ appKey: 'test-app-key', apiHost: 'api.example.com' }}>
         <YouVersionAuthContext.Provider
           value={{
-            userInfo: isSignedIn() ? mockUserInfo : null,
+            userInfo: isSignedIn() ? user : null,
             setUserInfo: vi.fn(),
             isLoading: false,
             error: null,
@@ -141,7 +142,11 @@ describe('highlight auth flow — just-in-time (signed in, no permission)', () =
     });
 
     expect(result.current.permissionDialogOpen).toBe(true);
-    expect(readPendingHighlights()[0]).toMatchObject({ verses: [16], color: 'ffec5b' });
+    expect(readPendingHighlights()[0]).toMatchObject({
+      userId: 'user-1',
+      verses: [16],
+      color: 'ffec5b',
+    });
     expect(createHighlight).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -215,6 +220,7 @@ describe('highlight auth flow — data-exchange return', () => {
     YouVersionPlatformConfiguration.saveDataExchangeInitiator();
     // Pre-stash a pending highlight as the confirm path would have.
     stashPendingHighlight({
+      userId: 'user-1',
       verses: [16],
       color: 'ffec5b',
       versionId: 111,
@@ -258,6 +264,7 @@ describe('highlight auth flow — data-exchange return', () => {
     // Record the initiator as the redirect leg would have (see test above).
     YouVersionPlatformConfiguration.saveDataExchangeInitiator();
     stashPendingHighlight({
+      userId: 'user-1',
       verses: [16],
       color: 'ffec5b',
       versionId: 111,
@@ -304,6 +311,7 @@ describe('highlight auth flow — data-exchange return', () => {
     signedIn = false;
     setLocation('https://host.example/read?data_exchange_status=cancel');
     stashPendingHighlight({
+      userId: 'user-1',
       verses: [16],
       color: 'ffec5b',
       versionId: 111,
@@ -332,6 +340,7 @@ describe('highlight auth flow — data-exchange return', () => {
     signedIn = false;
     setLocation('https://host.example/read?data_exchange_status=something-unexpected');
     stashPendingHighlight({
+      userId: 'user-1',
       verses: [16],
       color: 'ffec5b',
       versionId: 111,
@@ -555,6 +564,7 @@ it('with authentication disabled, records a consent return without replaying the
   );
   YouVersionPlatformConfiguration.saveDataExchangeInitiator();
   stashPendingHighlight({
+    userId: 'user-1',
     verses: [16],
     color: 'ffec5b',
     versionId: 111,
@@ -690,4 +700,125 @@ it('refreshes a save that finishes after the same account returns', async () => 
   await act(async () => finish());
   await waitFor(() => expect(result.current.highlightedVerses).toEqual({ 16: 'ffec5b' }));
   expect(write).toHaveBeenCalledOnce();
+});
+
+it.each([true, false])(
+  'discards a denied edit after navigation when another account mounts (granted: %s)',
+  async (granted) => {
+    const config = YouVersionPlatformConfiguration;
+    config.saveGrantedPermissions(['highlights']);
+    let deny!: () => void;
+    const write = vi
+      .spyOn(HighlightsClient.prototype, 'createHighlight')
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            deny = () => reject(httpError(403));
+          }),
+      )
+      .mockImplementation(async (data) => data);
+    const first = renderHook(({ chapter }) => useBibleReaderHighlights({ ...options, chapter }), {
+      wrapper: createProviders(() => true),
+      initialProps: { chapter: '3' },
+    });
+    act(() => {
+      first.result.current.apply('ffec5b', [16]);
+    });
+    await waitFor(() => expect(write).toHaveBeenCalledOnce());
+    first.rerender({ chapter: '4' });
+    await act(async () => deny());
+    expect(first.result.current.permissionDialogOpen).toBe(true);
+    expect(readPendingHighlights()).toMatchObject([{ chapter: '3', verses: [16] }]);
+    first.unmount();
+
+    config.clearGrantedPermissions();
+    config.saveUserInfo({ id: 'user-2' });
+    if (granted) config.saveGrantedPermissions(['highlights']);
+    const second = renderHook(() => useBibleReaderHighlights(options), {
+      wrapper: createProviders(() => true, new YouVersionUserInfo({ id: 'user-2' })),
+    });
+    expect(second.result.current.permissionDialogOpen).toBe(false);
+    expect(write).toHaveBeenCalledOnce();
+    expect(readPendingHighlights()).toEqual([]);
+  },
+);
+
+it.each([true, false])(
+  'leaves another Reader’s signed-out tap intact on sign-out (controlled: %s)',
+  (controlled) => {
+    let active = true;
+    const first = renderHook(
+      () =>
+        useBibleReaderHighlights({
+          ...options,
+          controlled: controlled ? { highlights: [] } : undefined,
+        }),
+      {
+        wrapper: createProviders(() => active),
+      },
+    );
+    const other = renderHook(() => useBibleReaderHighlights(options), {
+      wrapper: createProviders(() => false),
+    });
+    act(() => {
+      other.result.current.apply('ffec5b', [16]);
+    });
+    expect(other.result.current.signInDialogOpen).toBe(true);
+    active = false;
+    first.rerender();
+    expect(readPendingHighlights()).toMatchObject([{ verses: [16], color: 'ffec5b' }]);
+  },
+);
+
+it('keeps a signed-out tap with the first account that reaches the permission prompt', () => {
+  const write = vi
+    .spyOn(HighlightsClient.prototype, 'createHighlight')
+    .mockImplementation(async (data) => data);
+  const initial = renderHook(() => useBibleReaderHighlights(options), { wrapper: Providers });
+  act(() => {
+    initial.result.current.apply('ffec5b', [16]);
+  });
+  initial.unmount();
+
+  const returned = renderHook(() => useBibleReaderHighlights(options), { wrapper: Providers });
+  signedIn = true;
+  returned.rerender();
+  expect(returned.result.current.permissionDialogOpen).toBe(true);
+  returned.unmount();
+
+  YouVersionPlatformConfiguration.saveUserInfo({ id: 'user-2' });
+  YouVersionPlatformConfiguration.saveGrantedPermissions(['highlights']);
+  const next = renderHook(() => useBibleReaderHighlights(options), {
+    wrapper: createProviders(() => true, new YouVersionUserInfo({ id: 'user-2' })),
+  });
+  expect(next.result.current.permissionDialogOpen).toBe(false);
+  expect(write).not.toHaveBeenCalled();
+  expect(readPendingHighlights()).toEqual([]);
+});
+
+it('checks the account again when a resumed write starts after a host layout effect', () => {
+  const config = YouVersionPlatformConfiguration;
+  config.saveGrantedPermissions(['highlights']);
+  stashPendingHighlight({
+    ...options,
+    userId: 'user-1',
+    verses: [16],
+    color: 'ffec5b',
+    timestamp: Date.now(),
+  });
+  const write = vi
+    .spyOn(HighlightsClient.prototype, 'createHighlight')
+    .mockImplementation(async (data) => data);
+  renderHook(
+    () => {
+      const reader = useBibleReaderHighlights(options);
+      useLayoutEffect(() => {
+        config.saveUserInfo({ id: 'user-2' });
+        config.saveGrantedPermissions(['highlights']);
+      }, []);
+      return reader;
+    },
+    { wrapper: createProviders(() => true) },
+  );
+  expect(write).not.toHaveBeenCalled();
 });

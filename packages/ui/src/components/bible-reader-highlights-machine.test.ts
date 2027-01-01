@@ -207,6 +207,7 @@ describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
       ...scopeJHN3,
       verses: [2, 3],
       color: 'ffec5b',
+      userId: 'user-a',
       timestamp: Date.now(),
     });
     const { ref } = makeServices();
@@ -223,7 +224,13 @@ describe('bibleReaderHighlightsMachine — writeIntent lifecycle', () => {
   });
 
   it('leaves pending verses alone when a stale account tries to remove a highlight', () => {
-    const pending = { ...scopeJHN3, verses: [3], color: 'ffec5b', timestamp: Date.now() };
+    const pending = {
+      ...scopeJHN3,
+      verses: [3],
+      color: 'ffec5b',
+      userId: 'user-a',
+      timestamp: Date.now(),
+    };
     appendPendingHighlight(pending);
     const { ref } = makeServices({ isCurrentAccount: () => false });
     const actor = startMachine(ref, scopeJHN3, false);
@@ -512,6 +519,7 @@ describe('bibleReaderHighlightsMachine — pending stash on lost permission', ()
       ...scopeJHN4,
       color: 'ffec5b',
       verses: [1, 2],
+      userId: 'user-a',
       timestamp: Date.now(),
     });
     const pending = deferred();
@@ -535,7 +543,13 @@ describe('bibleReaderHighlightsMachine — pending stash on lost permission', ()
     const { ref, refetch } = makeServices({ createHighlight });
     vi.spyOn(console, 'error').mockImplementation(vi.fn());
     for (const scope of [scopeJHN3, scopeJHN4]) {
-      appendPendingHighlight({ ...scope, color: 'ffec5b', verses: [16], timestamp: Date.now() });
+      appendPendingHighlight({
+        ...scope,
+        color: 'ffec5b',
+        verses: [16],
+        userId: 'user-a',
+        timestamp: Date.now(),
+      });
     }
     const actor = startMachine(ref);
     await vi.waitFor(() => expect(refetch).toHaveBeenCalledTimes(2));
@@ -605,6 +619,7 @@ describe('bibleReaderHighlightsMachine — pending stash on lost permission', ()
         versionId: 111,
         book: 'JHN',
         chapter: '3',
+        userId: 'user-a',
         timestamp: now,
       },
       now,
@@ -616,6 +631,7 @@ describe('bibleReaderHighlightsMachine — pending stash on lost permission', ()
         versionId: 111,
         book: 'JHN',
         chapter: '3',
+        userId: 'user-a',
         timestamp: now,
       },
       now,
