@@ -25,6 +25,7 @@ import {
   YouVersionAuthContext,
 } from '@youversion/platform-react-hooks';
 import {
+  Fragment,
   useCallback,
   useContext,
   useEffect,
@@ -501,7 +502,8 @@ function Root({
           dir={interfaceDirection}
           className="yv:relative yv:flex yv:flex-col yv:h-full yv:bg-background yv:text-foreground"
         >
-          {children}
+          {/* Keep child state when a host switches between one child and an array beside the drawer. */}
+          <Fragment key="reader-content">{children}</Fragment>
           <div
             ref={setDrawerHost}
             className="yv:shrink-0 yv:max-h-[min(75%,100%_-_8rem)] yv:overflow-auto yv:overscroll-contain yv:empty:hidden"
