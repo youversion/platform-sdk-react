@@ -10,6 +10,7 @@ async function openLyrics(
   {
     johnChapterTwoReady,
     recordingReady,
+    alternateStableId,
     missingAudioPassageId,
     unplayableRecordingId,
     booksReady,
@@ -59,6 +60,8 @@ async function openLyrics(
       return reply({
         data: ['Listener', 'Alternate', 'Untimed'].map((id) =>
           catalogRow(id, {
+            ...(id === 'Alternate' &&
+              alternateStableId !== undefined && { stable_id: alternateStableId }),
             has_timings: id !== 'Untimed',
             copyright: 'Complete attribution for ' + id,
             bible_ids: [3034],
@@ -477,6 +480,33 @@ test('restores the chosen narrator on a fresh route after a chapter fallback', a
   await playbackPosition(media, '#ListenerJHN.1');
   expect(await saved()).toBe('stable-Listener');
 });
+
+for (const alternateStableId of ['stable-Listener', '']) {
+  test(`keeps the exact narrator with a ${alternateStableId ? 'duplicate' : 'blank'} stable ID across chapters and fallback`, async ({
+    page,
+  }) => {
+    const { dialog, media } = await openLyrics(page, { alternateStableId });
+    const picker = dialog.getByRole('combobox', { name: 'Switch Narrator' });
+    await picker.selectOption({ label: 'Untimed' });
+    await picker.selectOption({ label: 'Alternate' });
+    await playbackPosition(media, '#AlternateJHN.1');
+    await page.route('**/Alternate/books/ACT/chapters/INTRO', (route) =>
+      route.fulfill({ status: 404, json: {} }),
+    );
+    const next = dialog.getByRole('button', { name: 'Next chapter' });
+    await next.click();
+    await playbackPosition(media, '#AlternateJHN.2');
+    await next.click();
+    await playbackPosition(media, alternateStableId ? '#ListenerACT.INTRO' : '#UntimedACT.INTRO');
+    await next.click();
+    await playbackPosition(media, '#AlternateACT.1');
+    expect(
+      await page.evaluate(() =>
+        localStorage.getItem('youversion-platform:reader:audio-bible-stable-id'),
+      ),
+    ).toBe(alternateStableId || 'stable-Untimed');
+  });
+}
 
 test('keeps the current fallback until the saved narrator can play again', async ({ page }) => {
   const { dialog, media } = await openLyrics(page);

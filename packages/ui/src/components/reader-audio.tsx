@@ -67,6 +67,8 @@ export function ReaderAudio({
   const isVerseRange = verseFocus && verseFocus.verses.length > 0 && !verseFocus.showsFullChapter;
   const passageId = pendingChapter ?? (isVerseRange ? verseFocus.passageId : chapterReference);
   const [preferredStableId, setPreferredStableId] = useState(readPreferredStableId);
+  // The catalog key distinguishes explicit picks even when stable IDs are blank or duplicated.
+  const [selectedRecordingKey, setSelectedRecordingKey] = useState<string>();
   const [currentRecording, setCurrentRecording] = useState<{
     passageId: string;
     recordingKey: string;
@@ -86,6 +88,7 @@ export function ReaderAudio({
   );
   const handleRecordingSelect = useCallback(
     ({ recording, recordingKey }: AudioBibleRecording) => {
+      setSelectedRecordingKey(recordingKey);
       setCurrentRecording({ passageId, recordingKey, stableId: recording.stable_id });
       if (recording.stable_id.trim()) {
         setPreferredStableId(recording.stable_id);
@@ -123,9 +126,10 @@ export function ReaderAudio({
       select: selectRecordings,
       // A recovered request can add a picker option without interrupting this passage.
       preferredRecordingKey:
-        !preferredStableId || currentRecording?.passageId === passageId
-          ? currentRecording?.recordingKey
-          : undefined,
+        currentRecording?.passageId === passageId
+          ? currentRecording.recordingKey
+          : (selectedRecordingKey ??
+            (preferredStableId ? undefined : currentRecording?.recordingKey)),
       excludedRecordingKeys,
       loadAllRecordings: isLyricsOpen,
     },
@@ -141,6 +145,7 @@ export function ReaderAudio({
   if (playbackVersionId !== versionId) {
     setPlaybackVersionId(versionId);
     setIsLyricsOpen(false);
+    setSelectedRecordingKey(undefined);
     setCurrentRecording(undefined);
     setPlaybackFailures(undefined);
   } else if (isLyricsOpen && !loading && !data && !retryRecordingLoad) setIsLyricsOpen(false);
