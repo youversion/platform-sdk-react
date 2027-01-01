@@ -428,6 +428,16 @@ export function transformBibleHtml(
 
   sanitizeBibleHtmlTree(doc.body ?? doc.documentElement, 'passage');
 
+  // A nonbreaking space would give an empty introduction end marker a full line.
+  for (const marker of doc.querySelectorAll('.ie')) {
+    if (marker.textContent.trim() !== '') continue;
+    // Clear only text so inline elements and footnote anchors survive.
+    const walker = doc.createTreeWalker(marker);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.nodeType === node.TEXT_NODE) node.nodeValue = '';
+    }
+  }
+
   // Only trust the marker when every top-level element carries it. A nested or
   // partially-marked fragment (transformed HTML concatenated with raw HTML, or
   // an untrusted data-yv-transformed preserved by the data-* allowlist) must
