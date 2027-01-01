@@ -706,6 +706,47 @@ test('holds the toolbar steady while resolving audio and reclaims missing audio 
     .toBeGreaterThan(initial.width - 6);
 });
 
+async function swipe(page, x, y, distance) {
+  const session = await page.context().newCDPSession(page);
+
+  const touch = (type, offset) =>
+    session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y: y + offset }],
+    });
+  await touch('touchStart', 0);
+  for (let i = 1; i <= 8; i++) await touch('touchMove', (distance * i) / 8);
+  await touch('touchEnd', distance);
+  await session.detach();
+}
+
+for (const input of ['mouse', 'touch']) {
+  test(`keeps attribution open during a downward ${input} drag inside the dialog`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { dialog } = await openPlayback(page, { mode: 'drawer' });
+    await dialog.getByRole('button', { name: 'Complete attribution for Listener' }).click();
+    const attribution = page.getByRole('dialog', { name: 'Listener' });
+    const text = attribution.getByText('Complete attribution for Listener', { exact: true });
+    await expect(text).toBeVisible();
+    await text.hover();
+    const box = await text.boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    if (input === 'touch') {
+      await swipe(page, x, y, 70);
+    } else {
+      await page.mouse.down();
+      await page.mouse.move(x, y + 70, { steps: 8 });
+      await page.mouse.up();
+    }
+    await expect(attribution).toBeVisible();
+    await attribution.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeVisible();
+  });
+}
+
 test('swipes only the drawer away and preserves playback, progress and the sleep timer', async ({
   page,
 }) => {
@@ -715,28 +756,17 @@ test('swipes only the drawer away and preserves playback, progress and the sleep
     mode: 'drawer',
     longVerse: 'First '.repeat(240),
   });
-  const session = await page.context().newCDPSession(page);
-  async function swipe(y, distance) {
-    const touch = (type, offset) =>
-      session.send('Input.dispatchTouchEvent', {
-        type,
-        touchPoints: type === 'touchEnd' ? [] : [{ x: 180, y: y + offset }],
-      });
-    await touch('touchStart', 0);
-    for (let i = 1; i <= 8; i++) await touch('touchMove', (distance * i) / 8);
-    await touch('touchEnd', distance);
-  }
   const main = page.locator('main main');
   const top = await main.evaluate((el) => el.scrollTop);
-  await swipe(340, -160);
+  await swipe(page, 180, 340, -160);
   await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBeGreaterThan(top);
-  await swipe(150, 130);
+  await swipe(page, 180, 150, 130);
   await expect(dialog).toBeVisible();
   await expect(media).toHaveJSProperty('paused', false);
   await dialog.getByRole('combobox', { name: en['audio.sleepTimer'] }).selectOption('5');
   await dialog.getByRole('slider').fill('5');
   const drawer = await dialog.boundingBox();
-  await swipe(drawer.y + 30, 100);
+  await swipe(page, 180, drawer.y + 30, 100);
   await expect(dialog).toBeHidden();
   const expand = button(en['audio.expandControls']);
   await expect(expand.locator('circle[pathLength]')).toHaveAttribute(
@@ -756,7 +786,7 @@ test('swipes only the drawer away and preserves playback, progress and the sleep
   expect(drawerViewport).toBeLessThanOrEqual(rootBottom + 1);
   expect(bounds.height).toBeGreaterThan(45);
   const transport = await dialog.getByRole('button', { name: en['audio.pause'] }).boundingBox();
-  await swipe(transport.y + 12, 65);
+  await swipe(page, 180, transport.y + 12, 65);
   await expect(dialog).toBeHidden();
   await expand.click();
   await page.clock.fastForward(301000);

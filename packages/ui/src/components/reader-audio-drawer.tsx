@@ -222,6 +222,10 @@ export const AudioDrawer = memo(function AudioDrawer({
   const closeAttributionButtonRef = useRef<HTMLButtonElement>(null);
   const [isAttributionOpen, setIsAttributionOpen] = useState(false);
   const { background, drawerHost } = useBibleReaderContext();
+  // Events from the portaled attribution dialog also bubble through the drawer.
+  function isSwipeTarget(drawer: HTMLElement, target: EventTarget): target is Element {
+    return target instanceof Element && drawer.contains(target) && !target.closest('input,select');
+  }
   function finishSwipe(id: number, x: number, y: number) {
     const start = swipe.current;
     if (!start || id !== start.id) return;
@@ -285,8 +289,7 @@ export const AudioDrawer = memo(function AudioDrawer({
           touch &&
           event.touches.length === 1 &&
           !drawerHost?.scrollTop &&
-          event.target instanceof Element &&
-          !event.target.closest('input,select')
+          isSwipeTarget(event.currentTarget, event.target)
             ? { id: touch.identifier, x: touch.clientX, y: touch.clientY }
             : null;
       }}
@@ -303,8 +306,7 @@ export const AudioDrawer = memo(function AudioDrawer({
           event.pointerType === 'touch' ||
           event.button !== 0 ||
           !event.isPrimary ||
-          !(event.target instanceof Element) ||
-          event.target.closest('input,select')
+          !isSwipeTarget(event.currentTarget, event.target)
         )
           return;
         swipe.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
