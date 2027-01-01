@@ -72,24 +72,29 @@ export function ReaderAudio({
   const [currentRecording, setCurrentRecording] = useState<{
     passageId: string;
     recordingKey: string;
-    stableId: string;
+    recording: AudioBibleRecording['recording'];
   }>();
-  const currentStableId = currentRecording?.stableId;
+  const currentStableId = currentRecording?.recording.stable_id;
+  const currentRouteId = currentRecording?.recording.id;
   const selectRecordings = useCallback<AudioBibleSelection>(
     (reference, catalog) => {
       const allowed = audioBibleSelection ? audioBibleSelection(reference, catalog) : catalog;
       if (!preferredStableId && !selectedRecordingKey) return allowed;
       // If the exact pick misses, prefer the saved choice, then the voice already in use.
-      const priority = (id: string) =>
-        id === preferredStableId ? 0 : id === currentStableId ? 1 : 2;
-      return [...allowed].sort((a, b) => priority(a.stable_id) - priority(b.stable_id));
+      const priority = ({ stable_id, id }: AudioBibleRecording['recording']) => {
+        // Within one listing, the route distinguishes voices sharing a stable ID.
+        if (stable_id === preferredStableId) return id === currentRouteId ? 0 : 1;
+        if (stable_id === currentStableId) return id === currentRouteId ? 2 : 3;
+        return 4;
+      };
+      return [...allowed].sort((a, b) => priority(a) - priority(b));
     },
-    [audioBibleSelection, preferredStableId, selectedRecordingKey, currentStableId],
+    [audioBibleSelection, preferredStableId, selectedRecordingKey, currentStableId, currentRouteId],
   );
   const handleRecordingSelect = useCallback(
     ({ recording, recordingKey }: AudioBibleRecording) => {
       setSelectedRecordingKey(recordingKey);
-      setCurrentRecording({ passageId, recordingKey, stableId: recording.stable_id });
+      setCurrentRecording({ passageId, recordingKey, recording });
       if (recording.stable_id.trim()) {
         setPreferredStableId(recording.stable_id);
         setStorageItem(
@@ -153,12 +158,13 @@ export function ReaderAudio({
     isLyricsOpen &&
     active &&
     (currentRecording?.passageId !== passageId ||
-      currentRecording.recordingKey !== active.recordingKey)
+      currentRecording.recordingKey !== active.recordingKey ||
+      currentRouteId !== active.recording.id)
   ) {
     setCurrentRecording({
       passageId,
       recordingKey: active.recordingKey,
-      stableId: active.recording.stable_id,
+      recording: active.recording,
     });
   }
   return (

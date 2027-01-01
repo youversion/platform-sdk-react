@@ -514,12 +514,16 @@ for (const stableId of ['stable-Untimed', '']) {
     page,
   }) => {
     const { dialog, media } = await openLyrics(page, {
-      recordingOverrides: { Untimed: { stable_id: stableId } },
+      recordingOverrides: {
+        Untimed: { stable_id: stableId },
+        // The two fallback voices share an ID, but only Alternate covers John 2.
+        Alternate: { stable_id: 'stable-Listener' },
+      },
     });
     await dialog
       .getByRole('combobox', { name: 'Switch Narrator' })
       .selectOption({ label: 'Untimed' });
-    // Only Alternate covers John 2. Listener returns before the chosen narrator does.
+    // Listener returns before the chosen narrator does.
     for (const path of [
       'Listener/books/JHN/chapters/2',
       'Untimed/books/JHN/chapters/2',
