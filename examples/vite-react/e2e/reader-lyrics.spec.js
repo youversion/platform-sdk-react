@@ -746,6 +746,13 @@ test('swipes only the drawer away and preserves playback, progress and the sleep
   await expect(media).toHaveJSProperty('paused', false);
   expect(await media.evaluate((el) => el.currentTime)).toBeGreaterThanOrEqual(5);
   await page.setViewportSize({ width: 568, height: 320 });
+  const bounds = await main.boundingBox();
+  const drawerViewport = await dialog.evaluate(
+    (el) => el.parentElement.getBoundingClientRect().bottom,
+  );
+  const rootBottom = await main.evaluate((el) => el.parentElement.getBoundingClientRect().bottom);
+  expect(drawerViewport).toBeLessThanOrEqual(rootBottom + 1);
+  expect(bounds.height).toBeGreaterThan(45);
   const transport = await dialog.getByRole('button', { name: en['audio.pause'] }).boundingBox();
   await swipe(transport.y + 12, 65);
   await expect(dialog).toBeHidden();

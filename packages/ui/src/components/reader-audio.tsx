@@ -425,10 +425,13 @@ function ReaderPlayer({
     ],
   );
   const collapse = useCallback(() => {
-    setExpanded(false);
+    // If a controlled host declines a chapter step there is no active clip to
+    // preserve. Let the user return to the chapter still on screen.
+    if (!passageId) close();
+    else setExpanded(false);
     const trigger = drawerButtonRef?.current;
     (trigger?.disabled ? chapterButtonRef.current : trigger)?.focus({ preventScroll: true });
-  }, [drawerButtonRef, chapterButtonRef]);
+  }, [drawerButtonRef, chapterButtonRef, passageId, close]);
   const recordingError = retryRecordingLoad && (
     <ReaderLoadError message={t('generic.requestErrorBody')} retry={retryRecordingLoad} />
   );

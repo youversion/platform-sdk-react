@@ -17,7 +17,7 @@ import {
   type Mock,
   type MockInstance,
 } from 'vitest';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   DataExchangeClient,
@@ -312,6 +312,16 @@ it.each(['lyrics', 'drawer'] as const)(
       'https://example.test/JHN.1',
     );
     expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
+    if (mode === 'drawer') {
+      // The host may decline the request and leave both controlled fields unchanged.
+      await user.click(screen.getByRole('button', { name: 'Next chapter' }));
+      await user.click(within(player()).getByRole('button', { name: 'Collapse audio controls' }));
+      await user.click(screen.getByRole('button', { name: 'Play' }));
+      expect(view.container.ownerDocument.querySelector('audio')).toHaveAttribute(
+        'src',
+        'https://example.test/JHN.1',
+      );
+    }
   },
 );
 
