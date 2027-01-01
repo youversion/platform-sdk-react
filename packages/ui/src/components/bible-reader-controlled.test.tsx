@@ -47,6 +47,7 @@ import { HIGHLIGHTS_LIVE, setHighlightsLive } from '@/lib/feature-flags';
 import { peekPendingHighlights } from '@/lib/pending-highlight';
 import { fillFor, mockUserInfo } from '@/test/highlights-test-utils';
 import { installResizeObserverStub } from '@/test/dom-stubs';
+import { AudioDrawer } from './reader-audio-drawer';
 import { ReaderAudio } from './reader-audio';
 import { BibleReaderNavigation } from './bible-reader-navigation';
 
@@ -195,6 +196,7 @@ function readerJsx(props: Partial<BibleReaderRootProps> = {}) {
     <BibleReader.Root defaultVersionId={111} defaultBook="JHN" defaultChapter="1" {...props}>
       <BibleReader.Content />
       <BibleReader.Toolbar />
+      {props.children}
     </BibleReader.Root>
   );
 }
@@ -1629,6 +1631,33 @@ function renderIframeReader(
   expect(getVerseEl(mount, 1)).not.toBeInstanceOf(HTMLElement);
   return { ...view, mount, iframeDocument };
 }
+
+it('recognizes a drawer swipe in the Reader iframe', () => {
+  const dismiss = vi.fn();
+  const view = renderIframeReader({
+    children: (
+      <AudioDrawer
+        chapterTitle="Iframe chapter"
+        onDismissDrawer={dismiss}
+        availableRecordings={[]}
+        onRecordingSelect={vi.fn()}
+        shouldPlay={false}
+        onTogglePlayback={vi.fn()}
+        playbackRate={1}
+        setPlaybackRate={vi.fn()}
+        seekToSeconds={vi.fn()}
+        isWholeChapter
+        timerMinutes={0}
+        setTimerMinutes={vi.fn()}
+      />
+    ),
+  });
+  const title = view.getByText('Iframe chapter');
+  const touch = { identifier: 1, clientX: 10, clientY: 10 };
+  fireEvent.touchStart(title, { touches: [touch] });
+  fireEvent.touchEnd(title, { changedTouches: [{ ...touch, clientY: 90 }] });
+  expect(dismiss).toHaveBeenCalledOnce();
+});
 
 it('matches top-document selection and Copy payloads in an iframe and clears on a second verse tap', async () => {
   const topSelections = verseSelectSpy();

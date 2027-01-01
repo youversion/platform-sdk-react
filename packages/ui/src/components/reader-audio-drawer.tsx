@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import type { AudioBibleRecording } from '@youversion/platform-react-hooks';
 import i18n from '@/i18n';
 import { useInterfaceDirection } from '@/lib/direction';
+import { isElementFromOwnerDocument } from '@/lib/shadow-root-host';
 import { cn } from '@/lib/utils';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dialog';
@@ -224,7 +225,11 @@ export const AudioDrawer = memo(function AudioDrawer({
   const { background, drawerHost } = useBibleReaderContext();
   // Events from the portaled attribution dialog also bubble through the drawer.
   function isSwipeTarget(drawer: HTMLElement, target: EventTarget): target is Element {
-    return target instanceof Element && drawer.contains(target) && !target.closest('input,select');
+    return (
+      isElementFromOwnerDocument(target, drawer, 'Element') &&
+      drawer.contains(target) &&
+      !target.closest('input,select')
+    );
   }
   function finishSwipe(id: number, x: number, y: number) {
     const start = swipe.current;
