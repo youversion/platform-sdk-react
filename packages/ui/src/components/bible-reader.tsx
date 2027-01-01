@@ -1236,7 +1236,6 @@ function Content() {
     <main
       data-yv-reader-content=""
       ref={scrollContainerRef}
-      tabIndex={0}
       className="yv:*:max-w-lg yv:flex yv:flex-col yv:items-center yv:gap-6 yv:overflow-y-auto yv:px-6 yv:max-sm:px-4 yv:py-12 yv:short:py-2 yv:min-h-0 yv:flex-1"
       onPointerDownCapture={(event) => {
         let activeElement = event.currentTarget.ownerDocument.activeElement;

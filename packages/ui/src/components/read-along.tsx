@@ -6,6 +6,15 @@ export function ReadAlong({ verses }: { verses?: number[] }): React.ReactNode {
   const { passageHost } = useBibleReaderContext();
   const marker = useRef<HTMLSpanElement>(null);
 
+  // Only add a keyboard scroll target during Read Along. Otherwise verse taps
+  // can give the scrollport focus and change where Notes restores it on close.
+  useLayoutEffect(() => {
+    const scrollport = passageHost?.closest('main');
+    if (!scrollport) return;
+    scrollport.tabIndex = 0;
+    return () => scrollport.removeAttribute('tabindex');
+  }, [passageHost]);
+
   useLayoutEffect(() => {
     const scrollport = passageHost?.closest('main');
     const bar = marker.current;

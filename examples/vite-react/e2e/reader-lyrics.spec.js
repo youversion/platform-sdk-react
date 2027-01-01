@@ -164,6 +164,7 @@ test('reuses the displayed passage and version when opening and reopening Lyrics
   await expect(dialog).toContainText('First JHN.1');
   await button('Back').click();
   await expect(button('Play')).toHaveAttribute('aria-haspopup', 'dialog');
+  await expect(page.locator('main main')).not.toHaveAttribute('tabindex', '0');
   await button('Play').click();
   await expect(dialog).toContainText('First JHN.1');
   await expect(button('Pause')).toBeVisible();
@@ -625,6 +626,7 @@ test('reads along without capturing chapter scroll or restarting on expand', asy
   await button(en['audio.pause']).click();
   await button(en['audio.nextVerse']).click();
   const main = page.locator('main main');
+  await expect(main).toHaveAttribute('tabindex', '0');
   await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await button(en['audio.previousVerse']).click();
   await expect.poll(() => media.evaluate((el) => el.currentTime)).toBeCloseTo(0.64, 1);
