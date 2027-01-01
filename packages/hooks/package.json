@@ -44,6 +44,7 @@
     "build:js": "tsup",
     "build:types": "tsc -p tsconfig.build.json",
     "build": "rm -rf dist && pnpm build:js && pnpm build:types",
+    "prepublishOnly": "node ../../scripts/check-sdk-version-stamp.mjs hooks",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

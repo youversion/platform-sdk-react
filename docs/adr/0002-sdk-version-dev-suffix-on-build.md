@@ -85,3 +85,14 @@ came from, where bare `Dev` does not) and makes the telemetry filter a simple
 - `prepublishOnly` uses POSIX inline env syntax (`YVP_PUBLISH_BUILD=true ...`).
   Publishing from Windows would need `cross-env`; CI (Linux) and maintainers
   (macOS) are unaffected.
+
+## Update (2026-12-29)
+
+- `@youversion/platform-react-hooks` now carries its own stamp and sets the
+  header for the React SDK. UI's `prepublishOnly` checks hooks instead of core.
+- The root `release` script sets `YVP_PUBLISH_BUILD=true` for one build before
+  `changeset publish`. The core and hooks `prepublishOnly` scripts only run the
+  guard, because `changeset publish` runs them in parallel and a rebuild there
+  could delete a `dist` that another package is reading.
+- A bare `npm publish` no longer stamps the build. It aborts unless the package
+  was built with `YVP_PUBLISH_BUILD=true`.

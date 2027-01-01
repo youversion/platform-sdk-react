@@ -109,7 +109,7 @@
     "build:types": "tsc -p tsconfig.build.json",
     "build:css": "node scripts/minify-browser-css.mjs",
     "build": "rm -rf dist && pnpm build:js && pnpm build:css && pnpm build:types",
-    "prepublishOnly": "YVP_PUBLISH_BUILD=true pnpm build && node ../../scripts/check-sdk-version-stamp.mjs core",
+    "prepublishOnly": "node ../../scripts/check-sdk-version-stamp.mjs core",
     "typecheck": "tsc --noEmit",
     "test": "dotenv -e .env.local -e ../../.env -- vitest run",
     "test:integration": "INTEGRATION_TESTS=true dotenv -e .env.local -e ../../.env -- vitest run",
