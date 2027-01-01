@@ -37,12 +37,14 @@ export function useFilteredVersions(
     }
 
     // Search filter
-    if (searchTerm.trim()) {
-      const searchLower = searchTerm.toLowerCase();
+    const searchLower = searchTerm.trim().toLowerCase();
+    if (searchLower) {
       result = result.filter(
         (version) =>
           version.title.toLowerCase().includes(searchLower) ||
+          version.localized_title?.toLowerCase().includes(searchLower) ||
           version.abbreviation.toLowerCase().includes(searchLower) ||
+          version.localized_abbreviation?.toLowerCase().includes(searchLower) ||
           getISOFromVersion(version).toLowerCase().includes(searchLower),
       );
     }

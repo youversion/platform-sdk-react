@@ -88,18 +88,19 @@ describe('useQueryKeyBase', () => {
 
   it('gives a tightened filter its own cache entry', () =>
     withVersionFilterCleanup(async () => {
-      const getVOTD = vi.fn().mockResolvedValue({ day: 1, passage_id: 'JHN.3.16' });
+      const getVOTD = vi
+        .fn()
+        .mockResolvedValueOnce({ day: 1, passage_id: 'JHN.3.16' })
+        .mockReturnValueOnce(Promise.withResolvers().promise);
       const bibleClient = createBibleClientStub({ getVOTD });
       const queryClient = new QueryClient({ defaultOptions: queryClientDefaultOptions });
 
-      const { rerender } = render(
+      const { rerender, findByText, getByText } = render(
         <TestQueryClientProvider client={queryClient}>
           {rawHost({ a: '1' }, bibleClient)}
         </TestQueryClientProvider>,
       );
-      await waitFor(() => {
-        expect(getVOTD).toHaveBeenCalledTimes(1);
-      });
+      await findByText('loaded');
 
       // A provider that narrows the permitted versions must not keep serving the
       // entry cached under the looser filter.
@@ -109,7 +110,7 @@ describe('useQueryKeyBase', () => {
           {rawHost({ a: '1' }, bibleClient)}
         </TestQueryClientProvider>,
       );
-
+      expect(getByText('pending')).toBeInTheDocument();
       await waitFor(() => {
         expect(getVOTD).toHaveBeenCalledTimes(2);
       });

@@ -45,6 +45,10 @@ it('uses array contents in the cache key', async () => {
 
   await waitFor(() => expect(getVersions).toHaveBeenCalledTimes(2));
   expect(getVersions).toHaveBeenLastCalledWith(['en', 'fr'], undefined, undefined);
+
+  rerender({ ranges: ['en,fr'] });
+  await waitFor(() => expect(getVersions).toHaveBeenCalledTimes(3));
+  expect(getVersions).toHaveBeenLastCalledWith(['en,fr'], undefined, undefined);
 });
 
 const firstOptions: UseVersionsOptions = {

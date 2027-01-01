@@ -153,19 +153,27 @@ describe('getAdjacentChapter', () => {
   });
 
   it('next and previous are inverses across every chapter and intro', () => {
+    const readingOrder = [
+      GEN,
+      EXO,
+      LEV,
+      makeBook('NUM', 0),
+      makeBook('DEU', 0, { hasIntro: true }),
+      REV,
+    ];
     // Reading order: each book's intro (when present), then its numbered chapters.
-    const positions = books.flatMap((b) => [
+    const positions = readingOrder.flatMap((b) => [
       ...(b.intro ? [{ bookId: b.id, chapterId: b.intro.id }] : []),
       ...(b.chapters ?? []).map((c) => ({ bookId: b.id, chapterId: c.id })),
     ]);
 
     positions.forEach((position, i) => {
-      expect(getAdjacentChapter(books, position.bookId, position.chapterId, 'next')).toEqual(
+      expect(getAdjacentChapter(readingOrder, position.bookId, position.chapterId, 'next')).toEqual(
         positions[i + 1] ?? null,
       );
-      expect(getAdjacentChapter(books, position.bookId, position.chapterId, 'previous')).toEqual(
-        positions[i - 1] ?? null,
-      );
+      expect(
+        getAdjacentChapter(readingOrder, position.bookId, position.chapterId, 'previous'),
+      ).toEqual(positions[i - 1] ?? null);
     });
   });
 

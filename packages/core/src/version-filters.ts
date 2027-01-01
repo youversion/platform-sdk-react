@@ -82,12 +82,13 @@ export function fieldsNeededForLanguageFilter(
   return [...next];
 }
 
-/** Resume token for leftover usable rows on a server page. Never send to the API. */
+/** Resume filtered reads without sending SDK cursor state to the API. */
 const FILTER_PAGE_CURSOR_PREFIX = 'yv-vf1:';
 
 const FilterPageCursorSchema = object({
   t: z.nullable(z.string()),
   s: z.int().check(z.nonnegative()),
+  checkpoint: z.optional(object({ token: z.string(), count: z.int().check(z.positive()) })),
 });
 
 type FilterPageCursor = z.infer<typeof FilterPageCursorSchema>;
@@ -95,10 +96,11 @@ type FilterPageCursor = z.infer<typeof FilterPageCursorSchema>;
 type FilterPageStart = {
   pageToken?: string;
   skip: number;
+  checkpoint?: FilterPageCursor['checkpoint'];
 };
 
-function encodeFilterPageCursor(pageToken: string | null, skip: number): string {
-  return `${FILTER_PAGE_CURSOR_PREFIX}${JSON.stringify({ t: pageToken, s: skip })}`;
+function encodeFilterPageCursor(cursor: FilterPageCursor): string {
+  return `${FILTER_PAGE_CURSOR_PREFIX}${JSON.stringify(cursor)}`;
 }
 
 function decodeFilterPageCursor(token: string): FilterPageCursor | undefined {
@@ -114,10 +116,10 @@ function decodeFilterPageCursor(token: string): FilterPageCursor | undefined {
 }
 
 function resolveFilterPageStart(startToken?: string): FilterPageStart {
-  if (!startToken) return { skip: 0 };
+  if (startToken === undefined) return { skip: 0 };
   const cursor = decodeFilterPageCursor(startToken);
   if (!cursor) return { pageToken: startToken, skip: 0 };
-  return { pageToken: cursor.t ?? undefined, skip: cursor.s };
+  return { pageToken: cursor.t ?? undefined, skip: cursor.s, checkpoint: cursor.checkpoint };
 }
 
 /**
@@ -161,49 +163,60 @@ export async function collectFilteredPage<T>(
   startToken?: string,
 ): Promise<Collection<T>> {
   const start = resolveFilterPageStart(startToken);
-
-  if (pageSize === '*') {
-    const first = await fetchPage(start.pageToken);
-    const data = first.data.filter(isUsable).slice(start.skip);
-    let token = first.next_page_token;
-    while (token) {
-      const next = await fetchPage(token);
-      data.push(...next.data.filter(isUsable));
-      token = next.next_page_token;
-    }
-    return { data, next_page_token: null, total_size: data.length };
-  }
-
+  const visited = new Set<string>();
+  let checkpoint = start.checkpoint;
   let fetchToken = start.pageToken;
   let skip = start.skip;
   const first = await fetchPage(fetchToken);
-  const target = pageSize ?? first.data.length;
+  let target = pageSize === '*' ? Infinity : pageSize;
   const collected: T[] = [];
   let page = first;
 
   while (true) {
+    if (fetchToken !== undefined) visited.add(fetchToken);
+    const next = page.next_page_token;
+    if (next != null && (visited.has(next) || next === checkpoint?.token))
+      throw new Error('Repeated filtered collection page token');
+
+    // An empty server page does not tell us the default page size.
+    if (target === undefined && page.data.length > 0) target = page.data.length;
     const usable = page.data.filter(isUsable).slice(skip);
-    const take = usable.slice(0, target - collected.length);
+    const take = usable.slice(0, (target ?? 0) - collected.length);
     collected.push(...take);
 
     if (usable.length > take.length) {
       return {
         data: collected,
-        next_page_token: encodeFilterPageCursor(fetchToken ?? null, skip + take.length),
+        next_page_token: encodeFilterPageCursor({
+          t: fetchToken ?? null,
+          s: skip + take.length,
+          checkpoint,
+        }),
         total_size: first.total_size,
       };
     }
 
     skip = 0;
-    if (collected.length >= target || !page.next_page_token) {
+    // Across calls, remember one server token for exponentially longer intervals
+    // (Brent's cycle detection). Resuming leftover rows doesn't advance the walk.
+    if (fetchToken !== undefined && next != null && pageSize !== '*') {
+      const count = (checkpoint?.count ?? 0) + 1;
+      const token =
+        !checkpoint || Number.isInteger(Math.log2(count)) ? fetchToken : checkpoint.token;
+      checkpoint = { token, count };
+    }
+    if (next == null || collected.length === target) {
       return {
         data: collected,
-        next_page_token: page.next_page_token ?? null,
-        total_size: first.total_size,
+        next_page_token:
+          next != null && checkpoint
+            ? encodeFilterPageCursor({ t: next, s: 0, checkpoint })
+            : (next ?? null),
+        total_size: pageSize === '*' ? collected.length : first.total_size,
       };
     }
 
-    fetchToken = page.next_page_token;
+    fetchToken = next;
     page = await fetchPage(fetchToken);
   }
 }

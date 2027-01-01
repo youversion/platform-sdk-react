@@ -216,8 +216,7 @@ function telemetryHeaders(accessToken?: string): { Authorization: string } | und
 function sessionAccessToken(): string | null {
   const token = YouVersionPlatformConfiguration.accessToken;
   const expiry = YouVersionPlatformConfiguration.tokenExpiryDate;
-  if (!token || (expiry && expiry.getTime() <= Date.now())) return null;
-  return token;
+  return !expiry || expiry.getTime() > Date.now() ? token : null;
 }
 
 function contractError(error: z.core.$ZodError): Error {

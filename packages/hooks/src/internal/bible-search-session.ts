@@ -106,7 +106,7 @@ export function normalizeQuery(raw: string): NormalizedQuery {
 
 export type SearchSessionAction =
   | { readonly type: 'setQuery'; readonly raw: string }
-  | { readonly type: 'submit' }
+  | { readonly type: 'submit'; readonly loading?: boolean }
   | { readonly type: 'selectSuggestion'; readonly text: string }
   | { readonly type: 'loadMore' }
   | { readonly type: 'setVersion'; readonly versionId: number }
@@ -169,6 +169,7 @@ export function searchSessionReducer(
       return { ...state, raw, normalized, lane: { kind: 'browsing' } };
     }
     case 'submit': {
+      if (action.loading && state.lane.kind === 'submitted') return state;
       return submitNormalized(state, state.raw, state.normalized);
     }
     case 'selectSuggestion': {
@@ -217,6 +218,10 @@ export function searchSessionReducer(
       if (state.lane.pages.some((page) => page.token === action.request.pageToken)) {
         return state;
       }
+      const nextToken = action.response.nextPageToken ?? null;
+      const repeatsPage =
+        nextToken === action.request.pageToken ||
+        state.lane.pages.some((page) => page.token === nextToken);
       return {
         ...state,
         lane: {
@@ -226,7 +231,7 @@ export function searchSessionReducer(
             {
               token: action.request.pageToken,
               hits: action.response.verses,
-              nextToken: action.response.nextPageToken ?? null,
+              nextToken: repeatsPage ? null : nextToken,
             },
           ],
           wantsMore: false,
@@ -326,7 +331,7 @@ function nextPageStatus(input: {
     return 'none';
   }
   const last = input.session.lane.pages.at(-1);
-  return last?.nextToken ? 'available' : 'none';
+  return last?.nextToken != null ? 'available' : 'none';
 }
 
 export function deriveSearchPhase(input: {

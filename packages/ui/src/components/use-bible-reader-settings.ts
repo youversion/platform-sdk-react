@@ -63,7 +63,7 @@ export function useBibleReaderSettings({
   });
 
   const resolvedDefaultLineSpacing =
-    defaultLineSpacing ?? lineHeight ?? BIBLE_READER_SPACING.DEFAULT;
+    lineSpacingProp ?? defaultLineSpacing ?? lineHeight ?? BIBLE_READER_SPACING.DEFAULT;
 
   const [currentLineSpacing, setCurrentLineSpacing] = useControllableState({
     prop: isLineSpacingControlled ? lineSpacingProp : undefined,
@@ -80,7 +80,7 @@ export function useBibleReaderSettings({
     if (!isFontSizeControlled) {
       const savedFontSize = getLocalStorage()?.getItem(READER_STORAGE_KEYS.fontSize);
       if (savedFontSize) {
-        const parsed = parseInt(savedFontSize);
+        const parsed = Number(savedFontSize);
         if (parsed >= BIBLE_READER_FONT.MIN && parsed <= BIBLE_READER_FONT.MAX) {
           setCurrentFontSize(parsed);
         }
@@ -103,7 +103,7 @@ export function useBibleReaderSettings({
     if (!isLineSpacingControlled) {
       const savedLineSpacing = getLocalStorage()?.getItem(READER_STORAGE_KEYS.lineSpacing);
       if (savedLineSpacing) {
-        const parsed = parseFloat(savedLineSpacing);
+        const parsed = Number(savedLineSpacing);
         if (Object.values(BIBLE_READER_SPACING).some((spacing) => spacing === parsed)) {
           setCurrentLineSpacing(parsed);
         }

@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { ApiClient, getHttpStatus } from '../client';
 import { AudioBiblesClient } from '../audio-bibles';
 import { YouVersionPlatformConfiguration } from '../YouVersionPlatformConfiguration';
+import { getLocalStorage, setStorageItem } from '../web-storage';
 import { server } from './setup';
 
 const apiHost = process.env.YVP_API_HOST;
@@ -223,7 +224,9 @@ describe('AudioBiblesClient', () => {
     YouVersionPlatformConfiguration.saveAuthData('stale', null, new Date(Date.now() - 1000));
     try {
       await createClient().getAudioBible('r');
-      expect(seen).toEqual([null]);
+      expect(setStorageItem(getLocalStorage(), 'expiryDate', 'not-a-date')).toBe(true);
+      await createClient().getAudioBible('r');
+      expect(seen).toEqual([null, null]);
     } finally {
       YouVersionPlatformConfiguration.saveAuthData(null, null, null);
     }

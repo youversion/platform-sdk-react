@@ -981,8 +981,8 @@ describe('YouVersionAPIUsers', () => {
       vi.clearAllMocks();
     });
 
-    it('should return true when no expiry date is available', () => {
-      mocks.localStorage.getItem.mockReturnValue(null);
+    it.each([null, 'not-a-date'])('treats an unusable expiry (%s) as expired', (expiry) => {
+      mocks.localStorage.getItem.mockReturnValue(expiry);
 
       const result = YouVersionAPIUsers.isTokenExpired();
 

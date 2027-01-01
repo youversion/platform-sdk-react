@@ -126,6 +126,55 @@ describe('version filters', () => {
     clearFilters();
   });
 
+  it('uses the first nonempty page to infer the default page size', async () => {
+    const page = await collectFilteredPage(
+      async (token) =>
+        token === undefined
+          ? { data: [], next_page_token: 'more' }
+          : { data: [1, 2], next_page_token: null },
+      (id) => id === 2,
+    );
+    expect(page.data).toEqual([2]);
+    expect(page.next_page_token).toBeNull();
+  });
+
+  it.each([2, '*'] as const)(
+    'rejects a pagination cycle before fetching a page twice with size %s',
+    async (size) => {
+      const calls: (string | undefined)[] = [];
+      await expect(
+        collectFilteredPage(
+          async (token) => {
+            calls.push(token);
+            if (calls.length > 3) throw new Error('Unexpected duplicate fetch');
+            return { data: [1], next_page_token: token === 'a' ? 'b' : 'a' };
+          },
+          () => false,
+          size,
+        ),
+      ).rejects.toThrow('Repeated');
+      expect(calls).toEqual([undefined, 'a', 'b']);
+    },
+  );
+
+  it('detects a cycle even when each server page fills a separate read', async () => {
+    const fetchPage = async (token?: string) => ({
+      data: [token],
+      next_page_token: token === 'a' ? 'b' : 'a',
+    });
+    const first = await collectFilteredPage(fetchPage, () => true, 1);
+    const second = await collectFilteredPage(
+      fetchPage,
+      () => true,
+      1,
+      first.next_page_token ?? undefined,
+    );
+    expect(second.data).toEqual(['a']);
+    await expect(
+      collectFilteredPage(fetchPage, () => true, 1, second.next_page_token ?? undefined),
+    ).rejects.toThrow('Repeated');
+  });
+
   it('resumes leftover usable rows instead of dropping them after a full page', async () => {
     const firstServerPage = {
       data: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }],

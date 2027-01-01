@@ -310,7 +310,10 @@ it.each([401, 403])('discards a %s snapshot until an explicit fresh read', async
 it('finishes an authorized read through token renewal without starting another read', async () => {
   const { Wrapper } = notesSession();
   const pending = Promise.withResolvers<Collection<Note>>();
-  const read = vi.spyOn(NotesClient.prototype, 'getNotes').mockReturnValue(pending.promise);
+  const read = vi
+    .spyOn(NotesClient.prototype, 'getNotes')
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValue(privatePage);
   const { result } = renderHook(() => useChapterNotes({ version_id: 111, passage_id: 'JHN.1' }), {
     wrapper: Wrapper,
   });
@@ -320,11 +323,15 @@ it('finishes an authorized read through token renewal without starting another r
       userId: 'notes-reader',
       scope: 'profile read_notes write_notes',
     });
-    pending.resolve(privatePage);
+    pending.resolve({ data: [], next_page_token: 'second' });
   });
   await waitFor(() => expect(result.current.notes).toEqual(privatePage.data));
   expect(result.current.error).toBeNull();
-  expect(read).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenLastCalledWith(
+    { version_id: 111, passage_id: 'JHN.1', page_token: 'second' },
+    'renewed-token',
+  );
 });
 
 it('refreshes the captured provider prefix and re-reads other locales on their next mount', async () => {

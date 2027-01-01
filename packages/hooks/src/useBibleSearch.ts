@@ -50,10 +50,17 @@ export function useBibleSearch(props: UseBibleSearchProps): UseBibleSearchResult
   const keyBase = useQueryKeyBase();
   const [session, dispatch] = useReducer(searchSessionReducer, versionId, createSearchSession);
   const [submission, setSubmission] = useState(0);
+  const [providerScope, setProviderScope] = useState(keyBase[0]);
 
-  useEffect(() => {
+  // Committed pages live outside the query cache. Reset them before the next
+  // provider or version can render results or request a continuation.
+  if (providerScope !== keyBase[0]) {
+    setProviderScope(keyBase[0]);
+    if (session.lane.kind === 'submitted') dispatch({ type: 'submit' });
+  }
+  if (session.versionId !== versionId) {
     dispatch({ type: 'setVersion', versionId });
-  }, [versionId]);
+  }
 
   const { version, loading: versionLoading } = useVersion(versionId);
   let languageRanges: string | null = null;
@@ -91,7 +98,7 @@ export function useBibleSearch(props: UseBibleSearchProps): UseBibleSearchResult
       'searchVerses',
       vReq?.versionId,
       vReq?.query ?? '',
-      vReq?.pageToken ?? '',
+      vReq?.pageToken,
       props.bookIds,
       submission,
     ],
@@ -108,6 +115,8 @@ export function useBibleSearch(props: UseBibleSearchProps): UseBibleSearchResult
     {
       enabled: !override && vReq !== null,
       keepPreviousData: false,
+      requireFreshData: true,
+      cancelRefetch: false,
     },
   );
 
@@ -129,16 +138,16 @@ export function useBibleSearch(props: UseBibleSearchProps): UseBibleSearchResult
           dispatch({ type: 'setQuery', raw: text });
           return;
         }
-        // A deliberate resubmission must not recommit a cached empty or failed search.
-        setSubmission((previous) => previous + 1);
+        if (verses.error) setSubmission((previous) => previous + 1);
       }
       dispatch({ type: 'selectSuggestion', text });
     },
-    [session.lane, verses.loading],
+    [session.lane, verses.loading, verses.error],
   );
   const submit = useCallback(() => {
-    selectSuggestion(session.raw);
-  }, [selectSuggestion, session.raw]);
+    if (verses.error && !verses.loading) setSubmission((previous) => previous + 1);
+    dispatch({ type: 'submit', loading: verses.loading });
+  }, [verses.loading, verses.error]);
   const loadMore = useCallback(() => {
     dispatch({ type: 'loadMore' });
   }, []);

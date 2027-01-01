@@ -82,17 +82,17 @@ describe('BibleClient version filter', () => {
         { id: 3, language_tag: 'en' },
         { id: 5, language_tag: 'en' },
       ],
-      next_page_token: 'p3',
+      next_page_token: '',
     };
     const thirdServerPage = { data: [{ id: 4, language_tag: 'en' }], next_page_token: null };
 
     server.use(
       http.get(`https://${apiHost}/v1/bibles`, ({ request }) => {
-        const token = new URL(request.url).searchParams.get('page_token') ?? '';
+        const token = new URL(request.url).searchParams.get('page_token');
         if (token === 'p2') return HttpResponse.json(secondServerPage);
-        if (token === 'p3') return HttpResponse.json(thirdServerPage);
+        if (token === '') return HttpResponse.json(thirdServerPage);
         return HttpResponse.json(
-          token === '' ? firstServerPage : { data: [], next_page_token: null },
+          token === null ? firstServerPage : { data: [], next_page_token: null },
         );
       }),
     );
@@ -184,18 +184,18 @@ describe('BibleClient version filter', () => {
         { id: 'en', language: 'en' },
         { id: 'es', language: 'es' },
       ],
-      next_page_token: 'p2',
+      next_page_token: '',
     };
     const secondServerPage = { data: [{ id: 'fr', language: 'fr' }], next_page_token: 'p3' };
     const thirdServerPage = { data: [{ id: 'ko', language: 'ko' }], next_page_token: null };
 
     server.use(
       http.get(`https://${apiHost}/v1/languages`, ({ request }) => {
-        const token = new URL(request.url).searchParams.get('page_token') ?? '';
-        if (token === 'p2') return HttpResponse.json(secondServerPage);
+        const token = new URL(request.url).searchParams.get('page_token');
+        if (token === '') return HttpResponse.json(secondServerPage);
         if (token === 'p3') return HttpResponse.json(thirdServerPage);
         return HttpResponse.json(
-          token === '' ? firstServerPage : { data: [], next_page_token: null },
+          token === null ? firstServerPage : { data: [], next_page_token: null },
         );
       }),
     );

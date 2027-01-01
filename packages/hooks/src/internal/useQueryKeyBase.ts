@@ -7,7 +7,8 @@ import { serializeVersionFilters } from './versionFilterKey';
 
 /**
  * @internal
- * Returns the first segments of the cache key for every data hook.
+ * Returns the provider scope as one segment so useApiData can compare scopes
+ * before reusing a previous result as a placeholder.
  *
  * Two providers with different config must not share cached data, so the key
  * carries the config values. Every segment must be a plain value, because
@@ -20,7 +21,7 @@ import { serializeVersionFilters } from './versionFilterKey';
  * reach the key. A precomputed key field on the context would be unset for
  * such a host, and two header sets would then share one cache entry.
  *
- * The last segment is the active Bible version filter. That filter lives on
+ * The last scope value is the active Bible version filter. That filter lives on
  * `YouVersionPlatformConfiguration`, not on the context, and it decides which
  * versions a read may return. Keeping it in the key means a provider that
  * tightens the filter no longer serves content cached under the looser one: the
@@ -41,7 +42,7 @@ export function useQueryKeyBase(): readonly unknown[] {
   const headers = serializeAdditionalHeaders(context?.additionalHeaders);
   const filters = serializeVersionFilters();
   return useMemo(
-    () => [appKey, apiHost, installationId, headers, filters],
+    () => [JSON.stringify([appKey, apiHost, installationId, headers, filters])],
     [appKey, apiHost, installationId, headers, filters],
   );
 }

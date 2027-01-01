@@ -11,10 +11,8 @@ function isIntroChapter(chapterId: string): boolean {
  * Computes the next or previous chapter across book boundaries.
  *
  * Reading order is each book's intro (when `book.intro` is present), then its numbered
- * chapters. `next` from the last chapter of a book returns the next book's intro when it has
- * one, otherwise its first numbered chapter. `previous` from chapter 1 returns the book's
- * intro when it has one, otherwise the last chapter of the previous book. `next` and
- * `previous` are inverses of each other.
+ * chapters. Books with neither are skipped. An introduction can be the only entry in
+ * a book. `next` and `previous` are inverses of each other.
  *
  * @param books - Ordered array of Bible books with populated chapters
  * @param currentBookId - USFM book ID (e.g., "JHN")
@@ -67,17 +65,12 @@ function getNext(
     }
   }
 
-  // Cross-book: next book's intro when it has one (mirrors previous from chapter 1, and
-  // matches Swift's goToNextChapter), else its first non-intro chapter
-  const nextBook = books[bookIndex + 1];
-  if (!nextBook) return null;
-  if (nextBook.intro) {
-    return { bookId: nextBook.id, chapterId: nextBook.intro.id };
+  for (let i = bookIndex + 1; i < books.length; i++) {
+    const nextBook = books[i]!;
+    const first = nextBook.intro ?? nextBook.chapters?.find((c) => !isIntroChapter(c.id));
+    if (first) return { bookId: nextBook.id, chapterId: first.id };
   }
-
-  const nextChapters: BibleChapter[] = nextBook.chapters ?? [];
-  const firstCanonical = nextChapters.find((c) => !isIntroChapter(c.id));
-  return firstCanonical ? { bookId: nextBook.id, chapterId: firstCanonical.id } : null;
+  return null;
 }
 
 function getPrevious(
@@ -87,9 +80,8 @@ function getPrevious(
   chapters: BibleChapter[],
   currentChapterId: string,
 ): AdjacentChapterResult {
-  // Previous from intro → last canonical chapter of previous book
   if (isIntroChapter(currentChapterId)) {
-    return lastCanonicalOfPreviousBook(books, bookIndex);
+    return lastOfPreviousBook(books, bookIndex);
   }
 
   const idx = chapters.findIndex((c) => c.id === currentChapterId);
@@ -105,7 +97,7 @@ function getPrevious(
       return { bookId: book.id, chapterId: book.intro.id };
     }
     // No intro → cross-book
-    return lastCanonicalOfPreviousBook(books, bookIndex);
+    return lastOfPreviousBook(books, bookIndex);
   }
 
   // Not at first canonical — go to previous chapter in same book
@@ -116,16 +108,15 @@ function getPrevious(
   return null;
 }
 
-function lastCanonicalOfPreviousBook(books: BibleBook[], bookIndex: number): AdjacentChapterResult {
-  const prevBook = books[bookIndex - 1];
-  if (!prevBook) return null;
-
-  const prevChapters: BibleChapter[] = prevBook.chapters ?? [];
-  for (let i = prevChapters.length - 1; i >= 0; i--) {
-    const ch = prevChapters[i]!;
-    if (!isIntroChapter(ch.id)) {
-      return { bookId: prevBook.id, chapterId: ch.id };
+function lastOfPreviousBook(books: BibleBook[], bookIndex: number): AdjacentChapterResult {
+  for (let i = bookIndex - 1; i >= 0; i--) {
+    const prevBook = books[i]!;
+    const chapters = prevBook.chapters ?? [];
+    for (let j = chapters.length - 1; j >= 0; j--) {
+      const chapter = chapters[j]!;
+      if (!isIntroChapter(chapter.id)) return { bookId: prevBook.id, chapterId: chapter.id };
     }
+    if (prevBook.intro) return { bookId: prevBook.id, chapterId: prevBook.intro.id };
   }
   return null;
 }
