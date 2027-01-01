@@ -12,21 +12,22 @@ to explore it interactively.
 
 ## States and events
 
-- **`booting`** → routes to `disabled` or `enabled` from the initial input.
-- **`disabled`** — the flag is off **or** no auth provider is mounted. Fully
-  inert: no fetch, no writes, no dialogs. A color tap resolves to `noop`
-  (including empty selection and non-palette apply colors — apply stays
-  palette-only; see YPE-4494).
-- **`enabled`** — a parallel state with two independent regions:
-  - **`flow`** — the auth / dialog flow.
+The machine has two parallel regions:
+
+- **`flow`** starts in `booting` and routes to `disabled` or `enabled`.
+  - `disabled` means the flag is off or no auth provider is mounted. No new
+    requests or dialogs start. A color tap resolves to `noop`.
+  - `enabled` handles auth and dialogs:
     - `resuming` consumes the data-exchange return exactly once, then routes on
       the pending highlight + auth + permission.
     - `awaitingAuth` waits for the authenticated flip after a redirect return.
     - `idle` is interactive.
     - `signInDialog` / `permissionDialog` are the two consent dialogs.
-  - **`writer`** — serialized optimistic writes. `idle → writing → idle`,
-    processing one queued operation at a time so a DELETE can never overtake an
-    in-flight POST for the same verse.
+- **`writer`** starts the next queued operation only while enabled and after
+  every request in the previous batch settles. Disabling pauses dispatch without
+  canceling the current batch. Signing out or switching accounts discards the
+  queue and detaches the old request. This orders requests within one mounted
+  reader session, not server commits after a timeout or writes from other devices.
 
 `TAP_COLOR` forks in `flow`: authorized palette color (`applied`) → optimistic
 write; signed out → `signInDialog`; signed in without the permission →
@@ -45,9 +46,11 @@ dialog is reachable. On a data-exchange return, `resuming` records any grant,
 discards the stash and goes straight to `idle`. An unauthorized `TAP_COLOR`
 resolves to `noop`. Removes and queued writes also check the current grant.
 
-After ordinary sign-in, queuing a new authorized edit removes those verses
-from older pending highlights in the same version, book and chapter. This
-prevents another Reader from replaying a stale color during the write.
+Queuing an authorized color change removes the edited verses from older
+pending highlights in the same version, book and chapter. If permission
+returns in the same tab and the new write is denied, the Reader retries
+the latest color after consent. With prompts disabled, removals also
+supersede pending highlights.
 
 A version filter refusal or failed catalog lookup does not revoke the Highlights
 grant or cancel other edits. A denied Highlights POST or DELETE (401/403)
@@ -56,7 +59,13 @@ saves and removals from this and earlier batches beneath canceled edits.
 Only a Highlights write that returns 403 clears the cached grant, because
 this Reader cannot prompt to restore it after an expired token.
 
-Changing accounts clears the queue and detaches the previous account's writer.
+Changing accounts clears the queue, detaches the previous account’s writer,
+and discards its pending permission request. Authenticated taps and denied
+writes carry the account ID across remounts. A signed-out tap can resume
+after sign-in and belongs to that account if a permission prompt is needed.
+The Reader discards legacy entries without an ownership field. Controlled
+Readers leave the pending list alone when their auth provider changes.
+
 Reads and writes capture their authorization before any Bible version lookup.
 A stale grant cannot start a write. The Reader keeps the selection for retry
 and updates the color row when the session or shared grant changes.
@@ -67,60 +76,61 @@ If the original account returns to the same passage before a detached save
 finishes, the Reader refreshes that passage once, provided the grant is still
 valid and the batch had no permission denial.
 
-The stash is a **list**, not a single slot: a fresh tap replaces it, but a queued
-optimistic write that loses permission (401/403) _appends_ its intent with
-verse-level last-wins. Two writes queued in different colors can each 401, and
-both intents must survive the re-grant — a single slot would let the second
-overwrite the first. On resume, `applyPendingHighlight` re-applies every live
-entry (each to its own scope, first-to-last); entries never overlap on verses.
+A fresh tap that needs permission replaces the pending list. If an in-flight
+batch loses permission, only denied verses without a newer queued or pending
+edit are added to the list. A newer signed-out tap in another Reader wins
+on overlapping verses. On sign-in, the Reader keeps that tap and retries
+only the remaining edits owned by the returning account. Dismissing one
+prompt leaves the other Reader’s edits intact.
+Verse numbers are compared within a Bible version,
+book, and chapter. A denial while highlights are off waits until highlights
+are enabled before opening a dialog, provided prompts are allowed.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> booting
-  booting --> disabled: flag off / no provider
-  booting --> enabled: flag on & provider
-
-  disabled --> enabled: AUTH_CHANGED (enabled)
-  enabled --> disabled: AUTH_CHANGED (disabled)
-
-  state disabled {
-    note right of disabled
-      TAP_COLOR → outcome "noop"
-      (inert, non-palette, empty selection)
-      no fetch / writes / dialogs
-    end note
-  }
-
-  state enabled {
-    --
+  state reader {
     state flow {
-      [*] --> resuming
-      resuming --> idle: no pending
-      resuming --> awaitingAuth: pending & not authed
-      resuming --> idle: pending & authed & permission / applyPending
-      resuming --> permissionDialog: pending & authed & no permission
+      [*] --> booting
+      booting --> disabled: flag off / no provider
+      booting --> enabled: flag on & provider
 
-      awaitingAuth --> idle: authed & permission / applyPending
-      awaitingAuth --> permissionDialog: authed & no permission
+      disabled --> enabled: AUTH_CHANGED (enabled)
+      enabled --> disabled: AUTH_CHANGED (disabled)
+
+      note right of disabled
+        TAP_COLOR → outcome "noop"
+        no new requests or dialogs
+      end note
+
+      state enabled {
+      [*] --> resuming
+      resuming --> idle: prompts disabled or no pending
+      resuming --> awaitingAuth: pending & not authed
+      resuming --> idle: different account / discard pending
+      resuming --> idle: matching account & permission / applyPending
+      resuming --> permissionDialog: eligible tap & no permission / bind account
+
+      awaitingAuth --> resuming: authenticated
+      awaitingAuth --> idle: no pending
 
       idle --> idle: TAP_COLOR authorized / optimistic write
       idle --> signInDialog: TAP_COLOR signed out / stash pending
       idle --> permissionDialog: TAP_COLOR no permission / stash pending
 
       signInDialog --> idle: CONFIRM_SIGN_IN / start sign-in redirect
-      signInDialog --> idle: DECLINE_SIGN_IN / clear pending, keep selection
+      signInDialog --> idle: DECLINE_SIGN_IN or host sign-in / discard this Reader's unconfirmed tap
 
       permissionDialog --> idle: CONFIRM_PERMISSION / start data-exchange
       permissionDialog --> idle: CANCEL_PERMISSION / clear pending, keep selection
 
       idle --> permissionDialog: PERMISSION_LOST (401/403 on write)
+      }
     }
     --
     state writer {
       [*] --> w_idle
-      w_idle --> writing: queue has work
-      writing --> w_idle: account reset clears the queue
-      writing --> w_idle: processWrite done / settle + shift
+      w_idle --> writing: enabled and queue has work
+      writing --> w_idle: batch settled or account changed
       w_idle --> w_idle: grant lost without prompts / cancel queue
     }
   }

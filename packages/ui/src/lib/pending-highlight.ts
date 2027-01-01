@@ -18,6 +18,10 @@
 import { getSessionStorage, removeStorageItem, setStorageItem } from '@youversion/platform-core';
 
 export type PendingHighlight = {
+  /** Identifies the Reader that can dismiss this unconfirmed sign-in tap. */
+  signInReaderId?: string;
+  /** Only taps made while signed out can be claimed by the next sign-in. */
+  userId: string | null;
   /** Verse numbers to highlight. */
   verses: number[];
   /** Highlight color, 6-char lowercase hex without `#`. */
@@ -59,6 +63,9 @@ function isJsonObject(value: JsonValue): value is JsonObject {
 }
 
 function parsePendingHighlight(item: JsonObject): PendingHighlight | undefined {
+  // Legacy entries lack ownership. Never treat them as signed-out taps.
+  const userId = item.userId;
+  if (userId !== null && !isText(userId)) return undefined;
   const verses = item.verses;
   const color = item.color;
   const book = item.book;
@@ -68,7 +75,8 @@ function parsePendingHighlight(item: JsonObject): PendingHighlight | undefined {
   if (!Array.isArray(verses) || !verses.every(isFiniteNumber)) return undefined;
   if (!isText(color) || !isText(book) || !isText(chapter)) return undefined;
   if (!isFiniteNumber(versionId) || !isFiniteNumber(timestamp)) return undefined;
-  return {
+  const pending: PendingHighlight = {
+    userId,
     verses,
     color,
     versionId,
@@ -76,6 +84,8 @@ function parsePendingHighlight(item: JsonObject): PendingHighlight | undefined {
     chapter,
     timestamp,
   };
+  if (isText(item.signInReaderId)) pending.signInReaderId = item.signInReaderId;
+  return pending;
 }
 
 function parsePendingHighlightList(raw: string): PendingHighlight[] | undefined {
@@ -101,7 +111,11 @@ function parsePendingHighlightList(raw: string): PendingHighlight[] | undefined 
 function writeEntries(entries: PendingHighlight[]): void {
   // A rejected write (quota / disabled storage) is tolerable here: the flow
   // simply won't resume after the redirect.
-  setStorageItem(getSessionStorage(), STORAGE_KEY, JSON.stringify(entries));
+  const storage = getSessionStorage();
+  if (!setStorageItem(storage, STORAGE_KEY, JSON.stringify(entries))) {
+    // A failed ownership update must not leave a signed-out tap available to another account.
+    removeStorageItem(storage, STORAGE_KEY);
+  }
 }
 
 /**
@@ -131,8 +145,8 @@ export function stashPendingHighlight(pending: PendingHighlight): void {
 
 /**
  * Appends an intent (a queued write that lost permission), applying verse-level
- * last-wins so entries never overlap on verses: the new entry's verses are
- * removed from earlier entries, entries left with zero verses are dropped, then
+ * last-wins within a version, book, and chapter: the new entry's verses are
+ * removed from matching entries, entries left with zero verses are dropped, then
  * the new entry is appended last. Expired entries are dropped in the process.
  *
  * @param now Injectable clock for tests; defaults to `Date.now()`.
@@ -142,6 +156,16 @@ export function appendPendingHighlight(pending: PendingHighlight, now: number = 
   const claimedVerses = new Set(pending.verses);
   const merged: PendingHighlight[] = [];
   for (const entry of existing) {
+    // The writer already excluded verses superseded by a newer signed-out tap.
+    if (!canResumeHighlight(entry, pending.userId)) continue;
+    if (
+      entry.versionId !== pending.versionId ||
+      entry.book !== pending.book ||
+      entry.chapter !== pending.chapter
+    ) {
+      merged.push(entry);
+      continue;
+    }
     const remaining = entry.verses.filter((verse) => !claimedVerses.has(verse));
     if (remaining.length === 0) continue;
     merged.push({ ...entry, verses: remaining });
@@ -206,6 +230,42 @@ export function discardPendingHighlightVerses(
   const pending = entries.filter((entry) => entry.verses.length > 0);
   if (pending.length) writeEntries(pending);
   else clearPendingHighlight();
+}
+
+export function canResumeHighlight(entry: PendingHighlight, userId: string | null): boolean {
+  return entry.userId === null || entry.userId === userId;
+}
+
+/** Bind signed-out taps and keep only retries belonging to the returning account. */
+export function claimPendingHighlights(userId: string): void {
+  const entries = peekPendingHighlights();
+  if (entries.every((entry) => entry.userId === userId)) return;
+  const eligible = entries.filter((entry) => canResumeHighlight(entry, userId));
+  if (eligible.length === 0) clearPendingHighlight();
+  else {
+    for (const entry of eligible) {
+      entry.userId = userId;
+      delete entry.signInReaderId;
+    }
+    writeEntries(eligible);
+  }
+}
+
+/** A Reader closing its prompt must leave the other Reader's pending edits alone. */
+export function discardPendingHighlightsFor(userId: string | null): void {
+  discardMatchingHighlights((entry) => entry.userId === userId);
+}
+
+export function discardPendingSignInTap(readerId: string): void {
+  discardMatchingHighlights((entry) => entry.signInReaderId === readerId);
+}
+
+function discardMatchingHighlights(matches: (entry: PendingHighlight) => boolean): void {
+  const entries = peekPendingHighlights();
+  const remaining = entries.filter((entry) => !matches(entry));
+  if (remaining.length === entries.length) return;
+  if (remaining.length === 0) clearPendingHighlight();
+  else writeEntries(remaining);
 }
 
 /** Discards all pending entries. Safe to call when there are none. */

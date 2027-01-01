@@ -15,6 +15,7 @@ import {
 const STORAGE_KEY = 'youversion-platform:pending-highlight';
 
 const base: PendingHighlight = {
+  userId: 'user-a',
   verses: [16, 17],
   color: 'ffec5b',
   versionId: 111,
@@ -52,6 +53,12 @@ describe('pending-highlight', () => {
   it('keeps an entry that is exactly at the TTL boundary', () => {
     stashPendingHighlight(base);
     expect(readPendingHighlights(base.timestamp + PENDING_HIGHLIGHT_TTL_MS)).toEqual([base]);
+  });
+
+  it('rejects legacy entries without a known sign-in state', () => {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify([{ ...base, userId: undefined }]));
+    expect(readPendingHighlights(base.timestamp)).toEqual([]);
+    expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 
   it('discards malformed JSON', () => {

@@ -207,7 +207,8 @@ export function useBibleReaderHighlights({
   // account scope while auth is loading, so the fetch is off. A profile that
   // still carries a `userId` in that window would otherwise let a POST through
   // that the withheld GET cannot show.
-  const userId = authContext?.userInfo?.userId ?? null;
+  // A controlled Reader never owns the tab's pending highlight authorization.
+  const userId = isControlled ? null : (authContext?.userInfo?.userId ?? null);
   const isAuthenticated = Boolean(authContext && !authContext.isLoading && userId);
   // Controlled mode keeps the machine disabled (provably inert) and never hits
   // the network — the dark-launch flag only gates the self-contained server path.
@@ -374,10 +375,10 @@ export function useBibleReaderHighlights({
 
   // ── Dialog state + commands ─────────────────────────────────────────────────
   const signInDialogOpen = useSelector(actorRef, (state) =>
-    state.matches({ enabled: { flow: 'signInDialog' } }),
+    state.matches({ flow: { enabled: 'signInDialog' } }),
   );
   const permissionDialogOpen = useSelector(actorRef, (state) =>
-    state.matches({ enabled: { flow: 'permissionDialog' } }),
+    state.matches({ flow: { enabled: 'permissionDialog' } }),
   );
 
   const api = useMemo<
