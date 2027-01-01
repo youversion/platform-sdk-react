@@ -78,13 +78,13 @@ export function ReaderAudio({
   const selectRecordings = useCallback<AudioBibleSelection>(
     (reference, catalog) => {
       const allowed = audioBibleSelection ? audioBibleSelection(reference, catalog) : catalog;
-      if (!preferredStableId) return allowed;
-      // On a new passage, try the saved choice, then the voice already in use.
+      if (!preferredStableId && !selectedRecordingKey) return allowed;
+      // If the exact pick misses, prefer the saved choice, then the voice already in use.
       const priority = (id: string) =>
         id === preferredStableId ? 0 : id === currentStableId ? 1 : 2;
       return [...allowed].sort((a, b) => priority(a.stable_id) - priority(b.stable_id));
     },
-    [audioBibleSelection, preferredStableId, currentStableId],
+    [audioBibleSelection, preferredStableId, selectedRecordingKey, currentStableId],
   );
   const handleRecordingSelect = useCallback(
     ({ recording, recordingKey }: AudioBibleRecording) => {

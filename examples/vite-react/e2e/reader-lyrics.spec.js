@@ -10,7 +10,7 @@ async function openLyrics(
   {
     johnChapterTwoReady,
     recordingReady,
-    alternateStableId,
+    recordingOverrides,
     missingAudioPassageId,
     unplayableRecordingId,
     booksReady,
@@ -60,8 +60,7 @@ async function openLyrics(
       return reply({
         data: ['Listener', 'Alternate', 'Untimed'].map((id) =>
           catalogRow(id, {
-            ...(id === 'Alternate' &&
-              alternateStableId !== undefined && { stable_id: alternateStableId }),
+            ...recordingOverrides?.[id],
             has_timings: id !== 'Untimed',
             copyright: 'Complete attribution for ' + id,
             bible_ids: [3034],
@@ -485,7 +484,9 @@ for (const alternateStableId of ['stable-Listener', '']) {
   test(`keeps the exact narrator with a ${alternateStableId ? 'duplicate' : 'blank'} stable ID across chapters and fallback`, async ({
     page,
   }) => {
-    const { dialog, media } = await openLyrics(page, { alternateStableId });
+    const { dialog, media } = await openLyrics(page, {
+      recordingOverrides: { Alternate: { stable_id: alternateStableId } },
+    });
     const picker = dialog.getByRole('combobox', { name: 'Switch Narrator' });
     await picker.selectOption({ label: 'Untimed' });
     await picker.selectOption({ label: 'Alternate' });
@@ -508,25 +509,31 @@ for (const alternateStableId of ['stable-Listener', '']) {
   });
 }
 
-test('keeps the current fallback until the saved narrator can play again', async ({ page }) => {
-  const { dialog, media } = await openLyrics(page);
-  await dialog
-    .getByRole('combobox', { name: 'Switch Narrator' })
-    .selectOption({ label: 'Untimed' });
-  // Only Alternate covers John 2. Listener returns before the saved narrator does.
-  for (const path of [
-    'Listener/books/JHN/chapters/2',
-    'Untimed/books/JHN/chapters/2',
-    'Untimed/books/ACT/chapters/INTRO',
-  ]) {
-    await page.route('**/' + path, (route) => route.fulfill({ status: 404, json: {} }));
-  }
-  const next = dialog.getByRole('button', { name: 'Next chapter' });
-  for (const source of ['#AlternateJHN.2', '#AlternateACT.INTRO', '#UntimedACT.1']) {
-    await next.click();
-    await playbackPosition(media, source);
-  }
-});
+for (const stableId of ['stable-Untimed', '']) {
+  test(`keeps the current fallback until the chosen narrator with a ${stableId ? 'durable' : 'blank'} ID can play again`, async ({
+    page,
+  }) => {
+    const { dialog, media } = await openLyrics(page, {
+      recordingOverrides: { Untimed: { stable_id: stableId } },
+    });
+    await dialog
+      .getByRole('combobox', { name: 'Switch Narrator' })
+      .selectOption({ label: 'Untimed' });
+    // Only Alternate covers John 2. Listener returns before the chosen narrator does.
+    for (const path of [
+      'Listener/books/JHN/chapters/2',
+      'Untimed/books/JHN/chapters/2',
+      'Untimed/books/ACT/chapters/INTRO',
+    ]) {
+      await page.route('**/' + path, (route) => route.fulfill({ status: 404, json: {} }));
+    }
+    const next = dialog.getByRole('button', { name: 'Next chapter' });
+    for (const source of ['#AlternateJHN.2', '#AlternateACT.INTRO', '#UntimedACT.1']) {
+      await next.click();
+      await playbackPosition(media, source);
+    }
+  });
+}
 
 test('keeps an automatic fallback across chapters and reopening without saving it', async ({
   page,
