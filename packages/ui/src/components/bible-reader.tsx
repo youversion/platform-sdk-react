@@ -433,7 +433,13 @@ function Root({
     return unsubscribe;
   }, [navigation, initialNavigation, versionId, book, chapter, setVersionId, setBook, setChapter]);
 
+  const [drawerHost, setDrawerHost] = useState<HTMLDivElement | null>(null);
+  const [passageHost, setPassageHost] = useState<HTMLDivElement | null>(null);
   const contextValue: BibleReaderContextType = {
+    drawerHost,
+    setDrawerHost,
+    passageHost,
+    setPassageHost,
     book,
     chapter,
     versionId,
@@ -494,7 +500,7 @@ function Root({
           data-yv-sdk
           data-yv-theme={theme}
           dir={interfaceDirection}
-          className="yv:flex yv:flex-col yv:h-full yv:bg-background yv:text-foreground"
+          className="yv:relative yv:flex yv:flex-col yv:h-full yv:bg-background yv:text-foreground"
         >
           {children}
         </div>
@@ -504,6 +510,20 @@ function Root({
 }
 
 function Content() {
+  const { setDrawerHost } = useBibleReaderContext();
+  return (
+    <div className="yv:relative yv:min-h-0 yv:flex-1">
+      <ChapterContent />
+      <div
+        ref={setDrawerHost}
+        className="yv:absolute yv:inset-x-0 yv:bottom-0 yv:z-10 yv:max-h-[75%] yv:overflow-auto"
+      />
+    </div>
+  );
+}
+
+function ChapterContent() {
+  const { setPassageHost } = useBibleReaderContext();
   const { t } = useTranslation(undefined, { i18n });
   const auth = useContext(YouVersionAuthContext);
   const {
@@ -1223,6 +1243,8 @@ function Content() {
   return (
     <main
       ref={scrollContainerRef}
+      tabIndex={0}
+      style={{ paddingBlockEnd: 'calc(3rem + var(--yv-drawer-height, 0px))' }}
       className="yv:*:max-w-lg yv:flex yv:flex-col yv:items-center yv:gap-6 yv:overflow-y-auto yv:px-6 yv:max-sm:px-4 yv:py-12 yv:h-full"
       onPointerDownCapture={(event) => {
         let activeElement = event.currentTarget.ownerDocument.activeElement;
@@ -1273,7 +1295,11 @@ function Content() {
           {t('chapterUnavailable')}
         </p>
       ) : (
-        <div className="yv:relative yv:w-full">
+        <div
+          ref={renderedReference ? setPassageHost : undefined}
+          dir={resolvedScriptureDirection}
+          className="yv:relative yv:w-full"
+        >
           <div
             aria-busy={showLoadingOverlay || undefined}
             className={cn(

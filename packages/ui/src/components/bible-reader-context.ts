@@ -25,6 +25,10 @@ export type BibleReaderContextType = VerseIndicatorProps & {
   setVersionId: Dispatch<SetStateAction<number>>;
   booksData: BibleBook[];
   booksLoading: boolean;
+  drawerHost: HTMLDivElement | null;
+  setDrawerHost: (element: HTMLDivElement | null) => void;
+  passageHost: HTMLDivElement | null;
+  setPassageHost: (element: HTMLDivElement | null) => void;
   currentFontFamily: FontFamily;
   setCurrentFontFamily: Dispatch<SetStateAction<FontFamily>>;
   currentFontSize: number;

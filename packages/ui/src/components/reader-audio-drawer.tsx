@@ -28,6 +28,7 @@ import { NextVerseIcon } from './icons/next-verse';
 import { PreviousVerseIcon } from './icons/previous-verse';
 
 type AudioDrawerProps = {
+  onCollapse?: () => void;
   clip?: AudioBibleRecording;
   availableRecordings: AudioBibleRecording[];
   onRecordingSelect: (selectedRecording: AudioBibleRecording) => void;
@@ -199,9 +200,12 @@ export const AudioDrawer = memo(function AudioDrawer({
   onNextChapter,
   isWholeChapter,
   timerMinutes,
+  onCollapse,
   setTimerMinutes,
 }: AudioDrawerProps): ReactNode {
   const { t } = useTranslation(undefined, { i18n });
+  const Title = onCollapse ? 'h2' : DialogTitle;
+  const swipe = useRef<{ id: number; x: number; y: number } | null>(null);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const toggleControlsRef = useRef<HTMLButtonElement>(null);
   const attributionButtonRef = useRef<HTMLButtonElement>(null);
@@ -254,8 +258,42 @@ export const AudioDrawer = memo(function AudioDrawer({
     </Button>
   );
   return (
-    <div className="yv:mx-3 yv:rounded-t-3xl yv:bg-background yv:px-5 yv:pt-3.5 yv:pb-[max(1.5rem,env(safe-area-inset-bottom))] yv:shadow-sm yv:text-center yv:overflow-auto yv:overscroll-contain yv:shrink-0 yv:max-h-[75%] yv:short:pt-1 yv:short:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-      <div className="yv:grid yv:grid-cols-[auto_minmax(0,1fr)_2.25rem] yv:items-start">
+    <div
+      onPointerDown={(event) => {
+        if (
+          !onCollapse ||
+          event.button !== 0 ||
+          !event.isPrimary ||
+          !(event.target instanceof HTMLElement) ||
+          event.target.closest('input,select')
+        )
+          return;
+        swipe.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        event.target.setPointerCapture(event.pointerId);
+      }}
+      onPointerCancel={() => {
+        swipe.current = null;
+      }}
+      onPointerUp={(event) => {
+        const start = swipe.current;
+        if (!start || event.pointerId !== start.id) return;
+        swipe.current = null;
+        const distance = event.clientY - start.y;
+        if (distance > 48 && distance > Math.abs(event.clientX - start.x)) onCollapse?.();
+      }}
+      className={cn(
+        onCollapse
+          ? 'yv:touch-pan-x yv:touch-pinch-zoom yv:short:touch-auto'
+          : 'yv:mx-3 yv:shadow-sm',
+        'yv:rounded-t-3xl yv:bg-background yv:px-5 yv:pt-3.5 yv:pb-[max(1.5rem,env(safe-area-inset-bottom))] yv:text-center yv:overflow-auto yv:overscroll-contain yv:shrink-0 yv:max-h-[75%] yv:short:pt-1 yv:short:pb-[max(0.5rem,env(safe-area-inset-bottom))]',
+      )}
+    >
+      <div
+        className={cn(
+          'yv:grid yv:grid-cols-[auto_minmax(0,1fr)_2.25rem] yv:items-start',
+          onCollapse && 'yv:touch-pan-x yv:touch-pinch-zoom',
+        )}
+      >
         <Button
           type="button"
           size="icon"
@@ -267,7 +305,7 @@ export const AudioDrawer = memo(function AudioDrawer({
               ? t('audio.expandControls', 'Expand audio controls')
               : t('audio.collapseControls', 'Collapse audio controls')
           }
-          onClick={() => setIsCollapsed(!isCollapsed)}
+          onClick={onCollapse ?? (() => setIsCollapsed(!isCollapsed))}
         >
           <ChevronDownIcon
             aria-hidden="true"
@@ -275,9 +313,9 @@ export const AudioDrawer = memo(function AudioDrawer({
           />
         </Button>
         <div className="yv:pt-2 yv:short:pt-0">
-          <DialogTitle className="yv:text-[13px] yv:font-bold yv:truncate">
+          <Title className="yv:text-[13px] yv:font-bold yv:truncate">
             <bdi dir="auto">{chapterTitle}</bdi>
-          </DialogTitle>
+          </Title>
           <p className="yv:text-[11px] yv:font-bold yv:text-muted-foreground yv:mt-1">
             <bdi dir="auto">{versionAbbreviation}</bdi>
           </p>

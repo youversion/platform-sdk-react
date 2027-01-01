@@ -121,8 +121,10 @@ function UserMenu() {
 }
 
 export type BibleReaderToolbarProps = {
-  /** Offer Lyrics playback when the Reader passage has eligible audio. */
+  /** Offer playback for eligible passages. Explicit false disables either mode. */
   audio?: boolean;
+  /** Enable focused Lyrics or non-modal Read Along. With audio alone, defaults to Lyrics. */
+  audioMode?: 'lyrics' | 'drawer';
   /** Restrict and order the Reader's catalog before chapter eligibility checks. */
   audioBibleSelection?: AudioBibleSelection;
   border?: 'top' | 'bottom';
@@ -135,7 +137,8 @@ export type BibleReaderToolbarProps = {
 };
 
 export function Toolbar({
-  audio,
+  audioMode,
+  audio = audioMode !== undefined,
   audioBibleSelection,
   border = 'top',
   onOpenBibleThemeSettings,
@@ -239,10 +242,49 @@ export function Toolbar({
   const canNavigatePrevious = !booksLoading && prevResult !== null;
   const canNavigateNext = !booksLoading && nextResult !== null;
   const chapterButtonRef = useRef<HTMLButtonElement>(null);
+  const settings = onOpenBibleThemeSettings ? (
+    <Button
+      size="sm"
+      variant="secondary"
+      aria-label={t('settingsAriaLabel')}
+      onClick={() => onOpenBibleThemeSettings(buildBibleThemeSettingsSnapshot())}
+    >
+      <GearIcon className="yv:text-foreground" />
+    </Button>
+  ) : (
+    <Popover>
+      <PopoverTrigger asChild aria-label={t('settingsAriaLabel')}>
+        <Button size="sm" variant="secondary">
+          <GearIcon className="yv:text-foreground" />
+        </Button>
+      </PopoverTrigger>
+
+      <PopoverContent
+        sideOffset={16}
+        heading={t('readerSettingsHeading')}
+        theme={background}
+        closeButtonClassName="yv:focus-visible:ring-inset yv:focus-visible:ring-ring"
+      >
+        <ReuseShadowBoundary>
+          <BibleThemeSettingsContent
+            theme={background}
+            fontSize={currentFontSize}
+            fontFamily={currentFontFamily}
+            lineSpacing={currentLineSpacing}
+            onFontDecreased={handleFontDecreased}
+            onFontIncreased={handleFontIncreased}
+            onFontSelected={handleFontSelected}
+            onChangeLineSpacing={handleLineSpacingChange}
+          />
+        </ReuseShadowBoundary>
+      </PopoverContent>
+    </Popover>
+  );
   const showSearch = search !== 'none';
 
   return (
     <section
+      data-yv-audio-toolbar={audio || undefined}
       dir={interfaceDirection}
       className={cn(
         'yv:flex yv:justify-center yv:gap-2 yv:p-4 yv:bg-background yv:border-border yv:max-w-screen yv:overflow-x-hidden',
@@ -254,8 +296,7 @@ export function Toolbar({
       <div
         className={cn(
           'yv:grid yv:w-full yv:items-center yv:sm:max-w-lg yv:max-w-[calc(100vw-2rem)] yv:gap-3',
-          audio &&
-            'yv:grid-flow-col yv:auto-cols-auto yv:max-sm:gap-1 yv:max-sm:max-w-full yv:max-[25rem]:[&>button:has(>svg)]:size-9 yv:max-[25rem]:[&>button:has(>svg)]:px-0 yv:max-[21.5rem]:gap-0',
+          audio && 'yv:max-sm:max-w-full',
           yvContext?.authEnabled
             ? showSearch
               ? 'yv:grid-cols-[auto_1fr_auto_auto_auto]'
@@ -279,7 +320,10 @@ export function Toolbar({
           >
             <BibleChapterPicker.Trigger>
               {({ chapterLabel, currentBook, loading }) => (
-                <div className="yv:grid yv:grid-cols-[auto_1fr_auto] yv:justify-start yv:grid-rows-1 yv:overflow-hidden yv:rounded-full yv:min-w-30 yv:bg-muted yv:text-muted-foreground yv:hover:bg-muted/80">
+                <div
+                  data-yv-picker=""
+                  className="yv:grid yv:grid-cols-[auto_1fr_auto] yv:justify-start yv:grid-rows-1 yv:overflow-hidden yv:rounded-full yv:min-w-30 yv:bg-muted yv:text-muted-foreground yv:hover:bg-muted/80"
+                >
                   <Button
                     className="yv:min-w-0 yv:group yv:place-self-center yv:touch-hitbox"
                     size="icon"
@@ -386,51 +430,46 @@ export function Toolbar({
         {audio && (
           <Suspense fallback={null}>
             <ReaderAudio
+              audioMode={audioMode}
               chapterButtonRef={chapterButtonRef}
               audioBibleSelection={audioBibleSelection}
             />
           </Suspense>
         )}
-        {showSearch ? <BibleReaderSearch /> : null}
-
-        {onOpenBibleThemeSettings ? (
-          <Button
-            size="sm"
-            variant="secondary"
-            aria-label={t('settingsAriaLabel')}
-            onClick={() => onOpenBibleThemeSettings(buildBibleThemeSettingsSnapshot())}
-          >
-            <GearIcon className="yv:text-foreground" />
-          </Button>
-        ) : (
-          <Popover>
-            <PopoverTrigger asChild aria-label={t('settingsAriaLabel')}>
-              <Button size="sm" variant="secondary">
-                <GearIcon className="yv:text-foreground" />
-              </Button>
-            </PopoverTrigger>
-
-            <PopoverContent
-              sideOffset={16}
-              heading={t('readerSettingsHeading')}
-              theme={background}
-              closeButtonClassName="yv:focus-visible:ring-inset yv:focus-visible:ring-ring"
-            >
-              <ReuseShadowBoundary>
-                <BibleThemeSettingsContent
-                  theme={background}
-                  fontSize={currentFontSize}
-                  fontFamily={currentFontFamily}
-                  lineSpacing={currentLineSpacing}
-                  onFontDecreased={handleFontDecreased}
-                  onFontIncreased={handleFontIncreased}
-                  onFontSelected={handleFontSelected}
-                  onChangeLineSpacing={handleLineSpacingChange}
-                />
-              </ReuseShadowBoundary>
-            </PopoverContent>
-          </Popover>
+        {showSearch &&
+          (audio ? (
+            <div data-yv-search="">
+              <BibleReaderSearch />
+            </div>
+          ) : (
+            <BibleReaderSearch />
+          ))}
+        {audio && showSearch && (
+          <div data-yv-overflow="">
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button size="icon" variant="secondary" aria-label={t('moreMenuAriaLabel')}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+                    {[5, 12, 19].map((cx) => (
+                      <circle key={cx} cx={cx} cy="12" r="2" />
+                    ))}
+                  </svg>
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent
+                theme={background}
+                heading={t('moreMenuAriaLabel')}
+                className="yv:w-auto"
+              >
+                <div className="yv:flex yv:gap-3">
+                  <BibleReaderSearch />
+                  {settings}
+                </div>
+              </PopoverContent>
+            </Popover>
+          </div>
         )}
+        {audio && showSearch ? <div data-yv-settings="">{settings}</div> : settings}
       </div>
     </section>
   );

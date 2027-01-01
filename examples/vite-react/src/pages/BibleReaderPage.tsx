@@ -2,6 +2,8 @@ import { BibleReader, type BibleReaderNavigation } from '@youversion/platform-re
 import { Square } from 'lucide-react';
 
 export function BibleReaderPage({ navigation }: { navigation: BibleReaderNavigation }) {
+  const mode = new URLSearchParams(window.location.search).get('audioMode');
+  const audioMode = mode === 'drawer' || mode === 'lyrics' ? mode : undefined;
   const defaultLanguageId = import.meta.env.VITE_YVP_DEFAULT_LANGUAGE_ID?.trim() || undefined;
 
   return (
@@ -26,7 +28,7 @@ export function BibleReaderPage({ navigation }: { navigation: BibleReaderNavigat
             },
           ]}
         >
-          <BibleReader.Toolbar audio border="bottom" />
+          <BibleReader.Toolbar audio audioMode={audioMode} border="bottom" />
           <BibleReader.Content />
         </BibleReader.Root>
       </div>
