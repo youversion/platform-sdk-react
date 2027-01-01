@@ -25,6 +25,7 @@ import {
   YouVersionAuthContext,
 } from '@youversion/platform-react-hooks';
 import {
+  Fragment,
   useCallback,
   useContext,
   useEffect,
@@ -433,7 +434,12 @@ function Root({
     return unsubscribe;
   }, [navigation, initialNavigation, versionId, book, chapter, setVersionId, setBook, setChapter]);
 
+  const [drawerHost, setDrawerHost] = useState<HTMLDivElement | null>(null);
+  const [passageHost, setPassageHost] = useState<HTMLDivElement | null>(null);
   const contextValue: BibleReaderContextType = {
+    drawerHost,
+    passageHost,
+    setPassageHost,
     book,
     chapter,
     versionId,
@@ -494,9 +500,15 @@ function Root({
           data-yv-sdk
           data-yv-theme={theme}
           dir={interfaceDirection}
-          className="yv:flex yv:flex-col yv:h-full yv:bg-background yv:text-foreground"
+          className="yv:relative yv:flex yv:flex-col yv:h-full yv:bg-background yv:text-foreground"
         >
-          {children}
+          {/* Keep child state when a host switches between one child and an array beside the drawer. */}
+          <Fragment key="reader-content">{children}</Fragment>
+          <div
+            data-yv-drawer-host=""
+            ref={setDrawerHost}
+            className="yv:shrink-0 yv:max-h-[min(75%,100%_-_8rem)] yv:overflow-auto yv:overscroll-contain yv:empty:hidden"
+          />
         </div>
       </BibleReaderContext.Provider>
     </ShadowIsolationBoundary>
@@ -504,6 +516,7 @@ function Root({
 }
 
 function Content() {
+  const { setPassageHost } = useBibleReaderContext();
   const { t } = useTranslation(undefined, { i18n });
   const auth = useContext(YouVersionAuthContext);
   const {
@@ -1222,8 +1235,9 @@ function Content() {
 
   return (
     <main
+      data-yv-reader-content=""
       ref={scrollContainerRef}
-      className="yv:*:max-w-lg yv:flex yv:flex-col yv:items-center yv:gap-6 yv:overflow-y-auto yv:px-6 yv:max-sm:px-4 yv:py-12 yv:h-full"
+      className="yv:*:max-w-lg yv:flex yv:flex-col yv:items-center yv:gap-6 yv:overflow-y-auto yv:px-6 yv:max-sm:px-4 yv:py-12 yv:short:py-2 yv:h-full yv:min-h-0 yv:flex-1"
       onPointerDownCapture={(event) => {
         let activeElement = event.currentTarget.ownerDocument.activeElement;
         while (activeElement?.shadowRoot?.activeElement) {
@@ -1273,7 +1287,11 @@ function Content() {
           {t('chapterUnavailable')}
         </p>
       ) : (
-        <div className="yv:relative yv:w-full">
+        <div
+          ref={renderedReference ? setPassageHost : undefined}
+          dir={resolvedScriptureDirection}
+          className="yv:relative yv:w-full"
+        >
           <div
             aria-busy={showLoadingOverlay || undefined}
             className={cn(

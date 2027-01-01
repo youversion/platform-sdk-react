@@ -414,3 +414,96 @@
   list-style: revert-layer;
   text-transform: revert-layer;
 }
+
+@layer yv-sdk-utilities {
+  @keyframes yv-speaking {
+    to {
+      transform: scaleY(0.35);
+    }
+  }
+
+  /* Move the toolbar and its trailing siblings together, only for an open drawer. */
+  [data-yv-reader-content] ~ [data-yv-audio-toolbar]:has(~ [data-yv-drawer-host]:not(:empty)),
+  [data-yv-reader-content] ~ [data-yv-audio-toolbar] ~ :has(~ [data-yv-drawer-host]:not(:empty)) {
+    order: 1;
+  }
+  [data-yv-audio-toolbar] {
+    container-type: inline-size;
+    flex-shrink: 0;
+  }
+
+  [data-yv-audio-toolbar] > div {
+    display: flex;
+    max-inline-size: 32rem;
+    gap: 0.75rem;
+  }
+
+  [data-yv-audio-toolbar] > div > [data-yv-picker] {
+    flex: 1;
+  }
+
+  [data-yv-overflow] {
+    display: none;
+  }
+  [data-yv-audio] {
+    inline-size: 2.25rem;
+    flex: none;
+    transition:
+      inline-size 160ms,
+      opacity 160ms,
+      margin-inline-end 160ms;
+  }
+  [data-yv-audio='hidden'] {
+    inline-size: 0;
+    margin-inline-end: -0.75rem;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  @container (width < 40rem) {
+    [data-yv-audio-toolbar] > div {
+      gap: 0.25rem;
+    }
+    [data-yv-audio='hidden'] {
+      margin-inline-end: -0.25rem;
+    }
+    [data-yv-audio-toolbar] [data-yv-picker] + button {
+      min-inline-size: 2.75rem;
+      max-inline-size: 4rem;
+      padding-inline: 0.5rem;
+    }
+    [data-yv-audio-toolbar] :is([data-yv-settings], [data-yv-search]) > button {
+      inline-size: 2.25rem;
+      padding-inline: 0;
+    }
+    [data-yv-audio-toolbar] [data-yv-search] {
+      inline-size: 2.25rem;
+      transition:
+        inline-size 160ms,
+        margin-inline-end 160ms,
+        opacity 160ms;
+    }
+    /* Keep the original anchor while either direct popover is open. */
+    [data-yv-audio-toolbar]
+      > div:not(:has(:is([data-yv-search], [data-yv-settings]) > [aria-expanded='true'])) {
+      [data-yv-audio='available'] ~ [data-yv-search] {
+        inline-size: 0;
+        margin-inline-end: -0.25rem;
+        visibility: hidden;
+        opacity: 0;
+      }
+      [data-yv-audio='available'] ~ [data-yv-settings] {
+        display: none;
+      }
+      [data-yv-audio='available'] ~ [data-yv-overflow] {
+        display: block;
+      }
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-yv-audio],
+    [data-yv-audio-toolbar] [data-yv-search] {
+      transition: none;
+    }
+  }
+}

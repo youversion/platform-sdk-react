@@ -17,7 +17,7 @@ import {
   type Mock,
   type MockInstance,
 } from 'vitest';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   DataExchangeClient,
@@ -47,6 +47,7 @@ import { HIGHLIGHTS_LIVE, setHighlightsLive } from '@/lib/feature-flags';
 import { peekPendingHighlights } from '@/lib/pending-highlight';
 import { fillFor, mockUserInfo } from '@/test/highlights-test-utils';
 import { installResizeObserverStub } from '@/test/dom-stubs';
+import { AudioDrawer } from './reader-audio-drawer';
 import { ReaderAudio } from './reader-audio';
 import { BibleReaderNavigation } from './bible-reader-navigation';
 
@@ -195,6 +196,7 @@ function readerJsx(props: Partial<BibleReaderRootProps> = {}) {
     <BibleReader.Root defaultVersionId={111} defaultBook="JHN" defaultChapter="1" {...props}>
       <BibleReader.Content />
       <BibleReader.Toolbar />
+      {props.children}
     </BibleReader.Root>
   );
 }
@@ -214,94 +216,161 @@ function renderReader(props: Partial<BibleReaderRootProps> = {}, overrides?: Hoo
   return render(wrapReader(props, overrides));
 }
 
-it('waits for both controlled fields before playing the next book', async () => {
-  onTestFinished(() => {
-    vi.restoreAllMocks();
-  });
-  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
-  const acts: BibleBook = {
-    id: 'ACT',
-    title: 'Acts',
-    full_title: 'Acts',
-    canon: 'new_testament',
-    intro: { id: 'INTRO', title: 'Introduction', passage_id: 'ACT.INTRO' },
-    chapters: [{ id: '2', title: '2', passage_id: 'ACT.2' }],
-  };
-  const overrides: HookOverrides = {
-    ...defaultOverrides(),
-    useBooks: () => ({
-      books: { data: [...mockBooks, acts], next_page_token: null },
-      loading: false,
-      error: null,
-      refetch: vi.fn(),
-    }),
-    useAudioBibleRecordings: ({ passageId }) => {
-      if (passageId === 'JHN.INTRO')
-        return { data: null, loading: false, error: null, refetch: vi.fn() };
-      const clip = {
-        recording: {
-          id: 'a',
-          stable_id: 'a',
-          title: 'Reader',
-          has_timings: false,
-          dramatized: false,
-          copyright: null,
-          organization_id: null,
-          bible_ids: [111],
-          language_tag: 'en',
-        },
-        recordingKey: 'a',
-        url: 'https://example.test/' + passageId,
-        start: 0,
-        end: 12,
-        cues: [],
-      };
-      return {
-        data: { activeRecording: clip, availableRecordings: [clip] },
+it.each(['lyrics', 'drawer'] as const)(
+  'waits for controlled fields and honors superseding destinations in %s',
+  async (mode) => {
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+    const acts: BibleBook = {
+      id: 'ACT',
+      title: 'Acts',
+      full_title: 'Acts',
+      canon: 'new_testament',
+      intro: { id: 'INTRO', title: 'Introduction', passage_id: 'ACT.INTRO' },
+      chapters: [{ id: '2', title: '2', passage_id: 'ACT.2' }],
+    };
+    const overrides: HookOverrides = {
+      ...defaultOverrides(),
+      useBooks: () => ({
+        books: { data: [...mockBooks, acts], next_page_token: null },
         loading: false,
         error: null,
         refetch: vi.fn(),
-      };
-    },
-  };
-  const changeChapter = vi.fn();
-  const reader = (book: string, chapter: string) => (
-    <HookOverrideProvider overrides={overrides}>
-      <ReuseShadowBoundary>
-        <BibleReader.Root
-          book={book}
-          chapter={chapter}
-          versionId={111}
-          onChapterChange={changeChapter}
-        >
-          <ReaderAudio chapterButtonRef={{ current: null }} />
-        </BibleReader.Root>
-      </ReuseShadowBoundary>
-    </HookOverrideProvider>
-  );
-  const view = render(reader('JHN', '2'));
-  const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Play' }));
-  await user.click(screen.getByRole('button', { name: 'Next chapter' }));
-  expect(changeChapter).toHaveBeenCalledWith('INTRO');
-  view.rerender(reader('ACT', '2'));
-  expect(screen.getByRole('button', { name: 'Previous chapter' })).toBeDisabled();
-  expect(play).toHaveBeenCalledTimes(1);
-  view.rerender(reader('ACT', 'INTRO'));
-  expect(play).toHaveBeenCalledTimes(2);
-  expect(screen.getByRole('dialog').querySelector('audio')).toHaveAttribute(
-    'src',
-    'https://example.test/ACT.INTRO',
-  );
-  // An intermediate chapter without coverage must not close Lyrics either.
-  await user.click(screen.getByRole('button', { name: 'Previous chapter' }));
-  view.rerender(reader('JHN', 'INTRO'));
-  expect(screen.getByRole('dialog')).toBeVisible();
-  view.rerender(reader('JHN', '2'));
-  expect(play).toHaveBeenCalledTimes(3);
-});
+      }),
+      useAudioBibleRecordings: ({ passageId }) => {
+        if (passageId === 'JHN.INTRO')
+          return { data: null, loading: false, error: null, refetch: vi.fn() };
+        const clip = {
+          recording: {
+            id: 'a',
+            stable_id: 'a',
+            title: 'Reader',
+            has_timings: false,
+            dramatized: false,
+            copyright: null,
+            organization_id: null,
+            bible_ids: [111],
+            language_tag: 'en',
+          },
+          recordingKey: 'a',
+          url: 'https://example.test/' + passageId,
+          start: 0,
+          end: 12,
+          cues: [
+            { timing: { passage_id: passageId + '.2', start_ms: 4000, end_ms: 8000 }, verses: [2] },
+          ],
+        };
+        return {
+          data: { activeRecording: clip, availableRecordings: [clip] },
+          loading: false,
+          error: null,
+          refetch: vi.fn(),
+        };
+      },
+    };
+    const navigation = new BibleReaderNavigation();
+    const changeChapter = vi.fn();
+    const reader = (book: string, chapter: string) => (
+      <HookOverrideProvider overrides={overrides}>
+        <ReuseShadowBoundary>
+          <BibleReader.Root
+            navigation={navigation}
+            book={book}
+            chapter={chapter}
+            versionId={111}
+            onChapterChange={changeChapter}
+          >
+            {mode === 'drawer' ? (
+              <BibleReader.Toolbar audioMode={mode} />
+            ) : (
+              <ReaderAudio audioMode={mode} chapterButtonRef={{ current: null }} />
+            )}
+          </BibleReader.Root>
+        </ReuseShadowBoundary>
+      </HookOverrideProvider>
+    );
+    const view = render(reader('JHN', '2'));
+    const user = userEvent.setup();
+    const player = () =>
+      screen.getByRole(mode === 'drawer' ? 'group' : 'dialog', { name: /Acts|John/ });
+    await user.click(await screen.findByRole('button', { name: 'Play' }));
+    await user.click(within(player()).getByRole('button', { name: 'Next chapter' }));
+    expect(changeChapter).toHaveBeenCalledWith('INTRO');
+    view.rerender(reader('ACT', '2'));
+    expect(within(player()).getByRole('button', { name: 'Previous chapter' })).toBeDisabled();
+    expect(play).toHaveBeenCalledTimes(1);
+    view.rerender(reader('ACT', 'INTRO'));
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(view.container.ownerDocument.querySelector('audio')).toHaveAttribute(
+      'src',
+      'https://example.test/ACT.INTRO',
+    );
+    // An intermediate chapter without coverage must not close the player.
+    const previous =
+      mode === 'drawer'
+        ? screen.getAllByRole('button', { name: 'Previous chapter' })[0]!
+        : within(player()).getByRole('button', { name: 'Previous chapter' });
+    await user.click(previous);
+    view.rerender(reader('JHN', 'INTRO'));
+    expect(player()).toBeVisible();
+    view.rerender(reader('JHN', '2'));
+    expect(play).toHaveBeenCalledTimes(3);
+    await user.click(within(player()).getByRole('button', { name: 'Next chapter' }));
+    view.rerender(reader('JHN', '1'));
+    expect(view.container.ownerDocument.querySelector('audio')).toHaveAttribute(
+      'src',
+      'https://example.test/JHN.1',
+    );
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
+    if (mode === 'drawer') {
+      const collapse = () =>
+        user.click(within(player()).getByRole('button', { name: 'Collapse audio controls' }));
+      const expand = () =>
+        user.click(screen.getByRole('button', { name: 'Expand audio controls' }));
+      const timer = () => screen.getByRole('combobox', { name: 'Sleep Timer' });
+      await user.selectOptions(timer(), '5');
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Playback speed' }), '1.5');
+      await user.click(within(player()).getByRole('button', { name: 'Next chapter' }));
+      await collapse();
+      // The host commits after dismissal. Playback and settings follow it.
+      view.rerender(reader('JHN', '2'));
+      await expand();
+      expect(timer()).toHaveValue('5');
+      const media = view.container.querySelector('audio');
+      if (!media) throw new Error('Expected a mounted Reader audio session');
+      expect(media.playbackRate).toBe(1.5);
+      expect(media).toHaveAttribute('src', 'https://example.test/JHN.2');
+      expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
+      // A declined automatic advance must still be cancellable when collapsed.
+      await collapse();
+      changeChapter.mockClear();
+      media.currentTime = 12;
+      fireEvent.ended(media);
+      expect(changeChapter).toHaveBeenCalledWith('INTRO');
+      await expand();
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await user.click(await screen.findByRole('button', { name: 'Play' }));
+      expect(view.container.querySelector('audio')).toHaveAttribute(
+        'src',
+        'https://example.test/JHN.2',
+      );
+      act(() => navigation.focusReference({ versionId: 111, passageId: 'JHN.2.2' }));
+      expect(within(player()).getByRole('slider')).toHaveValue('4');
+      await user.click(screen.getByRole('button', { name: 'Pause' }));
+      view.rerender(reader('JHN', 'INTRO'));
+      expect(view.container.querySelector('audio')).toBeNull();
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: en.changeBibleBookAndChapterAriaLabel }),
+        ).toHaveFocus(),
+      );
+    }
+  },
+);
 
 it('keeps reader-owned scripture in the reader tree without a standalone shadow boundary', async () => {
   const { container } = render(
@@ -1584,6 +1653,33 @@ function renderIframeReader(
   expect(getVerseEl(mount, 1)).not.toBeInstanceOf(HTMLElement);
   return { ...view, mount, iframeDocument };
 }
+
+it('recognizes a drawer swipe in the Reader iframe', () => {
+  const dismiss = vi.fn();
+  const view = renderIframeReader({
+    children: (
+      <AudioDrawer
+        chapterTitle="Iframe chapter"
+        onDismissDrawer={dismiss}
+        availableRecordings={[]}
+        onRecordingSelect={vi.fn()}
+        shouldPlay={false}
+        onTogglePlayback={vi.fn()}
+        playbackRate={1}
+        setPlaybackRate={vi.fn()}
+        seekToSeconds={vi.fn()}
+        isWholeChapter
+        timerMinutes={0}
+        setTimerMinutes={vi.fn()}
+      />
+    ),
+  });
+  const title = view.getByText('Iframe chapter');
+  const touch = { identifier: 1, clientX: 10, clientY: 10 };
+  fireEvent.touchStart(title, { touches: [touch] });
+  fireEvent.touchEnd(title, { changedTouches: [{ ...touch, clientY: 90 }] });
+  expect(dismiss).toHaveBeenCalledOnce();
+});
 
 it('matches top-document selection and Copy payloads in an iframe and clears on a second verse tap', async () => {
   const topSelections = verseSelectSpy();

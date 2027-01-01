@@ -1,6 +1,17 @@
 'use client';
 
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ReadAlong } from './read-along';
+import { AudioProgressRing } from './audio-progress-ring';
+import {
+  memo,
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { getAdjacentChapter, getHttpStatus } from '@youversion/platform-core';
 import {
@@ -19,32 +30,60 @@ import { readerFontStack } from '@/lib/verse-html-utils';
 import { useBibleReaderContext } from './bible-reader-context';
 import { Dialog, DialogContent } from './ui/dialog';
 import { Button } from './ui/button';
+import { ChevronDownIcon } from './icons/chevron-down';
 import { PlayIcon } from './icons/play';
 import { ChevronBackwardIcon } from './icons/chevron-backward';
-import { AudioDrawer, PlaybackPositionContext } from './reader-audio-drawer';
+import { AudioDrawer, getPlaybackProgress, PlaybackPositionContext } from './reader-audio-drawer';
 
 const preambleVerses = [1];
+type ChapterRequest = {
+  book: string;
+  chapter: string;
+  targetBook: string;
+  targetChapter: string;
+};
 
 export function ReaderAudio({
+  chapterRequest,
+  audioMode,
   audioBibleSelection,
   chapterButtonRef,
 }: {
+  chapterRequest?: React.Ref<(book: string, chapter: string) => void>;
+  audioMode?: 'lyrics' | 'drawer';
   audioBibleSelection?: AudioBibleSelection;
   chapterButtonRef: React.RefObject<HTMLButtonElement | null>;
 }): React.ReactNode {
   const { book, chapter, versionId, verseFocus, background } = useBibleReaderContext();
   const { t } = useTranslation(undefined, { i18n });
   const [playbackVersionId, setPlaybackVersionId] = useState(versionId);
-  const [isLyricsOpen, setIsLyricsOpen] = useState(false);
+  const [hasSession, setHasSession] = useState(false);
   const [preferredRecordingKey, setPreferredRecordingKey] = useState<string>();
   const [supportsHls] = useState(canPlayHls);
   const playButtonRef = useRef<HTMLButtonElement>(null);
   // A controlled host can commit book and chapter separately. Look up the
   // requested chapter, but wait for both fields before playing or closing.
-  const [pendingChapter, setPendingChapter] = useState<string>();
+  const [pendingChapter, setPendingChapter] = useState<ChapterRequest>();
+  const requestChapter = useCallback(
+    (targetBook: string, targetChapter: string) => {
+      if (hasSession) setPendingChapter({ book, chapter, targetBook, targetChapter });
+    },
+    [book, chapter, hasSession],
+  );
+  useImperativeHandle(chapterRequest, () => requestChapter, [requestChapter]);
   const chapterReference = `${book}.${chapter}`;
-  if (pendingChapter && (!isLyricsOpen || pendingChapter === chapterReference || verseFocus))
-    setPendingChapter(undefined);
+  if (pendingChapter) {
+    const { targetBook, targetChapter } = pendingChapter;
+    // A third value is a new host destination, not a partially committed step.
+    if (
+      !hasSession ||
+      verseFocus ||
+      (book === targetBook && chapter === targetChapter) ||
+      (book !== pendingChapter.book && book !== targetBook) ||
+      (chapter !== pendingChapter.chapter && chapter !== targetChapter)
+    )
+      setPendingChapter(undefined);
+  }
   const awaitingFocus =
     verseFocus !== null &&
     (verseFocus.versionId !== versionId ||
@@ -52,13 +91,17 @@ export function ReaderAudio({
       verseFocus.chapter !== chapter);
   const awaitingNavigation = !!pendingChapter || awaitingFocus;
   const isVerseRange = verseFocus && verseFocus.verses.length > 0 && !verseFocus.showsFullChapter;
-  const passageId = pendingChapter ?? (isVerseRange ? verseFocus.passageId : chapterReference);
+  const passageId = pendingChapter
+    ? pendingChapter.targetBook + '.' + pendingChapter.targetChapter
+    : isVerseRange
+      ? verseFocus.passageId
+      : chapterReference;
   const [playbackFailures, setPlaybackFailures] = useState<{
     passageId: string;
     recordingKeys: string[];
   }>();
   const excludedRecordingKeys =
-    playbackFailures?.passageId === passageId && isLyricsOpen
+    playbackFailures?.passageId === passageId && hasSession
       ? playbackFailures.recordingKeys
       : undefined;
   if (playbackFailures && !excludedRecordingKeys) setPlaybackFailures(undefined);
@@ -78,7 +121,7 @@ export function ReaderAudio({
       select: audioBibleSelection,
       preferredRecordingKey,
       excludedRecordingKeys,
-      loadAllRecordings: isLyricsOpen,
+      loadAllRecordings: hasSession,
     },
   );
   const data = awaitingNavigation ? null : recordings.data;
@@ -91,61 +134,103 @@ export function ReaderAudio({
   // Reset the player without remounting the Reader's catalog owner.
   if (playbackVersionId !== versionId) {
     setPlaybackVersionId(versionId);
-    setIsLyricsOpen(false);
+    setHasSession(false);
     setPreferredRecordingKey(undefined);
     setPlaybackFailures(undefined);
-  } else if (isLyricsOpen && !loading && !data && !retryRecordingLoad) setIsLyricsOpen(false);
-  else if (isLyricsOpen && activeRecordingKey && activeRecordingKey !== preferredRecordingKey)
+  } else if (hasSession && !loading && !data && !retryRecordingLoad) setHasSession(false);
+  else if (hasSession && activeRecordingKey && activeRecordingKey !== preferredRecordingKey)
     setPreferredRecordingKey(activeRecordingKey);
+  const [lastAvailable, setLastAvailable] = useState(false);
+  const available = loading || (hasSession && retryRecordingLoad) ? lastAvailable : !!data;
+  if (available !== lastAvailable) setLastAvailable(available);
+  const drawer = audioMode === 'drawer';
+  // React focus events include the portaled controls. Loading the next chapter
+  // can disable the focused control before we know that playback has ended.
+  const drawerHadFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (hasSession || !drawerHadFocus.current) return;
+    drawerHadFocus.current = false;
+    const play = playButtonRef.current;
+    if (!play || play.ownerDocument.activeElement !== play.ownerDocument.body) return;
+    (play.disabled ? chapterButtonRef.current : play)?.focus({ preventScroll: true });
+  }, [hasSession, chapterButtonRef]);
+  const player = hasSession && (
+    <ReaderPlayer
+      awaitingChapter={!!pendingChapter}
+      chapterButtonRef={chapterButtonRef}
+      drawerButtonRef={drawer ? playButtonRef : undefined}
+      passageId={awaitingNavigation ? '' : passageId}
+      isWholeChapter={!isVerseRange}
+      clip={data?.activeRecording}
+      retryRecordingLoad={retryRecordingLoad}
+      availableRecordings={data?.availableRecordings ?? []}
+      onChapterRequest={requestChapter}
+      onRecordingKeyChange={setPreferredRecordingKey}
+      onRecordingUnavailable={handleRecordingUnavailable}
+      close={() => setHasSession(false)}
+    />
+  );
   return (
     <>
-      {(data || isLyricsOpen) && (
-        <Button
-          ref={playButtonRef}
-          type="button"
-          size="icon"
-          variant="secondary"
-          aria-haspopup="dialog"
-          aria-label={t('audio.play', 'Play')}
-          onClick={() => setIsLyricsOpen(true)}
-        >
-          <PlayIcon className="yv:size-4" />
-        </Button>
+      <div
+        data-yv-audio={available ? 'available' : 'hidden'}
+        aria-hidden={!available}
+        inert={!available}
+        onFocusCapture={() => {
+          drawerHadFocus.current = drawer && hasSession;
+        }}
+        onBlurCapture={(event) => {
+          if (event.relatedTarget || !event.target.matches(':disabled'))
+            drawerHadFocus.current = false;
+        }}
+      >
+        {drawer && hasSession ? (
+          player
+        ) : (
+          <Button
+            ref={playButtonRef}
+            type="button"
+            size="icon"
+            variant="secondary"
+            disabled={!data}
+            aria-haspopup={drawer ? undefined : 'dialog'}
+            aria-label={t('audio.play', 'Play')}
+            onClick={() => setHasSession(true)}
+          >
+            <PlayIcon className="yv:size-4" />
+          </Button>
+        )}
+      </div>
+      {!drawer && (
+        <Dialog key={versionId} open={hasSession} onOpenChange={setHasSession}>
+          <DialogContent
+            theme={background}
+            // Outside the shadow root the document scroll lock sees only the host.
+            // Keep native scrolling inside the player and its attribution dialog.
+            onWheel={(event) => event.stopPropagation()}
+            onTouchMove={(event) => event.stopPropagation()}
+            aria-describedby={undefined}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              (playButtonRef.current?.disabled
+                ? chapterButtonRef.current
+                : playButtonRef.current
+              )?.focus({ preventScroll: true });
+            }}
+            className="yv:flex yv:flex-col yv:w-full yv:max-w-lg yv:h-dvh yv:max-h-[56rem] yv:overflow-hidden yv:overscroll-contain yv:p-0 yv:bg-[var(--yv-lyrics-canvas)] yv:rounded-[28px]"
+          >
+            {player}
+          </DialogContent>
+        </Dialog>
       )}
-      <Dialog key={versionId} open={isLyricsOpen} onOpenChange={setIsLyricsOpen}>
-        <DialogContent
-          theme={background}
-          // Outside the shadow root the document scroll lock sees only the host.
-          // Keep native scrolling inside the player and its attribution dialog.
-          onWheel={(event) => event.stopPropagation()}
-          onTouchMove={(event) => event.stopPropagation()}
-          aria-describedby={undefined}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            (playButtonRef.current ?? chapterButtonRef.current)?.focus({ preventScroll: true });
-          }}
-          className="yv:flex yv:flex-col yv:w-full yv:max-w-lg yv:h-dvh yv:max-h-[56rem] yv:overflow-hidden yv:overscroll-contain yv:p-0 yv:bg-[var(--yv-lyrics-canvas)] yv:rounded-[28px]"
-        >
-          {isLyricsOpen && (
-            <Lyrics
-              passageId={awaitingNavigation ? '' : passageId}
-              isWholeChapter={!isVerseRange}
-              clip={data?.activeRecording}
-              retryRecordingLoad={retryRecordingLoad}
-              availableRecordings={data?.availableRecordings ?? []}
-              onChapterRequest={setPendingChapter}
-              onRecordingKeyChange={setPreferredRecordingKey}
-              onRecordingUnavailable={handleRecordingUnavailable}
-              close={() => setIsLyricsOpen(false)}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
     </>
   );
 }
 
-function Lyrics({
+function ReaderPlayer({
+  awaitingChapter,
+  chapterButtonRef,
+  drawerButtonRef,
   passageId,
   isWholeChapter,
   clip,
@@ -156,19 +241,35 @@ function Lyrics({
   onRecordingUnavailable,
   close,
 }: {
+  chapterButtonRef: React.RefObject<HTMLButtonElement | null>;
+  awaitingChapter: boolean;
+  drawerButtonRef?: React.RefObject<HTMLButtonElement | null>;
   passageId: string;
   isWholeChapter: boolean;
   clip?: AudioBibleRecording;
   availableRecordings: AudioBibleRecording[];
   retryRecordingLoad?: () => void;
-  onChapterRequest: (passageId: string) => void;
+  onChapterRequest: (book: string, chapter: string) => void;
   onRecordingKeyChange: (recordingKey: string) => void;
   onRecordingUnavailable: (recordingKey: string) => void;
   close: () => void;
 }) {
   const { t } = useTranslation(undefined, { i18n });
-  const { book, chapter, booksData, booksLoading, versionId, setBook, setChapter } =
-    useBibleReaderContext();
+  const [expanded, setExpanded] = useState(true);
+  useLayoutEffect(() => {
+    drawerButtonRef?.current?.focus({ preventScroll: true });
+  }, [drawerButtonRef]);
+  const {
+    drawerHost,
+    book,
+    chapter,
+    booksData,
+    booksLoading,
+    versionId,
+    setBook,
+    setChapter,
+    verseFocus,
+  } = useBibleReaderContext();
   const { version } = useVersion(versionId, { reuseActiveData: true });
   type PlaybackIntent = { shouldPlay: boolean } | { completedPassageId: string };
   const [playbackIntent, setPlaybackIntent] = useState<PlaybackIntent>({ shouldPlay: true });
@@ -206,7 +307,7 @@ function Lyrics({
   }, [passageId, isWholeChapter, booksLoading, booksData, book, chapter]);
   const navigateToChapter = useCallback(
     (targetChapter: NonNullable<typeof nextChapter>) => {
-      onChapterRequest(targetChapter.bookId + '.' + targetChapter.chapterId);
+      onChapterRequest(targetChapter.bookId, targetChapter.chapterId);
       setBook(targetChapter.bookId);
       setChapter(targetChapter.chapterId);
     },
@@ -333,6 +434,23 @@ function Lyrics({
     if (playbackSessionRef.current)
       setPlaybackPositionSeconds(playbackSessionRef.current.seek(positionSeconds));
   }, []);
+  // Search displays the full chapter. Seek once per request, including repeat
+  // searches in the same chapter. Without a cue, leave the viewport at the result.
+  const jump =
+    drawerButtonRef &&
+    verseFocus?.showsFullChapter &&
+    verseFocus.scrollsToVerse &&
+    verseFocus.verses.length > 0 &&
+    passageId === book + '.' + chapter
+      ? verseFocus
+      : null;
+  const jumpCue = jump && cues.find((cue) => cue.verses.includes(jump.verses[0]!));
+  const handledJump = useRef<typeof jump>(null);
+  useLayoutEffect(() => {
+    if (!jump || !jumpCue || handledJump.current === jump) return;
+    handledJump.current = jump;
+    seekToSeconds(jumpCue.start);
+  }, [jump, jumpCue, seekToSeconds]);
   useLayoutEffect(() => {
     if (clip)
       resumeAnchor.current = {
@@ -365,18 +483,35 @@ function Lyrics({
       navigateToChapter,
     ],
   );
+  const collapse = useCallback(() => {
+    setExpanded(false);
+    const trigger = drawerButtonRef?.current;
+    (trigger?.disabled ? chapterButtonRef.current : trigger)?.focus({ preventScroll: true });
+  }, [drawerButtonRef, chapterButtonRef]);
+  const recordingError = retryRecordingLoad && (
+    <ReaderLoadError message={t('generic.requestErrorBody')} retry={retryRecordingLoad} />
+  );
+  const controls = (
+    <PlaybackPositionContext.Provider value={playbackPositionSeconds}>
+      <AudioDrawer
+        onDismissDrawer={drawerButtonRef ? collapse : undefined}
+        {...playbackControls}
+        clip={clip}
+        availableRecordings={availableRecordings}
+        chapterTitle={chapterTitle}
+        versionAbbreviation={version?.localized_abbreviation ?? version?.abbreviation}
+        shouldPlay={!!clip && shouldPlay}
+        playbackRate={playbackRate}
+        setPlaybackRate={setPlaybackRate}
+        seekToSeconds={seekToSeconds}
+        activeVerseNumbers={activeVerseNumbers}
+        isWholeChapter={isWholeChapter}
+        timerMinutes={sleepTimer?.minutes ?? 0}
+      />
+    </PlaybackPositionContext.Provider>
+  );
   return (
     <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="yv:absolute yv:top-6 yv:short:top-2 yv:start-4 yv:z-10"
-        aria-label={t('back')}
-        onClick={close}
-      >
-        <ChevronBackwardIcon aria-hidden="true" />
-      </Button>
       <audio
         hidden
         ref={audioElementRef}
@@ -393,38 +528,102 @@ function Lyrics({
           setPlaybackPositionSeconds(audio.currentTime);
         }}
       />
-      {retryRecordingLoad ? (
-        <LyricsError message={t('generic.requestErrorBody')} retry={retryRecordingLoad} />
-      ) : passageId ? (
-        <LyricsText
-          passageId={passageId}
-          activeVerseNumbers={activeVerseNumbers}
-          chapterTitle={chapterTitle}
-        />
+      {drawerButtonRef ? (
+        <>
+          <Button
+            type="button"
+            ref={drawerButtonRef}
+            variant="secondary"
+            size="icon"
+            className="yv:relative yv:rounded-full"
+            disabled={!clip && !retryRecordingLoad && !awaitingChapter}
+            aria-expanded={expanded}
+            aria-label={expanded ? t('audio.collapseControls') : t('audio.expandControls')}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {clip && (
+              <AudioProgressRing
+                progress={getPlaybackProgress(clip, playbackPositionSeconds).playedPercent}
+              />
+            )}
+            {awaitingChapter ? (
+              <ChevronDownIcon
+                aria-hidden="true"
+                className={expanded ? undefined : 'yv:rotate-180'}
+              />
+            ) : clip && shouldPlay ? (
+              <span aria-hidden="true" className="yv:flex yv:items-center yv:gap-0.5">
+                {[12, 18, 10].map((height, index) => (
+                  <span
+                    key={height}
+                    className="yv:rounded-full yv:w-0.75 yv:bg-current yv:motion-safe:animate-[yv-speaking_420ms_ease-in-out_infinite_alternate]"
+                    style={{ height, animationDelay: -index * 160 + 'ms' }}
+                  />
+                ))}
+              </span>
+            ) : (
+              <PlayIcon className="yv:size-4" />
+            )}
+          </Button>
+          {drawerHost &&
+            expanded &&
+            createPortal(
+              <div
+                role="group"
+                aria-label={chapterTitle}
+                className="yv:mx-auto yv:max-w-lg yv:bg-background yv:rounded-t-3xl yv:border yv:border-border"
+              >
+                {/* A delayed host commit and a declined one look identical. Only
+                    explicit cancellation should discard the pending session. */}
+                {awaitingChapter && (
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    onClick={() => {
+                      close();
+                      chapterButtonRef.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    {t('cancel')}
+                  </Button>
+                )}
+                {recordingError}
+                {controls}
+              </div>,
+              drawerHost,
+            )}
+          <ReadAlong verses={activeVerseNumbers} follow={!jump || !!jumpCue} />
+        </>
       ) : (
-        <div className="yv:flex-1" />
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="yv:absolute yv:top-6 yv:short:top-2 yv:start-4 yv:z-10"
+            aria-label={t('back')}
+            onClick={close}
+          >
+            <ChevronBackwardIcon aria-hidden="true" />
+          </Button>
+          {recordingError ??
+            (passageId ? (
+              <LyricsText
+                passageId={passageId}
+                activeVerseNumbers={activeVerseNumbers}
+                chapterTitle={chapterTitle}
+              />
+            ) : (
+              <div className="yv:flex-1" />
+            ))}
+          {controls}
+        </>
       )}
-      <PlaybackPositionContext.Provider value={playbackPositionSeconds}>
-        <AudioDrawer
-          {...playbackControls}
-          clip={clip}
-          availableRecordings={availableRecordings}
-          chapterTitle={chapterTitle}
-          versionAbbreviation={version?.localized_abbreviation ?? version?.abbreviation}
-          shouldPlay={!!clip && shouldPlay}
-          playbackRate={playbackRate}
-          setPlaybackRate={setPlaybackRate}
-          seekToSeconds={seekToSeconds}
-          activeVerseNumbers={activeVerseNumbers}
-          isWholeChapter={isWholeChapter}
-          timerMinutes={sleepTimer?.minutes ?? 0}
-        />
-      </PlaybackPositionContext.Provider>
     </>
   );
 }
 
-function LyricsError({ message, retry }: { message: string; retry: () => void }) {
+function ReaderLoadError({ message, retry }: { message: string; retry: () => void }) {
   const { t } = useTranslation(undefined, { i18n });
   return (
     <div className="yv:flex yv:flex-1 yv:min-h-0 yv:flex-col yv:items-center yv:overflow-y-auto yv:overscroll-contain yv:gap-2 yv:px-14 yv:py-2 yv:text-center">
@@ -464,7 +663,8 @@ const LyricsText = memo(function LyricsText({
   useLayoutEffect(() => {
     if (lyricsRegionRef.current) lyricsRegionRef.current.scrollTop = 0;
   }, [passageId, activeVerseKey]);
-  if (error && !passage) return <LyricsError message={t('genericPassageError')} retry={refetch} />;
+  if (error && !passage)
+    return <ReaderLoadError message={t('genericPassageError')} retry={refetch} />;
   return (
     <div
       ref={lyricsRegionRef}

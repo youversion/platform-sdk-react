@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import type { AudioBibleRecording } from '@youversion/platform-react-hooks';
 import i18n from '@/i18n';
 import { useInterfaceDirection } from '@/lib/direction';
+import { isElementFromOwnerDocument } from '@/lib/shadow-root-host';
 import { cn } from '@/lib/utils';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dialog';
@@ -28,6 +29,7 @@ import { NextVerseIcon } from './icons/next-verse';
 import { PreviousVerseIcon } from './icons/previous-verse';
 
 type AudioDrawerProps = {
+  onDismissDrawer?: () => void;
   clip?: AudioBibleRecording;
   availableRecordings: AudioBibleRecording[];
   onRecordingSelect: (selectedRecording: AudioBibleRecording) => void;
@@ -92,6 +94,18 @@ function TransportButton({
 // Only the scrubber and clocks need updates between verse changes.
 export const PlaybackPositionContext = createContext(0);
 
+type PlaybackMetrics = { duration: number; elapsed: number; playedPercent: number };
+
+export function getPlaybackProgress(
+  clip: AudioBibleRecording | undefined,
+  position: number,
+): PlaybackMetrics {
+  const duration = clip ? clip.end - clip.start : 0;
+  const elapsed = clip ? Math.max(0, Math.min(duration, position - clip.start)) : 0;
+  const playedPercent = duration > 0 ? (elapsed / duration) * 100 : 0;
+  return { duration, elapsed, playedPercent };
+}
+
 function PlaybackProgress({
   clip,
   activeVerseNumbers,
@@ -100,10 +114,8 @@ function PlaybackProgress({
   const { t } = useTranslation(undefined, { i18n });
   const rtl = useInterfaceDirection() === 'rtl';
   const position = useContext(PlaybackPositionContext);
-  const duration = clip ? clip.end - clip.start : 0;
-  const elapsed = clip ? Math.max(0, Math.min(duration, position - clip.start)) : 0;
+  const { duration, elapsed, playedPercent } = getPlaybackProgress(clip, position);
   const elapsedLabel = formatPlaybackTime(elapsed);
-  const playedPercent = duration > 0 ? (elapsed / duration) * 100 : 0;
   const trackStyle: CSSProperties & { '--yv-played': string } = {
     '--yv-played': `${playedPercent}%`,
   };
@@ -199,15 +211,33 @@ export const AudioDrawer = memo(function AudioDrawer({
   onNextChapter,
   isWholeChapter,
   timerMinutes,
+  onDismissDrawer,
   setTimerMinutes,
 }: AudioDrawerProps): ReactNode {
   const { t } = useTranslation(undefined, { i18n });
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const Title = onDismissDrawer ? 'h2' : DialogTitle;
+  const swipe = useRef<{ id: number; x: number; y: number } | null>(null);
+  const [controlsCollapsed, setControlsCollapsed] = useState(false);
   const toggleControlsRef = useRef<HTMLButtonElement>(null);
   const attributionButtonRef = useRef<HTMLButtonElement>(null);
   const closeAttributionButtonRef = useRef<HTMLButtonElement>(null);
   const [isAttributionOpen, setIsAttributionOpen] = useState(false);
-  const { background } = useBibleReaderContext();
+  const { background, drawerHost } = useBibleReaderContext();
+  // Events from the portaled attribution dialog also bubble through the drawer.
+  function isSwipeTarget(drawer: HTMLElement, target: EventTarget): target is Element {
+    return (
+      isElementFromOwnerDocument(target, drawer, 'Element') &&
+      drawer.contains(target) &&
+      !target.closest('input,select')
+    );
+  }
+  function finishSwipe(id: number, x: number, y: number) {
+    const start = swipe.current;
+    if (!start || id !== start.id) return;
+    swipe.current = null;
+    const distance = y - start.y;
+    if (distance > 48 && distance > Math.abs(x - start.x)) onDismissDrawer?.();
+  }
   const recording = clip?.recording;
   // A failed clip can disappear before its replacement loads. Keep the last
   // attribution visible through that gap and the dialog's exit animation.
@@ -225,10 +255,10 @@ export const AudioDrawer = memo(function AudioDrawer({
     <Button
       type="button"
       size="icon"
-      variant={isCollapsed ? 'ghost' : 'default'}
+      variant={controlsCollapsed ? 'ghost' : 'default'}
       className={cn(
         'yv:rounded-full',
-        isCollapsed
+        controlsCollapsed
           ? 'yv:text-[var(--yv-bible-card-audio-progress)]'
           : 'yv:size-[59px] yv:short:size-11 yv:bg-foreground yv:text-background yv:shadow-sm',
       )}
@@ -238,7 +268,7 @@ export const AudioDrawer = memo(function AudioDrawer({
     >
       {!shouldPlay ? (
         <PlayIcon />
-      ) : isCollapsed ? (
+      ) : controlsCollapsed ? (
         <span aria-hidden className="yv:flex yv:items-end yv:gap-0.5">
           {[12, 16, 9].map((height) => (
             <span
@@ -254,37 +284,81 @@ export const AudioDrawer = memo(function AudioDrawer({
     </Button>
   );
   return (
-    <div className="yv:mx-3 yv:rounded-t-3xl yv:bg-background yv:px-5 yv:pt-3.5 yv:pb-[max(1.5rem,env(safe-area-inset-bottom))] yv:shadow-sm yv:text-center yv:overflow-auto yv:overscroll-contain yv:shrink-0 yv:max-h-[75%] yv:short:pt-1 yv:short:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+    <div
+      // Native vertical scrolling can cancel pointer events in a short drawer.
+      // Touch events still report the end, so allow scrolling back to the top first.
+      onTouchStart={(event) => {
+        const touch = event.touches[0];
+        swipe.current =
+          onDismissDrawer &&
+          touch &&
+          event.touches.length === 1 &&
+          !drawerHost?.scrollTop &&
+          isSwipeTarget(event.currentTarget, event.target)
+            ? { id: touch.identifier, x: touch.clientX, y: touch.clientY }
+            : null;
+      }}
+      onTouchCancel={() => {
+        swipe.current = null;
+      }}
+      onTouchEnd={(event) => {
+        const touch = event.changedTouches[0];
+        if (touch) finishSwipe(touch.identifier, touch.clientX, touch.clientY);
+      }}
+      onPointerDown={(event) => {
+        if (
+          !onDismissDrawer ||
+          event.pointerType === 'touch' ||
+          event.button !== 0 ||
+          !event.isPrimary ||
+          !isSwipeTarget(event.currentTarget, event.target)
+        )
+          return;
+        swipe.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        event.target.setPointerCapture?.(event.pointerId);
+      }}
+      onPointerCancel={(event) => {
+        if (event.pointerType !== 'touch') swipe.current = null;
+      }}
+      onPointerUp={(event) => {
+        if (event.pointerType !== 'touch')
+          finishSwipe(event.pointerId, event.clientX, event.clientY);
+      }}
+      className={cn(
+        !onDismissDrawer && 'yv:mx-3 yv:shadow-sm',
+        'yv:rounded-t-3xl yv:bg-background yv:px-5 yv:pt-3.5 yv:pb-[max(1.5rem,env(safe-area-inset-bottom))] yv:text-center yv:overflow-auto yv:overscroll-contain yv:shrink-0 yv:max-h-[75%] yv:short:pt-1 yv:short:pb-[max(0.5rem,env(safe-area-inset-bottom))]',
+      )}
+    >
       <div className="yv:grid yv:grid-cols-[auto_minmax(0,1fr)_2.25rem] yv:items-start">
         <Button
           type="button"
           size="icon"
           variant="ghost"
           ref={toggleControlsRef}
-          aria-expanded={!isCollapsed}
+          aria-expanded={!controlsCollapsed}
           aria-label={
-            isCollapsed
+            controlsCollapsed
               ? t('audio.expandControls', 'Expand audio controls')
               : t('audio.collapseControls', 'Collapse audio controls')
           }
-          onClick={() => setIsCollapsed(!isCollapsed)}
+          onClick={onDismissDrawer ?? (() => setControlsCollapsed(!controlsCollapsed))}
         >
           <ChevronDownIcon
             aria-hidden="true"
-            className={cn('yv:opacity-30', isCollapsed && 'yv:rotate-180')}
+            className={cn('yv:opacity-30', controlsCollapsed && 'yv:rotate-180')}
           />
         </Button>
         <div className="yv:pt-2 yv:short:pt-0">
-          <DialogTitle className="yv:text-[13px] yv:font-bold yv:truncate">
+          <Title className="yv:text-[13px] yv:font-bold yv:truncate">
             <bdi dir="auto">{chapterTitle}</bdi>
-          </DialogTitle>
+          </Title>
           <p className="yv:text-[11px] yv:font-bold yv:text-muted-foreground yv:mt-1">
             <bdi dir="auto">{versionAbbreviation}</bdi>
           </p>
         </div>
-        {isCollapsed && playPauseButton}
+        {controlsCollapsed && playPauseButton}
       </div>
-      {!isCollapsed && (
+      {!controlsCollapsed && (
         <>
           <div className="yv:mx-auto yv:mt-6 yv:short:mt-1 yv:flex yv:max-w-[17.25rem] yv:gap-1 yv:items-center yv:justify-between">
             {isWholeChapter && (
@@ -420,6 +494,7 @@ export const AudioDrawer = memo(function AudioDrawer({
       )}
       <Dialog open={isAttributionOpen} onOpenChange={setIsAttributionOpen}>
         <DialogContent
+          scrollable
           theme={background}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
