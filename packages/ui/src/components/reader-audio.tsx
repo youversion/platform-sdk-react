@@ -2,7 +2,12 @@
 
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { getAdjacentChapter, getHttpStatus } from '@youversion/platform-core';
+import {
+  getAdjacentChapter,
+  getHttpStatus,
+  getLocalStorage,
+  setStorageItem,
+} from '@youversion/platform-core';
 import {
   useAudioBibleRecordings,
   usePassage,
@@ -16,6 +21,7 @@ import { canPlayHls, createClipPlayback, seekToleranceSeconds } from '@/lib/clip
 import { useResolvedScriptureDirection } from '@/lib/scripture-direction';
 import { extractLyricsLines } from '@/lib/verse-text';
 import { readerFontStack } from '@/lib/verse-html-utils';
+import { READER_STORAGE_KEYS } from './bible-reader-storage';
 import { useBibleReaderContext } from './bible-reader-context';
 import { Dialog, DialogContent } from './ui/dialog';
 import { Button } from './ui/button';
@@ -24,6 +30,15 @@ import { ChevronBackwardIcon } from './icons/chevron-backward';
 import { AudioDrawer, PlaybackPositionContext } from './reader-audio-drawer';
 
 const preambleVerses = [1];
+
+function readPreferredStableId(): string | undefined {
+  try {
+    const saved = getLocalStorage()?.getItem(READER_STORAGE_KEYS.audioBibleStableId);
+    return saved?.trim() ? saved : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function ReaderAudio({
   audioBibleSelection,
@@ -36,7 +51,6 @@ export function ReaderAudio({
   const { t } = useTranslation(undefined, { i18n });
   const [playbackVersionId, setPlaybackVersionId] = useState(versionId);
   const [isLyricsOpen, setIsLyricsOpen] = useState(false);
-  const [preferredRecordingKey, setPreferredRecordingKey] = useState<string>();
   const [supportsHls] = useState(canPlayHls);
   const playButtonRef = useRef<HTMLButtonElement>(null);
   // A controlled host can commit book and chapter separately. Look up the
@@ -53,6 +67,51 @@ export function ReaderAudio({
   const awaitingNavigation = !!pendingChapter || awaitingFocus;
   const isVerseRange = verseFocus && verseFocus.verses.length > 0 && !verseFocus.showsFullChapter;
   const passageId = pendingChapter ?? (isVerseRange ? verseFocus.passageId : chapterReference);
+  const [preferredStableId, setPreferredStableId] = useState(readPreferredStableId);
+  // The catalog key distinguishes explicit picks even when stable IDs are blank or duplicated.
+  const [selectedRecordingKey, setSelectedRecordingKey] = useState<string>();
+  // Pin the choice while this passage is open, even during a reconnect.
+  const [passageChoice, setPassageChoice] = useState<{
+    passageId: string;
+    recordingKey: string;
+  }>();
+  // A chapter response alone cannot tell us whether the media will play.
+  const [lastPlayed, setLastPlayed] =
+    useState<Pick<AudioBibleRecording, 'recordingKey' | 'recording'>>();
+  const currentStableId = lastPlayed?.recording.stable_id;
+  const currentRouteId = lastPlayed?.recording.id;
+  const selectRecordings = useCallback<AudioBibleSelection>(
+    (reference, catalog) => {
+      const allowed = audioBibleSelection ? audioBibleSelection(reference, catalog) : catalog;
+      // If the exact pick misses, prefer the saved choice, then the voice already in use.
+      const priority = ({ stable_id, id }: AudioBibleRecording['recording']) => {
+        // Within one listing, the route distinguishes voices sharing a stable ID.
+        if (stable_id === preferredStableId) return id === currentRouteId ? 0 : 1;
+        if (stable_id === currentStableId) {
+          if (id === currentRouteId) return 2;
+          if (stable_id.trim()) return 3;
+        }
+        return 4;
+      };
+      return [...allowed].sort((a, b) => priority(a) - priority(b));
+    },
+    [audioBibleSelection, preferredStableId, currentStableId, currentRouteId],
+  );
+  const handleRecordingSelect = useCallback(
+    ({ recording, recordingKey }: AudioBibleRecording) => {
+      setSelectedRecordingKey(recordingKey);
+      setPassageChoice({ passageId, recordingKey });
+      if (recording.stable_id.trim()) {
+        setPreferredStableId(recording.stable_id);
+        setStorageItem(
+          getLocalStorage(),
+          READER_STORAGE_KEYS.audioBibleStableId,
+          recording.stable_id,
+        );
+      }
+    },
+    [passageId],
+  );
   const [playbackFailures, setPlaybackFailures] = useState<{
     passageId: string;
     recordingKeys: string[];
@@ -75,8 +134,11 @@ export function ReaderAudio({
     { versionId, passageId: awaitingFocus ? '' : passageId },
     {
       supportsHls,
-      select: audioBibleSelection,
-      preferredRecordingKey,
+      select: preferredStableId || selectedRecordingKey ? selectRecordings : audioBibleSelection,
+      preferredRecordingKey:
+        passageChoice?.recordingKey ??
+        selectedRecordingKey ??
+        (preferredStableId ? undefined : lastPlayed?.recordingKey),
       excludedRecordingKeys,
       loadAllRecordings: isLyricsOpen,
     },
@@ -87,16 +149,21 @@ export function ReaderAudio({
     !data && !loading && recordings.error && getHttpStatus(recordings.error) !== 403
       ? recordings.refetch
       : undefined;
-  const activeRecordingKey = data?.activeRecording.recordingKey;
+  const active = data?.activeRecording;
   // Reset the player without remounting the Reader's catalog owner.
   if (playbackVersionId !== versionId) {
     setPlaybackVersionId(versionId);
     setIsLyricsOpen(false);
-    setPreferredRecordingKey(undefined);
+    setSelectedRecordingKey(undefined);
+    setPassageChoice(undefined);
+    setLastPlayed(undefined);
     setPlaybackFailures(undefined);
+  } else if (passageChoice && passageChoice.passageId !== passageId) {
+    setPassageChoice(undefined);
   } else if (isLyricsOpen && !loading && !data && !retryRecordingLoad) setIsLyricsOpen(false);
-  else if (isLyricsOpen && activeRecordingKey && activeRecordingKey !== preferredRecordingKey)
-    setPreferredRecordingKey(activeRecordingKey);
+  else if (isLyricsOpen && active && passageChoice?.recordingKey !== active.recordingKey) {
+    setPassageChoice({ passageId, recordingKey: active.recordingKey });
+  }
   return (
     <>
       {(data || isLyricsOpen) && (
@@ -134,7 +201,8 @@ export function ReaderAudio({
               retryRecordingLoad={retryRecordingLoad}
               availableRecordings={data?.availableRecordings ?? []}
               onChapterRequest={setPendingChapter}
-              onRecordingKeyChange={setPreferredRecordingKey}
+              onRecordingSelect={handleRecordingSelect}
+              onRecordingStarted={setLastPlayed}
               onRecordingUnavailable={handleRecordingUnavailable}
               close={() => setIsLyricsOpen(false)}
             />
@@ -152,7 +220,8 @@ function Lyrics({
   availableRecordings,
   retryRecordingLoad,
   onChapterRequest,
-  onRecordingKeyChange,
+  onRecordingSelect,
+  onRecordingStarted,
   onRecordingUnavailable,
   close,
 }: {
@@ -162,7 +231,8 @@ function Lyrics({
   availableRecordings: AudioBibleRecording[];
   retryRecordingLoad?: () => void;
   onChapterRequest: (passageId: string) => void;
-  onRecordingKeyChange: (recordingKey: string) => void;
+  onRecordingSelect: (recording: AudioBibleRecording) => void;
+  onRecordingStarted: (recording: Pick<AudioBibleRecording, 'recordingKey' | 'recording'>) => void;
   onRecordingUnavailable: (recordingKey: string) => void;
   close: () => void;
 }) {
@@ -220,10 +290,10 @@ function Lyrics({
     positionSeconds: number;
     recordingKey: string;
   } | null>(null);
-  const latestPlaybackState = useRef({ shouldPlay, cues: clip?.cues });
+  const latestPlaybackState = useRef({ shouldPlay, clip });
   useLayoutEffect(() => {
     if (resumeAnchor.current?.passageId !== passageId) resumeAnchor.current = null;
-    latestPlaybackState.current = { shouldPlay, cues: clip?.cues };
+    latestPlaybackState.current = { shouldPlay, clip };
     if (!('completedPassageId' in playbackIntent)) return;
     if (
       playbackIntent.completedPassageId !== passageId ||
@@ -254,6 +324,10 @@ function Lyrics({
           setPlaybackIntent({ shouldPlay: false });
       },
       (event) => {
+        if (event === 'started' && latestPlaybackState.current.clip) {
+          const { recordingKey, recording } = latestPlaybackState.current.clip;
+          onRecordingStarted({ recordingKey, recording });
+        }
         if (event === 'completed') setPlaybackIntent({ completedPassageId: passageId });
         if (event === 'started' || event === 'resumed') setPlaybackIntent({ shouldPlay: true });
         if (event === 'unavailable' && activeRecordingKey) {
@@ -268,7 +342,7 @@ function Lyrics({
     const cue =
       verse === undefined
         ? undefined
-        : latestPlaybackState.current.cues?.find((candidateCue) =>
+        : latestPlaybackState.current.clip?.cues?.find((candidateCue) =>
             candidateCue.verses.includes(verse),
           );
     const resumeAt =
@@ -287,7 +361,16 @@ function Lyrics({
       // Preserve playback intent when replacing a chapter or narrator.
       session.dispose({ suppressCallbacks: true });
     };
-  }, [url, start, end, activeRecordingKey, passageId, isWholeChapter, onRecordingUnavailable]);
+  }, [
+    url,
+    start,
+    end,
+    activeRecordingKey,
+    passageId,
+    isWholeChapter,
+    onRecordingStarted,
+    onRecordingUnavailable,
+  ]);
   useLayoutEffect(() => {
     const audio = audioElementRef.current;
     if (!audio) return;
@@ -344,8 +427,7 @@ function Lyrics({
   }, [clip, passageId, activeVerseNumbers, playbackPositionSeconds]);
   const playbackControls = useMemo(
     () => ({
-      onRecordingSelect: (recording: AudioBibleRecording) =>
-        onRecordingKeyChange(recording.recordingKey),
+      onRecordingSelect,
       onTogglePlayback: () => setPlaybackIntent({ shouldPlay: !shouldPlay }),
       onPreviousVerse: previousCue ? () => seekToSeconds(previousCue.start) : undefined,
       onNextVerse: nextCue ? () => seekToSeconds(nextCue.start) : undefined,
@@ -355,7 +437,7 @@ function Lyrics({
         setSleepTimer(minutes ? { minutes, expiresAtMs: Date.now() + minutes * 60000 } : null),
     }),
     [
-      onRecordingKeyChange,
+      onRecordingSelect,
       shouldPlay,
       previousCue,
       nextCue,
