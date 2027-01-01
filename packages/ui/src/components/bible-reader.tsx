@@ -512,12 +512,9 @@ function Root({
 function Content() {
   const { setDrawerHost } = useBibleReaderContext();
   return (
-    <div className="yv:relative yv:min-h-0 yv:flex-1">
+    <div className="yv:flex yv:flex-col yv:min-h-0 yv:flex-1">
       <ChapterContent />
-      <div
-        ref={setDrawerHost}
-        className="yv:absolute yv:inset-x-0 yv:bottom-0 yv:z-10 yv:max-h-[75%] yv:overflow-auto"
-      />
+      <div ref={setDrawerHost} className="yv:shrink-0 yv:max-h-[75%] yv:overflow-auto" />
     </div>
   );
 }
@@ -1244,8 +1241,7 @@ function ChapterContent() {
     <main
       ref={scrollContainerRef}
       tabIndex={0}
-      style={{ paddingBlockEnd: 'calc(3rem + var(--yv-drawer-height, 0px))' }}
-      className="yv:*:max-w-lg yv:flex yv:flex-col yv:items-center yv:gap-6 yv:overflow-y-auto yv:px-6 yv:max-sm:px-4 yv:py-12 yv:h-full"
+      className="yv:*:max-w-lg yv:flex yv:flex-col yv:items-center yv:gap-6 yv:overflow-y-auto yv:px-6 yv:max-sm:px-4 yv:py-12 yv:min-h-0 yv:flex-1"
       onPointerDownCapture={(event) => {
         let activeElement = event.currentTarget.ownerDocument.activeElement;
         while (activeElement?.shadowRoot?.activeElement) {

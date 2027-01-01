@@ -24,7 +24,7 @@ import { Dialog, DialogContent } from './ui/dialog';
 import { Button } from './ui/button';
 import { PlayIcon } from './icons/play';
 import { ChevronBackwardIcon } from './icons/chevron-backward';
-import { AudioDrawer, PlaybackPositionContext } from './reader-audio-drawer';
+import { AudioDrawer, getPlaybackProgress, PlaybackPositionContext } from './reader-audio-drawer';
 
 const preambleVerses = [1];
 
@@ -105,9 +105,10 @@ export function ReaderAudio({
   const [lastAvailable, setLastAvailable] = useState(false);
   const available = loading || (hasSession && retryRecordingLoad) ? lastAvailable : !!data;
   if (available !== lastAvailable) setLastAvailable(available);
+  const drawer = audioMode === 'drawer';
   const player = hasSession && (
     <ReaderPlayer
-      drawerButtonRef={audioMode === 'drawer' ? playButtonRef : undefined}
+      drawerButtonRef={drawer ? playButtonRef : undefined}
       passageId={awaitingNavigation ? '' : passageId}
       isWholeChapter={!isVerseRange}
       clip={data?.activeRecording}
@@ -119,7 +120,6 @@ export function ReaderAudio({
       close={() => setHasSession(false)}
     />
   );
-  const drawer = audioMode === 'drawer';
   return (
     <>
       <div
@@ -198,8 +198,7 @@ function ReaderPlayer({
   useLayoutEffect(() => {
     drawerButtonRef?.current?.focus({ preventScroll: true });
   }, [drawerButtonRef]);
-  const { drawerHost } = useBibleReaderContext();
-  const { book, chapter, booksData, booksLoading, versionId, setBook, setChapter } =
+  const { drawerHost, book, chapter, booksData, booksLoading, versionId, setBook, setChapter } =
     useBibleReaderContext();
   const { version } = useVersion(versionId, { reuseActiveData: true });
   type PlaybackIntent = { shouldPlay: boolean } | { completedPassageId: string };
@@ -401,10 +400,13 @@ function ReaderPlayer({
     setExpanded(false);
     drawerButtonRef?.current?.focus({ preventScroll: true });
   }, [drawerButtonRef]);
+  const recordingError = retryRecordingLoad && (
+    <ReaderLoadError message={t('generic.requestErrorBody')} retry={retryRecordingLoad} />
+  );
   const controls = (
     <PlaybackPositionContext.Provider value={playbackPositionSeconds}>
       <AudioDrawer
-        onCollapse={drawerButtonRef ? collapse : undefined}
+        onDismissDrawer={drawerButtonRef ? collapse : undefined}
         {...playbackControls}
         clip={clip}
         availableRecordings={availableRecordings}
@@ -453,13 +455,7 @@ function ReaderPlayer({
           >
             {clip && (
               <AudioProgressRing
-                progress={Math.max(
-                  0,
-                  Math.min(
-                    100,
-                    ((playbackPositionSeconds - clip.start) / (clip.end - clip.start)) * 100,
-                  ),
-                )}
+                progress={getPlaybackProgress(clip, playbackPositionSeconds).playedPercent}
               />
             )}
             {clip && shouldPlay ? (
@@ -484,9 +480,7 @@ function ReaderPlayer({
                 aria-label={chapterTitle}
                 className="yv:mx-auto yv:max-w-lg yv:bg-background yv:rounded-t-3xl yv:border yv:border-border"
               >
-                {retryRecordingLoad && (
-                  <LyricsError message={t('generic.requestErrorBody')} retry={retryRecordingLoad} />
-                )}
+                {recordingError}
                 {controls}
               </div>,
               drawerHost,
@@ -505,17 +499,16 @@ function ReaderPlayer({
           >
             <ChevronBackwardIcon aria-hidden="true" />
           </Button>
-          {retryRecordingLoad ? (
-            <LyricsError message={t('generic.requestErrorBody')} retry={retryRecordingLoad} />
-          ) : passageId ? (
-            <LyricsText
-              passageId={passageId}
-              activeVerseNumbers={activeVerseNumbers}
-              chapterTitle={chapterTitle}
-            />
-          ) : (
-            <div className="yv:flex-1" />
-          )}
+          {recordingError ??
+            (passageId ? (
+              <LyricsText
+                passageId={passageId}
+                activeVerseNumbers={activeVerseNumbers}
+                chapterTitle={chapterTitle}
+              />
+            ) : (
+              <div className="yv:flex-1" />
+            ))}
           {controls}
         </>
       )}
@@ -523,7 +516,7 @@ function ReaderPlayer({
   );
 }
 
-function LyricsError({ message, retry }: { message: string; retry: () => void }) {
+function ReaderLoadError({ message, retry }: { message: string; retry: () => void }) {
   const { t } = useTranslation(undefined, { i18n });
   return (
     <div className="yv:flex yv:flex-1 yv:min-h-0 yv:flex-col yv:items-center yv:overflow-y-auto yv:overscroll-contain yv:gap-2 yv:px-14 yv:py-2 yv:text-center">
@@ -563,7 +556,8 @@ const LyricsText = memo(function LyricsText({
   useLayoutEffect(() => {
     if (lyricsRegionRef.current) lyricsRegionRef.current.scrollTop = 0;
   }, [passageId, activeVerseKey]);
-  if (error && !passage) return <LyricsError message={t('genericPassageError')} retry={refetch} />;
+  if (error && !passage)
+    return <ReaderLoadError message={t('genericPassageError')} retry={refetch} />;
   return (
     <div
       ref={lyricsRegionRef}

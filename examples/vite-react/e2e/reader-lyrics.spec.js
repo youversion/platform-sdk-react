@@ -636,12 +636,12 @@ test('reads along without capturing chapter scroll or restarting on expand', asy
         .evaluate((el) => el.getBoundingClientRect().top),
     )
     .toBeGreaterThan(0);
-  await main.press('PageDown');
+  await main.hover({ position: { x: 50, y: 90 } });
+  await page.mouse.wheel(0, 350);
   await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBeGreaterThan(300);
   await main.press('Home');
   await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBe(0);
-  await main.hover({ position: { x: 50, y: 90 } });
-  await page.mouse.wheel(0, 350);
+  await main.press('PageDown');
   await expect.poll(() => main.evaluate((el) => el.scrollTop)).toBeGreaterThan(300);
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: en['audio.collapseControls'] }).press('Enter');

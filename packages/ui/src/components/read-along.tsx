@@ -3,20 +3,16 @@ import { createPortal } from 'react-dom';
 import { useBibleReaderContext } from './bible-reader-context';
 
 export function ReadAlong({ verses }: { verses?: number[] }): React.ReactNode {
-  const { drawerHost, passageHost } = useBibleReaderContext();
+  const { passageHost } = useBibleReaderContext();
   const marker = useRef<HTMLSpanElement>(null);
 
   useLayoutEffect(() => {
     const scrollport = passageHost?.closest('main');
-    if (!drawerHost || !scrollport || !passageHost) return;
+    const bar = marker.current;
+    if (!scrollport || !passageHost || !bar || !verses) return;
     // Measure in passage coordinates. Scrolling the text moves the marker with it
     // and never schedules another reveal.
-    function measure() {
-      if (!scrollport || !drawerHost || !passageHost) return;
-      const drawerHeight = drawerHost.offsetHeight;
-      scrollport.style.setProperty('--yv-drawer-height', drawerHeight + 'px');
-      const bar = marker.current;
-      if (!bar || !verses) return;
+    const measure = () => {
       const fragments = verses.flatMap((verse) =>
         Array.from(passageHost.querySelectorAll(`.yv-v[v="${verse}"]`)),
       );
@@ -34,20 +30,16 @@ export function ReadAlong({ verses }: { verses?: number[] }): React.ReactNode {
       bar.style.transform = `translateY(${offset}px)`;
       bar.style.height = bottom - top + 'px';
       const viewport = scrollport.getBoundingClientRect();
-      if (top < viewport.top || bottom > viewport.bottom - drawerHeight) {
+      if (top < viewport.top || bottom > viewport.bottom) {
         scrollport.scrollTop += top - viewport.top;
       }
-    }
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(passageHost);
-    observer.observe(drawerHost);
     observer.observe(scrollport);
-    return () => {
-      observer.disconnect();
-      scrollport.style.removeProperty('--yv-drawer-height');
-    };
-  }, [drawerHost, passageHost, verses]);
+    return () => observer.disconnect();
+  }, [passageHost, verses]);
   return passageHost && verses
     ? createPortal(
         <span

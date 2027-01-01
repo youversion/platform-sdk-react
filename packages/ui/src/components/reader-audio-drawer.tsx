@@ -28,7 +28,7 @@ import { NextVerseIcon } from './icons/next-verse';
 import { PreviousVerseIcon } from './icons/previous-verse';
 
 type AudioDrawerProps = {
-  onCollapse?: () => void;
+  onDismissDrawer?: () => void;
   clip?: AudioBibleRecording;
   availableRecordings: AudioBibleRecording[];
   onRecordingSelect: (selectedRecording: AudioBibleRecording) => void;
@@ -93,6 +93,18 @@ function TransportButton({
 // Only the scrubber and clocks need updates between verse changes.
 export const PlaybackPositionContext = createContext(0);
 
+type PlaybackMetrics = { duration: number; elapsed: number; playedPercent: number };
+
+export function getPlaybackProgress(
+  clip: AudioBibleRecording | undefined,
+  position: number,
+): PlaybackMetrics {
+  const duration = clip ? clip.end - clip.start : 0;
+  const elapsed = clip ? Math.max(0, Math.min(duration, position - clip.start)) : 0;
+  const playedPercent = duration > 0 ? (elapsed / duration) * 100 : 0;
+  return { duration, elapsed, playedPercent };
+}
+
 function PlaybackProgress({
   clip,
   activeVerseNumbers,
@@ -101,10 +113,8 @@ function PlaybackProgress({
   const { t } = useTranslation(undefined, { i18n });
   const rtl = useInterfaceDirection() === 'rtl';
   const position = useContext(PlaybackPositionContext);
-  const duration = clip ? clip.end - clip.start : 0;
-  const elapsed = clip ? Math.max(0, Math.min(duration, position - clip.start)) : 0;
+  const { duration, elapsed, playedPercent } = getPlaybackProgress(clip, position);
   const elapsedLabel = formatPlaybackTime(elapsed);
-  const playedPercent = duration > 0 ? (elapsed / duration) * 100 : 0;
   const trackStyle: CSSProperties & { '--yv-played': string } = {
     '--yv-played': `${playedPercent}%`,
   };
@@ -200,13 +210,13 @@ export const AudioDrawer = memo(function AudioDrawer({
   onNextChapter,
   isWholeChapter,
   timerMinutes,
-  onCollapse,
+  onDismissDrawer,
   setTimerMinutes,
 }: AudioDrawerProps): ReactNode {
   const { t } = useTranslation(undefined, { i18n });
-  const Title = onCollapse ? 'h2' : DialogTitle;
+  const Title = onDismissDrawer ? 'h2' : DialogTitle;
   const swipe = useRef<{ id: number; x: number; y: number } | null>(null);
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [controlsCollapsed, setControlsCollapsed] = useState(false);
   const toggleControlsRef = useRef<HTMLButtonElement>(null);
   const attributionButtonRef = useRef<HTMLButtonElement>(null);
   const closeAttributionButtonRef = useRef<HTMLButtonElement>(null);
@@ -229,10 +239,10 @@ export const AudioDrawer = memo(function AudioDrawer({
     <Button
       type="button"
       size="icon"
-      variant={isCollapsed ? 'ghost' : 'default'}
+      variant={controlsCollapsed ? 'ghost' : 'default'}
       className={cn(
         'yv:rounded-full',
-        isCollapsed
+        controlsCollapsed
           ? 'yv:text-[var(--yv-bible-card-audio-progress)]'
           : 'yv:size-[59px] yv:short:size-11 yv:bg-foreground yv:text-background yv:shadow-sm',
       )}
@@ -242,7 +252,7 @@ export const AudioDrawer = memo(function AudioDrawer({
     >
       {!shouldPlay ? (
         <PlayIcon />
-      ) : isCollapsed ? (
+      ) : controlsCollapsed ? (
         <span aria-hidden className="yv:flex yv:items-end yv:gap-0.5">
           {[12, 16, 9].map((height) => (
             <span
@@ -261,7 +271,7 @@ export const AudioDrawer = memo(function AudioDrawer({
     <div
       onPointerDown={(event) => {
         if (
-          !onCollapse ||
+          !onDismissDrawer ||
           event.button !== 0 ||
           !event.isPrimary ||
           !(event.target instanceof HTMLElement) ||
@@ -279,10 +289,10 @@ export const AudioDrawer = memo(function AudioDrawer({
         if (!start || event.pointerId !== start.id) return;
         swipe.current = null;
         const distance = event.clientY - start.y;
-        if (distance > 48 && distance > Math.abs(event.clientX - start.x)) onCollapse?.();
+        if (distance > 48 && distance > Math.abs(event.clientX - start.x)) onDismissDrawer?.();
       }}
       className={cn(
-        onCollapse
+        onDismissDrawer
           ? 'yv:touch-pan-x yv:touch-pinch-zoom yv:short:touch-auto'
           : 'yv:mx-3 yv:shadow-sm',
         'yv:rounded-t-3xl yv:bg-background yv:px-5 yv:pt-3.5 yv:pb-[max(1.5rem,env(safe-area-inset-bottom))] yv:text-center yv:overflow-auto yv:overscroll-contain yv:shrink-0 yv:max-h-[75%] yv:short:pt-1 yv:short:pb-[max(0.5rem,env(safe-area-inset-bottom))]',
@@ -291,7 +301,7 @@ export const AudioDrawer = memo(function AudioDrawer({
       <div
         className={cn(
           'yv:grid yv:grid-cols-[auto_minmax(0,1fr)_2.25rem] yv:items-start',
-          onCollapse && 'yv:touch-pan-x yv:touch-pinch-zoom',
+          onDismissDrawer && 'yv:touch-pan-x yv:touch-pinch-zoom',
         )}
       >
         <Button
@@ -299,17 +309,17 @@ export const AudioDrawer = memo(function AudioDrawer({
           size="icon"
           variant="ghost"
           ref={toggleControlsRef}
-          aria-expanded={!isCollapsed}
+          aria-expanded={!controlsCollapsed}
           aria-label={
-            isCollapsed
+            controlsCollapsed
               ? t('audio.expandControls', 'Expand audio controls')
               : t('audio.collapseControls', 'Collapse audio controls')
           }
-          onClick={onCollapse ?? (() => setIsCollapsed(!isCollapsed))}
+          onClick={onDismissDrawer ?? (() => setControlsCollapsed(!controlsCollapsed))}
         >
           <ChevronDownIcon
             aria-hidden="true"
-            className={cn('yv:opacity-30', isCollapsed && 'yv:rotate-180')}
+            className={cn('yv:opacity-30', controlsCollapsed && 'yv:rotate-180')}
           />
         </Button>
         <div className="yv:pt-2 yv:short:pt-0">
@@ -320,9 +330,9 @@ export const AudioDrawer = memo(function AudioDrawer({
             <bdi dir="auto">{versionAbbreviation}</bdi>
           </p>
         </div>
-        {isCollapsed && playPauseButton}
+        {controlsCollapsed && playPauseButton}
       </div>
-      {!isCollapsed && (
+      {!controlsCollapsed && (
         <>
           <div className="yv:mx-auto yv:mt-6 yv:short:mt-1 yv:flex yv:max-w-[17.25rem] yv:gap-1 yv:items-center yv:justify-between">
             {isWholeChapter && (
